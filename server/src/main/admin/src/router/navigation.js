@@ -36,7 +36,8 @@ export const adminMenu = [
       { path: '/user-logs', label: '问诊日志', icon: 'el-icon-notebook-2' },
       { path: '/inpatient-emr-logs', label: '住院病历日志', icon: 'el-icon-document-copy' },
       { path: '/medical-assistant-logs', label: '医学助手日志', icon: 'el-icon-chat-dot-round' },
-      { path: '/logs', label: '操作日志', icon: 'el-icon-document' }
+      { path: '/logs', label: '操作日志', icon: 'el-icon-document' },
+      { path: '/emr-qc-logs', label: 'AI 门诊病历质控日志', icon: 'el-icon-document-checked', bbpOnly: true, systemAdminOnly: true }
     ]
   },
   {
@@ -71,6 +72,7 @@ export function adminPageMeta(path) {
     title: page.label,
     ...(page.containedLayout ? { containedLayout: true } : {}),
     ...(page.bbpOnly ? { bbpOnly: true } : {}),
+    ...(page.systemAdminOnly ? { systemAdminOnly: true } : {}),
     ...(page.emrQcPermission ? { emrQcPermission: true } : {}),
     ...(page.organizationStatistics ? { organizationStatistics: true } : {})
   }

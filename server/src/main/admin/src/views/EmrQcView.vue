@@ -209,7 +209,7 @@
       <div class="emr-qc-page__bar">
         <el-button size="small" icon="el-icon-arrow-left" @click="closeDetail">返回列表</el-button>
         <h1>门诊病历详情</h1>
-        <div class="emr-qc-page__bar-actions">
+        <div v-if="!auditRecordId" class="emr-qc-page__bar-actions">
           <el-button
             size="small"
             icon="el-icon-edit-outline"
@@ -230,12 +230,13 @@
       </div>
 
       <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" show-icon />
+      <el-button v-if="auditRecordId && detailError" size="small" @click="loadDetail(auditRecordId)">重试</el-button>
       <el-alert v-if="detailQueryError" :title="detailQueryError" type="warning" :closable="false" show-icon />
       <template v-if="detail">
         <div v-if="detail.record.stale || (detail.qc && detail.qc.stale)" class="emr-qc-page__stale" role="alert">
-          {{ detail.qc && detail.qc.staleReason === 'snapshot_unverified' ? '当前结果来自本地快照，请从“全部”列表打开病历以核验最新状态。' : '病历已更新，质控结果可能过期，建议重新质控。' }}
+          {{ detail.qc && detail.qc.staleReason === 'snapshot_unverified' ? (auditRecordId ? '当前质控结果来自历史快照，病历当前状态未核验。正文仅供只读比对。' : '当前结果来自本地快照，请从“全部”列表打开病历以核验最新状态。') : '病历已更新，质控结果可能过期，建议重新质控。' }}
         </div>
-        <div v-if="detail.qc && detail.qc.ruleVersion !== 'emr-qc-rules-v6'" class="emr-qc-page__stale">评分规则已更新，请重新质控后进行人工调整。</div>
+        <div v-if="!auditRecordId && detail.qc && detail.qc.ruleVersion !== 'emr-qc-rules-v6'" class="emr-qc-page__stale">评分规则已更新，请重新质控后进行人工调整。</div>
         <div ref="recordMeta" class="page-section page-section--padded emr-qc-page__meta" :class="{ 'emr-qc-page__meta--linked': activeTarget && activeTarget.scope === 'meta' }">
           <div><span>患者</span><strong>{{ [detail.record.patientName, detail.record.gender, detail.record.age ? `${detail.record.age} 岁` : ''].filter(Boolean).join(' / ') || '未记录' }}</strong></div>
           <div><span>身份证</span><strong>{{ detail.record.idCardMasked || '未记录' }}</strong></div>
@@ -306,6 +307,7 @@ import {
   fetchTask,
   reviewRecord
 } from '../api/emrQc'
+import { fetchQcLogDetail } from '../api/emrQcLogs'
 import { AdminFilterBar, AdminPagination, ChartPanel, StatusPill, TimeRangeFilter } from '../components/ui'
 import { assistantLogDateRange } from '../utils/assistantLogDates'
 import { formatDateTime } from '../utils/admin'
@@ -326,6 +328,7 @@ function formatTimeShort(value) {
 
 export default {
   name: 'EmrQcView',
+  props: { auditRecordId: { type: String, default: '' } },
   beforeRouteLeave(to, from, next) {
     if (!this.reviewEditing) { next(); return }
     this.$confirm('当前人工调整尚未保存，确定离开？', '未保存的调整', { type: 'warning' })
@@ -420,7 +423,12 @@ export default {
     }
   },
   mounted() {
-    this.loadSession()
+    if (this.auditRecordId) {
+      this.detailOpen = true
+      this.loadDetail(this.auditRecordId)
+    } else {
+      this.loadSession()
+    }
     this.handleWindowResize = () => {
       if (this.$refs.recordTable) {
         this.$refs.recordTable.doLayout()
@@ -629,6 +637,7 @@ export default {
       this.selectedRows = rows || []
     },
     async analyzeRow(row) {
+      if (this.auditRecordId) return
       const sequence = this.querySequence
       try {
         this.loading = true
@@ -665,7 +674,7 @@ export default {
       this.detailQueryError = ''
       this.detailLoading = true
       try {
-        const detail = await fetchDetail(idMedrecdoc)
+        const detail = await (this.auditRecordId ? fetchQcLogDetail(this.auditRecordId) : fetchDetail(idMedrecdoc))
         if (sequence === this.detailSequence) {
           const row = this.records.find(item => item.idMedrecdoc === idMedrecdoc)
           this.detailQueryError = row && row.queryState !== 'succeeded' ? row.queryError || '本次查询尚未取得质控结果，可重新质控。' : ''
@@ -683,6 +692,7 @@ export default {
       }
     },
     async closeDetail() {
+      if (this.auditRecordId) { this.detailSequence++; this.$emit('close'); return }
       if (this.reviewEditing) {
         try { await this.$confirm('当前人工调整尚未保存，确定返回列表？', '未保存的调整', { type: 'warning' }) } catch (_) { return }
       }
@@ -695,6 +705,7 @@ export default {
       // Returning to the list preserves the current query and never creates another batch.
     },
     async analyzeDetail(force) {
+      if (this.auditRecordId) return
       if (force && this.detail && this.detail.qc && this.detail.qc.resultSource === 'manual') {
         try { await this.$confirm('重新质控后，新 AI 结果将成为当前结果。原人工调整记录仍会保留。', '重新质控', { type: 'warning' }) } catch (_) { return }
       }
@@ -719,6 +730,7 @@ export default {
       }
     },
     async saveReview(payload) {
+      if (this.auditRecordId) return
       if (!this.detail || !this.detail.qc) {
         return
       }
@@ -748,6 +760,7 @@ export default {
       }
     },
     async createBatchTask() {
+      if (this.auditRecordId) return
       if (!this.selectedRows.length) {
         return
       }

@@ -20,7 +20,7 @@ test('all existing menu pages appear exactly once in six distinct directories an
   const expected = [
     '/overview', '/users', '/ai-user-permissions', '/roles', '/regions', '/orgs', '/devices',
     '/client-usage', '/configs', '/prompts', '/symptom-templates', '/emr-templates',
-    '/exam-result-entry', '/releases', '/logs', '/inpatient-emr-logs', '/emr-qc',
+    '/exam-result-entry', '/releases', '/logs', '/inpatient-emr-logs', '/emr-qc', '/emr-qc-logs',
     '/medical-assistant-logs', '/user-logs', '/business-workflow-debug', '/feedbacks',
     '/recommendation-preferences', '/patient-memories', '/analytics', '/function-usage',
     '/user-activity', '/security-rejections', '/security-analytics'
@@ -48,7 +48,7 @@ test('local and unknown sessions hide BBP pages without changing the shared menu
 
 test('BBP administrators retain all existing pages, including mixed analyst roles', () => {
   for (const roles of [['SYSTEM_ADMIN'], ['ORG_ADMIN'], ['ORG_ANALYST', 'SYSTEM_ADMIN'], ['ORG_ANALYST', 'ORG_ADMIN']]) {
-    assert.deepEqual(pathsOf(visibleAdminMenu({ authProvider: 'BBP', roles })), pathsOf(adminMenu))
+    assert.deepEqual(pathsOf(visibleAdminMenu({ authProvider: 'BBP', roles })), pathsOf(adminMenu).filter(path => roles.includes('SYSTEM_ADMIN') || path !== '/emr-qc-logs'))
   }
 })
 
@@ -174,4 +174,18 @@ test('account menu keeps a hover bridge to its actions and exposes menu semantic
   assert.ok(topbar.includes('class="admin-user-menu__panel" role="menu"'))
   assert.ok(topbar.includes('role="menuitem"'))
   assert.match(globalCss, /\.admin-user-menu__panel::before\s*\{[^}]*bottom:\s*100%;[^}]*height:\s*8px;/s)
+})
+
+
+test('QC audit log follows operation logs and rejects direct access by every non-system role', () => {
+  const audit = adminMenu.find(group => group.id === 'audit').children
+  assert.equal(audit[audit.findIndex(page => page.path === '/logs') + 1].path, '/emr-qc-logs')
+  const route = { matched: [{ meta: adminPageMeta('/emr-qc-logs') }] }
+  for (const roles of [[], ['ORG_ADMIN'], ['EMR_QC_REVIEWER'], ['ORG_ANALYST'], ['ORG_ADMIN', 'EMR_QC_REVIEWER']]) {
+    const user = { authProvider: 'BBP', roles }
+    assert.ok(!pathsOf(visibleAdminMenu(user)).includes('/emr-qc-logs'))
+    assert.notEqual(resolveAdminRouteRedirect(route, user), '')
+  }
+  assert.equal(resolveAdminRouteRedirect(route, bbpAdmin), '')
+  assert.notEqual(resolveAdminRouteRedirect(route, { authProvider: 'LOCAL', roles: ['SYSTEM_ADMIN'] }), '')
 })

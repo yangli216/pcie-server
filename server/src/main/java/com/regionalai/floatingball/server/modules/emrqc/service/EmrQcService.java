@@ -292,7 +292,7 @@ public class EmrQcService {
         return new PageResponse<EmrQcRecordVO>(request.getCurrent(), request.getSize(), result.getTotal(), views);
     }
 
-    private PhisEmrRecord snapshotRecord(AiEmrQcRecord entity) {
+    PhisEmrRecord snapshotRecord(AiEmrQcRecord entity) {
         PhisEmrRecord record = new PhisEmrRecord();
         record.setIdMedrecdoc(entity.getIdMedrecdoc());
         record.setIdTep(entity.getIdTep());
@@ -317,20 +317,31 @@ public class EmrQcService {
         schemaService.requireReady();
         EmrQcContext context = context(currentUser, requestId);
         PhisEmrRecord record = requireRecord(context, idMedrecdoc);
-        LoadedDetail loaded = loadDetail(context, record, true);
         AiEmrQcRecord projection = writer.findRecord(context.getIdOrg(), idMedrecdoc);
+        return readDetail(context, record, projection, "view_detail");
+    }
 
+    // Only the log service calls this after checking its separate per-session record allowlist.
+    EmrQcDetailVO logDetail(EmrQcContext context, AiEmrQcRecord projection) {
+        return readDetail(context, snapshotRecord(projection), projection, "view_log_detail");
+    }
+
+    private EmrQcDetailVO readDetail(EmrQcContext context, PhisEmrRecord record,
+                                     AiEmrQcRecord projection, String action) {
+        LoadedDetail loaded = loadDetail(context, record, true);
         EmrQcDetailVO vo = new EmrQcDetailVO();
         vo.setRecord(toRecordVO(record, projection));
         vo.setContentHash(loaded.contentHash);
         vo.setHtmlPreview(loaded.htmlPreview);
-        vo.setSections(toSectionVOs(loaded.sections));
+        vo.setSections(toSectionVOs("view_log_detail".equals(action)
+            ? masker.maskSections(loaded.sections, record.getPatientName(), record.getIdCard(), record.getIdArchives())
+            : loaded.sections));
         if (projection != null) {
             StaleState stale = staleState(projection, record, loaded.contentHash);
             List<AiEmrQcFinding> findings = writer.findFindings(projection.getLatestAnalysisId());
             vo.setQc(toAnalysisVO(projection, findings, stale.stale, stale.reason, null));
         }
-        auditService.record(context, "view_detail", idMedrecdoc, null, "success");
+        auditService.record(context, action, record.getIdMedrecdoc(), null, "success");
         return vo;
     }
 
@@ -740,7 +751,7 @@ public class EmrQcService {
         return ids;
     }
 
-    private EmrQcRecordVO toRecordVO(PhisEmrRecord record, AiEmrQcRecord projection) {
+    EmrQcRecordVO toRecordVO(PhisEmrRecord record, AiEmrQcRecord projection) {
         EmrQcRecordVO vo = new EmrQcRecordVO();
         vo.setIdMedrecdoc(record.getIdMedrecdoc());
         vo.setRecordStatus(record.getRecordStatus());
