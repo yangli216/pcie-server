@@ -1,4 +1,5 @@
-export const QUERY_BATCH_SIZE = 50
+export const MAX_BATCH_SIZE = 50
+export const QUERY_BATCH_SIZE = MAX_BATCH_SIZE
 
 export function isCurrentQcRuleVersion(qc, ruleVersion) {
   return Boolean(qc && typeof ruleVersion === 'string' && ruleVersion && qc.ruleVersion === ruleVersion)
@@ -11,6 +12,70 @@ export function canReviewQc(qc, ruleVersion) {
 export function proxyRefillLabel(result) {
   if (!result || !result.proxyRefill || result.resultSource !== 'proxy_refill') return ''
   return result.stale || result.snapshot ? '上次代配药（待重新核验）' : '代配药 · 免质控'
+}
+
+/**
+ * 构建门诊病历列表只读查询参数；查询仅用于拉取列表，不触发质控。
+ */
+export function buildRecordQueryParams({ range, patientName, doctorUserId, recordStatus }) {
+  return {
+    ...(range || {}),
+    patientName: (patientName || '').trim() || undefined,
+    doctorUserId: doctorUserId || undefined,
+    qcStatus: 'all',
+    recordStatus: recordStatus || 'all'
+  }
+}
+
+/**
+ * 拉取单页门诊病历列表，原样保留服务端返回的质控投影状态与病历状态。
+ */
+export async function loadRecordPage({ fetchRecords, params }) {
+  const data = await fetchRecords(params)
+  return {
+    records: Array.isArray(data && data.records) ? data.records : [],
+    total: (data && data.total) || 0,
+    current: data && data.current,
+    size: data && data.size
+  }
+}
+
+/**
+ * 判断当前是否允许手动发起批量质控（未勾选记录时保持禁用）。
+ */
+export function canSubmitBatchTask({ sessionBlocked, selectedRows, task }) {
+  if (sessionBlocked) return false
+  const count = Array.isArray(selectedRows) ? selectedRows.length : 0
+  if (count === 0) return false
+  if (task && ['queued', 'running'].includes(task.status)) return false
+  return true
+}
+
+/**
+ * 按勾选记录手动发起批量质控任务，复用未过期结果（force=false）。
+ */
+export async function startManualBatchTask({ selectedRows, createTask, maxBatch = MAX_BATCH_SIZE }) {
+  const rows = Array.isArray(selectedRows) ? selectedRows : []
+  if (!rows.length) {
+    return null
+  }
+  if (rows.length > maxBatch) {
+    const error = new Error(`单批最多 ${maxBatch} 份病历`)
+    error.code = 'EMR-QC-BATCH-LIMIT'
+    throw error
+  }
+  const ids = rows.map(row => row.idMedrecdoc)
+  return createTask(ids, false)
+}
+
+/**
+ * 对单条病历手动发起质控，默认复用未过期结果。
+ */
+export async function analyzeSingleRecord({ row, analyzeRecord, force = false }) {
+  if (!row || !row.idMedrecdoc) {
+    return null
+  }
+  return analyzeRecord(row.idMedrecdoc, Boolean(force))
 }
 
 export function pendingQueryRows(rows) {
@@ -32,38 +97,4 @@ export function applyQueryItems(rows, items) {
       stale: succeeded ? false : row.stale,
       analyzedAt: succeeded ? item.analyzedAt : null, resultSource: succeeded ? item.resultSource || 'ai' : null }
   })
-}
-
-export function queryTaskItems(task) {
-  const running = ['queued', 'running'].includes(task.status)
-  return (task.items || []).map(item => !running && item.status === 'pending'
-    ? { ...item, status: 'failed', errorMessage: task.errorMessage || '任务已中断，请重新查询' } : item)
-}
-
-/** Read-only polling never creates a task. Cancelled queries cannot start their next batch. */
-export async function runPageQuery({ records, createTask, fetchTask, onTask, onItems,
-  isCurrent, wait = () => new Promise(resolve => setTimeout(resolve, 2500)) }) {
-  const ids = [...new Set(records.map(row => row.idMedrecdoc))]
-  for (let offset = 0; offset < ids.length; offset += QUERY_BATCH_SIZE) {
-    if (!isCurrent()) return
-    const batch = ids.slice(offset, offset + QUERY_BATCH_SIZE)
-    const created = await createTask(batch, true)
-    if (!isCurrent()) return // The accepted server task still runs; do not claim cancellation.
-    let task
-    do {
-      if (!isCurrent()) return
-      task = await fetchTask(created.taskId)
-      if (!isCurrent()) return
-      const items = queryTaskItems(task)
-      if (items.length !== batch.length || new Set(items.map(item => item.idMedrecdoc)).size !== batch.length ||
-        items.some(item => !batch.includes(item.idMedrecdoc))) {
-        throw new Error('质控任务进度不完整，请重新查询或联系管理员')
-      }
-      onTask(task)
-      const running = ['queued', 'running'].includes(task.status)
-      onItems(items)
-      if (!running) break
-      await wait()
-    } while (isCurrent())
-  }
 }
