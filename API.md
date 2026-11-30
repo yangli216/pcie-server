@@ -4038,7 +4038,7 @@ DashScope 推荐组合：实时模型使用 `qwen-audio-3.0-asr-flash-streaming`
 
 `records[].recordStatus` 为 `draft` / `completed`；历史快照为 `null`，不能据此推断当前病历状态。上游状态缺失、非法或返回范围外状态（如签名中）返回 503 `EMR-PHIS-UNAVAILABLE`，不会丢弃该行后伪造分页。非法筛选返回 400 `EMR-QC-400`。
 
-管理端实时查询自动按当前页分批调用 `/tasks`（每批最多 50、`force=true`），无须再点质控。任务进度刷新不会触发新分析；已有任务返回 BUSY 时提示等待，失败项不展示旧结果。AI 分析后再核验正文 hash 和更新时间，变化返回 409 `EMR-QC-CONFLICT`，不保存本次结果。单份手动分析的既有 `force` 契约仍保留。此流程不新增定时扫描、写接口或报表接口。
+管理端进入页面、查询、翻页、重置仅调用列表查询并保留上述投影，不自动创建质控任务；代配药、快照和过期标记保持原义。用户勾选记录后手动调用 `/tasks`（每批最多50、`force=false`），行内单份质控默认`force=false`，详情重新质控可显式使用`force=true`。任务恢复与进度刷新不会触发新分析；已有任务返回BUSY时提示等待，显式分析失败不展示旧结果冒充新计算。AI分析后再核验正文hash和更新时间，变化返回409 `EMR-QC-CONFLICT`，不保存本次结果。接口结构与单份/批量`force`契约不变，不新增定时扫描、写接口或报表接口。
 
 ### GET `/admin/api/emr-qc/records/{idMedrecdoc}`
 
