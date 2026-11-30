@@ -128,18 +128,14 @@
               size="small"
               icon="el-icon-magic-stick"
               :loading="taskCreating"
-              :disabled="sessionBlocked || queryAnalyzing || !selectedRows.length || (task && ['queued', 'running'].includes(task.status))"
+              :disabled="!canBatchAnalyze"
               @click="createBatchTask"
             >
-              重新质控所选{{ selectedRows.length ? `（${selectedRows.length}）` : '' }}
+              批量质控{{ selectedRows.length ? `（${selectedRows.length}）` : '' }}
             </el-button>
           </div>
         </div>
         <el-alert v-if="listError" :title="listError" type="error" :closable="false" show-icon />
-        <div class="emr-qc-page__hint" role="status" aria-live="polite">
-          {{ queryAnalyzing ? `正在计算当前页：已完成 ${queryProcessed} / ${records.length} 份。` : '查询和翻页后自动计算当前页；历史结果不作为本次计算结果。' }}
-          <span v-if="queryError" class="emr-qc-page__error">{{ queryError }}</span>
-        </div>
         <div class="emr-qc-page__table-body">
           <el-table
             ref="recordTable"
@@ -172,7 +168,7 @@
             <el-table-column label="质控状态" min-width="140">
               <template slot-scope="{ row }">
                 <status-pill v-if="proxyRefillLabel(row)" :tone="row.stale || row.snapshot ? 'warning' : 'muted'" :label="proxyRefillLabel(row)" />
-                <status-pill v-else :tone="qcTone(row.qcStatus)" :label="row.snapshot ? '待核验' : qcLabel(row.qcStatus)" :title="row.queryError" />
+                <status-pill v-else :tone="qcTone(row.qcStatus)" :label="row.snapshot ? '待核验' : qcLabel(row.qcStatus)" />
               </template>
             </el-table-column>
             <el-table-column label="总分" width="56" align="center">
@@ -193,15 +189,15 @@
             <el-table-column label="操作" width="116" fixed="right" class-name="emr-qc-page__actions-cell">
               <template slot-scope="{ row }">
                 <span class="emr-qc-page__row-actions">
-                  <el-button type="text" size="small" :disabled="row.snapshotIncomplete || ['queued', 'running'].includes(row.qcStatus)" @click="openDetail(row.idMedrecdoc)">查看</el-button>
-                  <el-button type="text" size="small" :disabled="row.snapshotIncomplete || queryAnalyzing || taskCreating || Boolean(task && ['queued', 'running'].includes(task.status))" @click="analyzeRow(row)">质控</el-button>
+                  <el-button type="text" size="small" :disabled="row.snapshotIncomplete" @click="openDetail(row.idMedrecdoc)">查看</el-button>
+                  <el-button type="text" size="small" :disabled="row.snapshotIncomplete" @click="analyzeRow(row)">质控</el-button>
                 </span>
               </template>
             </el-table-column>
           </el-table>
         </div>
         <div class="page-footer">
-          <admin-pagination :current.sync="current" :size.sync="size" :total="total" @change="loadData(true)" />
+          <admin-pagination :current.sync="current" :size.sync="size" :total="total" @change="loadData" />
         </div>
       </section>
     </template>
@@ -214,7 +210,7 @@
           <el-button
             size="small"
             icon="el-icon-edit-outline"
-            :disabled="!detail || !detail.qc || detail.qc.stale || detail.record.stale || !canReviewQc(detail.qc, session && session.ruleVersion) || sessionBlocked || queryAnalyzing || Boolean(task && ['queued', 'running'].includes(task.status)) || analyzing || reviewEditing || reviewing"
+            :disabled="!detail || !detail.qc || detail.qc.stale || detail.record.stale || !canReviewQc(detail.qc, session && session.ruleVersion) || sessionBlocked || analyzing || reviewEditing || reviewing"
             @click="reviewEditing = true"
           >{{ reviewEditing ? '调整中' : '人工调整' }}</el-button>
           <el-button
@@ -222,7 +218,7 @@
             type="primary"
             icon="el-icon-magic-stick"
             :loading="analyzing"
-            :disabled="!detail || sessionBlocked || queryAnalyzing || Boolean(task && ['queued', 'running'].includes(task.status)) || reviewEditing || reviewing"
+            :disabled="!detail || sessionBlocked || reviewEditing || reviewing"
             @click="analyzeDetail(true)"
           >
             {{ detail && detail.qc ? '重新质控' : '立即质控' }}
@@ -312,11 +308,23 @@ import { assistantLogDateRange } from '../utils/assistantLogDates'
 import { formatDateTime } from '../utils/admin'
 import { clearAdminAuth } from '../utils/auth'
 import { isWithinOneCalendarYear } from '../utils/emrQcDateRange'
-import { applyQueryItems, canReviewQc, isCurrentQcRuleVersion, pendingQueryRows, proxyRefillLabel, queryTaskItems, runPageQuery } from '../utils/emrQcQuery'
+import {
+  MAX_BATCH_SIZE,
+  analyzeSingleRecord,
+  applyQueryItems,
+  buildRecordQueryParams,
+  canReviewQc,
+  canSubmitBatchTask,
+  isCurrentQcRuleVersion,
+  loadRecordPage,
+  pendingQueryRows,
+  proxyRefillLabel,
+  startManualBatchTask
+} from '../utils/emrQcQuery'
 import { decorateEmrHtmlPreview, findingUsesStructuredPreview, normalizeEmrText, resolveFindingTarget } from '../utils/emrQcResults'
 import EmrQcResultPanel from '../components/emr-qc/EmrQcResultPanel.vue'
 
-const MAX_BATCH = 50
+const MAX_BATCH = MAX_BATCH_SIZE
 
 function formatTimeShort(value) {
   if (!value) return '--'
@@ -342,9 +350,6 @@ export default {
       doctorUserId: '',
       doctorOptions: [],
       recordStatus: 'all',
-      queryAnalyzing: false,
-      queryError: '',
-      querySequence: 0,
       timeOptions: [
         { value: 'day', label: '本日' },
         { value: 'week', label: '本周' },
@@ -367,7 +372,6 @@ export default {
       taskLoading: false,
       taskCreating: false,
       taskSequence: 0,
-      taskApplySequence: -1,
       pollTimer: null,
       detailOpen: false,
       detail: null,
@@ -384,8 +388,12 @@ export default {
     }
   },
   computed: {
-    queryProcessed() {
-      return this.records.filter(row => ['succeeded', 'failed'].includes(row.queryState)).length
+    canBatchAnalyze() {
+      return canSubmitBatchTask({
+        sessionBlocked: this.sessionBlocked,
+        selectedRows: this.selectedRows,
+        task: this.task
+      })
     },
     sessionBlocked() {
       return Boolean(this.sessionError) || !this.session || !this.session.available
@@ -432,7 +440,6 @@ export default {
   beforeDestroy() {
     window.removeEventListener('resize', this.handleWindowResize)
     this.listSequence++
-    this.querySequence++
     this.detailSequence++
     this.taskSequence++
     if (this.pollTimer) {
@@ -493,9 +500,14 @@ export default {
         if (this.session && this.session.available) {
           this.loadDoctors()
           const range = this.resolveRange()
-          this.applied = { ...range, qcStatus: 'all', recordStatus: this.recordStatus }
-          await this.loadData(false)
-          await this.loadLatestTask(true)
+          this.applied = buildRecordQueryParams({
+            range,
+            patientName: this.patientName,
+            doctorUserId: this.doctorUserId,
+            recordStatus: this.recordStatus
+          })
+          await this.loadData()
+          await this.loadLatestTask()
         }
       } catch (error) {
         this.session = null
@@ -549,15 +561,14 @@ export default {
       if (!range) {
         return
       }
-      this.applied = {
-        ...range,
-        patientName: this.patientName.trim() || undefined,
-        doctorUserId: this.doctorUserId || undefined,
-        qcStatus: 'all',
+      this.applied = buildRecordQueryParams({
+        range,
+        patientName: this.patientName,
+        doctorUserId: this.doctorUserId,
         recordStatus: this.recordStatus
-      }
+      })
       this.current = 1
-      this.loadData(true)
+      this.loadData()
     },
     reset() {
       this.preset = 'week'
@@ -568,33 +579,24 @@ export default {
       this.recordStatus = 'all'
       this.search()
     },
-    async loadData(autoAnalyze = false) {
+    async loadData() {
       const sequence = ++this.listSequence
-      const querySequence = ++this.querySequence
-      this.queryAnalyzing = false
-      this.queryError = ''
-      const previous = new Map(this.records.map(row => [row.idMedrecdoc, row]))
       this.loading = true
       this.listError = ''
       this.records = []
       this.selectedRows = []
       try {
-        const data = await fetchRecords({ ...this.applied, current: this.current, size: this.size })
+        const data = await loadRecordPage({
+          fetchRecords,
+          params: { ...this.applied, current: this.current, size: this.size }
+        })
         if (sequence !== this.listSequence) {
           return
         }
-        this.records = pendingQueryRows(data.records || [])
-        if (!autoAnalyze) {
-          this.records = this.records.map(row => {
-            const old = previous.get(row.idMedrecdoc)
-            return old && old.queryState === 'succeeded' && old.updateTime === row.updateTime
-              ? { ...row, ...old } : { ...row, qcStatus: 'pending' }
-          })
-        }
-        this.total = data.total || 0
+        this.records = data.records
+        this.total = data.total
         this.current = data.current || this.current
         this.size = data.size || this.size
-        if (autoAnalyze && this.records.length) this.startQueryAnalysis(querySequence)
       } catch (error) {
         if (sequence === this.listSequence) {
           this.listError = error.message
@@ -606,51 +608,28 @@ export default {
         }
       }
     },
-    applyTaskItems(task) {
-      this.records = applyQueryItems(this.records, queryTaskItems(task))
-    },
-    async startQueryAnalysis(sequence) {
-      this.queryAnalyzing = true
-      try {
-        await runPageQuery({ records: this.records, createTask, fetchTask,
-          isCurrent: () => sequence === this.querySequence,
-          onTask: task => { this.task = task; this.taskApplySequence = -1 },
-          onItems: items => { this.records = applyQueryItems(this.records, items) }
-        })
-      } catch (error) {
-        if (sequence !== this.querySequence) return
-        this.queryError = error.message
-        this.records = applyQueryItems(this.records, this.records
-          .filter(row => !['succeeded', 'failed'].includes(row.queryState))
-          .map(row => ({ idMedrecdoc: row.idMedrecdoc, status: 'failed', errorMessage: error.message })))
-        this.loadLatestTask()
-      } finally {
-        if (sequence === this.querySequence) this.queryAnalyzing = false
-      }
-    },
     handleSelectionChange(rows) {
       this.selectedRows = rows || []
     },
     async analyzeRow(row) {
-      const sequence = this.querySequence
       try {
         this.loading = true
         this.records = this.records.map(item => item.idMedrecdoc === row.idMedrecdoc ? pendingQueryRows([item])[0] : item)
-        const analysis = await analyzeRecord(row.idMedrecdoc, true)
+        const analysis = await analyzeSingleRecord({ row, analyzeRecord, force: false })
         this.$message.success(
           analysis.reused ? '已复用未过期的质控结果，可在详情中查看' : `质控完成，总分 ${analysis.score}`
         )
-        if (sequence !== this.querySequence) return
         this.records = applyQueryItems(this.records, [{ ...analysis, idMedrecdoc: row.idMedrecdoc, status: 'succeeded' }])
+        await this.loadData()
         if (this.detailOpen) {
           await this.loadDetail(this.detail.record.idMedrecdoc)
         }
       } catch (error) {
-        if (sequence === this.querySequence) this.records = applyQueryItems(this.records,
+        this.records = applyQueryItems(this.records,
           [{ idMedrecdoc: row.idMedrecdoc, status: 'failed', errorMessage: error.message }])
         this.$message.error(error.message)
       } finally {
-        if (sequence === this.querySequence) this.loading = false
+        this.loading = false
       }
     },
     async openDetail(idMedrecdoc) {
@@ -670,9 +649,7 @@ export default {
       try {
         const detail = await fetchDetail(idMedrecdoc)
         if (sequence === this.detailSequence) {
-          const row = this.records.find(item => item.idMedrecdoc === idMedrecdoc)
-          this.detailQueryError = row && row.queryState !== 'succeeded' ? row.queryError || '本次查询尚未取得质控结果，可重新质控。' : ''
-          this.detail = row && row.queryState !== 'succeeded' ? { ...detail, qc: null } : detail
+          this.detail = detail
           this.showSections = !detail.htmlPreview
         }
       } catch (error) {
@@ -695,7 +672,7 @@ export default {
       this.detail = null
       this.activeFindingKey = null
       this.activeTarget = null
-      // Returning to the list preserves the current query and never creates another batch.
+      this.loadData()
     },
     async analyzeDetail(force) {
       if (force && this.detail && this.detail.qc && this.detail.qc.resultSource === 'manual') {
@@ -765,12 +742,12 @@ export default {
         return
       }
       this.taskCreating = true
-      const sequence = this.querySequence
       try {
-        const ids = this.selectedRows.map(row => row.idMedrecdoc)
-        const created = await createTask(ids, true)
-        this.taskApplySequence = sequence
-        if (sequence === this.querySequence) this.records = this.records.map(row => ids.includes(row.idMedrecdoc) ? pendingQueryRows([row])[0] : row)
+        const created = await startManualBatchTask({
+          selectedRows: this.selectedRows,
+          createTask,
+          maxBatch: MAX_BATCH
+        })
         this.$message.success(`已创建批量质控任务，共 ${created.total} 份`)
         this.selectedRows = []
         if (this.$refs.recordTable) {
@@ -783,16 +760,12 @@ export default {
         this.taskCreating = false
       }
     },
-    async loadLatestTask(restoreRows = false) {
-      const sequence = this.querySequence
+    async loadLatestTask() {
       try {
         const task = await fetchLatestTask()
-        if (sequence !== this.querySequence) return
         if (task) {
           this.task = task
           if (task.status === 'queued' || task.status === 'running') {
-            this.taskApplySequence = restoreRows ? this.querySequence : -1
-            if (this.taskApplySequence === this.querySequence) this.applyTaskItems(task)
             this.scheduleTaskPoll(task.taskId, 2000)
           }
         }
@@ -809,9 +782,10 @@ export default {
           return
         }
         this.task = task
-        if (this.taskApplySequence === this.querySequence) this.applyTaskItems(task)
         if (task.status === 'queued' || task.status === 'running') {
           this.scheduleTaskPoll(taskId, 2500)
+        } else {
+          this.loadData()
         }
       } catch (error) {
         if (sequence === this.taskSequence) {
@@ -833,7 +807,7 @@ export default {
       }, delay)
     },
     refreshTask() {
-      if (!this.queryAnalyzing && this.task && this.task.taskId) {
+      if (this.task && this.task.taskId) {
         this.pollTask(this.task.taskId)
       }
     },
@@ -847,11 +821,10 @@ export default {
       if (status === 'stale') {
         return 'warning'
       }
-      if (status === 'failed') return 'danger'
       return 'muted'
     },
     qcLabel(status) {
-      return { pending: '待查询', queued: '待计算', running: '计算中', failed: '计算失败', analyzed: '已质控', stale: '结果过期' }[status] || '待质控'
+      return { pending: '待质控', analyzed: '已质控', stale: '结果过期' }[status] || '待质控'
     },
     taskStatusLabel(status) {
       return {
