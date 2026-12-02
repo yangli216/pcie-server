@@ -125,7 +125,7 @@ class BbpAdminAccessServiceTest {
             () -> service.update(systemAdmin, "USER-1", request("ORG-A", true)));
 
         assertEquals("仅 BBP 明确处于启用状态的人员可以授予 PCIE 后台访问权限", exception.getMessage());
-        verify(grantMapper, never()).insert(any());
+        verify(grantMapper, never()).insert(any(BbpAdminGrant.class));
     }
 
     @Test

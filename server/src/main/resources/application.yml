@@ -8,13 +8,18 @@ spring:
     active: ${SPRING_PROFILES_ACTIVE:oracle}
   datasource:
     driver-class-name: ${FB_DB_DRIVER:oracle.jdbc.OracleDriver}
-    url: ${FB_DB_URL:jdbc:oracle:thin:@10.17.66.45:1521:phis}
-    username: ${FB_DB_USERNAME:RBMH_AI}
-    password: ${FB_DB_PASSWORD:RBMH_AI}
+    url: ${FB_DB_URL}
+    username: ${FB_DB_USERNAME}
+    password: ${FB_DB_PASSWORD}
     hikari:
       initialization-fail-timeout: 1
-  jackson:
+  jackson2:
     default-property-inclusion: non_null
+  http:
+    converters:
+      preferred-json-mapper: jackson2
+    codecs:
+      preferred-json-mapper: jackson2
   servlet:
     multipart:
       max-file-size: ${FB_RELEASE_MAX_FILE_SIZE:2048MB}
@@ -48,12 +53,7 @@ floating-ball:
     sk: ${FB_CHRONIC_EXAMINATIONS_SK:}
     connect-timeout-ms: ${FB_CHRONIC_EXAMINATIONS_CONNECT_TIMEOUT_MS:3000}
     read-timeout-ms: ${FB_CHRONIC_EXAMINATIONS_READ_TIMEOUT_MS:8000}
-  drug-instructions:
-    enabled: ${FB_DRUG_INSTRUCTIONS_ENABLED:false}
-    jdbc-url: ${FB_DRUG_INSTRUCTIONS_JDBC_URL:}
-    username: ${FB_DRUG_INSTRUCTIONS_USERNAME:}
-    password: ${FB_DRUG_INSTRUCTIONS_PASSWORD:}
-  aes-key: ${FB_AES_KEY:FloatingBallKey!}
+  aes-key: ${FB_AES_KEY}
   admin:
     auth:
       mode: ${FB_ADMIN_AUTH_MODE:local}

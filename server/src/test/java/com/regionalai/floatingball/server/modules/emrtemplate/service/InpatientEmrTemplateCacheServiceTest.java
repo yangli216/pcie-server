@@ -256,7 +256,7 @@ class InpatientEmrTemplateCacheServiceTest {
         assertFalse(effective.containsKey("presetStatus"));
         assertEquals("ai", ((Map<?, ?>) effective.get("rule")).get("source"));
         assertEquals(stored, cache.getFieldsJson());
-        verify(cacheMapper, never()).updateById(any());
+        verify(cacheMapper, never()).updateById(any(AiInpatientEmrTemplateCache.class));
     }
 
     @Test
@@ -421,7 +421,7 @@ class InpatientEmrTemplateCacheServiceTest {
         assertTrue(result.getPrompt().contains("管理员附加正文约束：\n以下内容仅补充正文要求，不改变当前字段正文生成任务及调用方约定的输出格式。\n逐项说明诊断支持证据，并明确缺失资料。"));
         assertTrue(result.getPrompt().contains("只输出该字段应回填的正文"));
         assertTrue(result.getPrompt().endsWith("输出要求：只输出该字段应回填的正文，不输出字段名、JSON、解释、免责声明或无关内容。"));
-        verify(cacheMapper, never()).updateById(any());
+        verify(cacheMapper, never()).updateById(any(AiInpatientEmrTemplateCache.class));
     }
 
     @Test
@@ -438,7 +438,7 @@ class InpatientEmrTemplateCacheServiceTest {
         assertFalse(result.getPrompt().contains("提示词"));
         assertTrue(result.getPrompt().contains("生成约束：仅依据已提供资料生成"));
         assertFalse(result.getPrompt().contains("管理员附加正文约束"));
-        verify(cacheMapper, never()).updateById(any());
+        verify(cacheMapper, never()).updateById(any(AiInpatientEmrTemplateCache.class));
     }
 
     @Test
@@ -458,7 +458,7 @@ class InpatientEmrTemplateCacheServiceTest {
         assertEquals("custom", rule.get("promptSource"));
         assertFalse(String.valueOf(rule.get("promptGeneratorInstruction")).contains("提示词"));
         assertEquals(stored, cache.getFieldsJson());
-        verify(cacheMapper, never()).updateById(any());
+        verify(cacheMapper, never()).updateById(any(AiInpatientEmrTemplateCache.class));
     }
 
     @Test
@@ -509,7 +509,7 @@ class InpatientEmrTemplateCacheServiceTest {
             assertEquals(prompt, rule.get("prompt"));
             assertEquals(prompt, rule.get("resolvedPrompt"));
         }
-        verify(cacheMapper, never()).updateById(any());
+        verify(cacheMapper, never()).updateById(any(AiInpatientEmrTemplateCache.class));
     }
 
     @Test
@@ -548,7 +548,7 @@ class InpatientEmrTemplateCacheServiceTest {
         assertTrue(prompt.endsWith("输出要求：只生成该字段应回填的正文，不输出字段名、JSON、解释或免责声明。"));
         assertFalse(rule.containsKey("prompt"));
         assertEquals(stored, cache.getFieldsJson());
-        verify(cacheMapper, never()).updateById(any());
+        verify(cacheMapper, never()).updateById(any(AiInpatientEmrTemplateCache.class));
     }
 
     @Test
@@ -570,7 +570,7 @@ class InpatientEmrTemplateCacheServiceTest {
             assertTrue(draft.getPrompt().endsWith("输出要求：只输出该字段应回填的正文，不输出字段名、JSON、解释、免责声明或无关内容。"));
         }
         assertFalse(cache.getFieldsJson().contains(NUMERIC_FIELD_REQUIREMENT));
-        verify(cacheMapper, never()).updateById(any());
+        verify(cacheMapper, never()).updateById(any(AiInpatientEmrTemplateCache.class));
     }
 
     @Test
@@ -590,7 +590,7 @@ class InpatientEmrTemplateCacheServiceTest {
             assertEquals("custom", rule.get("promptSource"));
             assertEquals(stored, cache.getFieldsJson());
         }
-        verify(cacheMapper, never()).updateById(any());
+        verify(cacheMapper, never()).updateById(any(AiInpatientEmrTemplateCache.class));
     }
 
     @Test
@@ -630,7 +630,7 @@ class InpatientEmrTemplateCacheServiceTest {
         assertEquals(prompt.indexOf(NUMERIC_FIELD_REQUIREMENT), prompt.lastIndexOf(NUMERIC_FIELD_REQUIREMENT));
         assertTrue(prompt.endsWith("输出要求：只输出该字段应回填的正文，不输出字段名、JSON、解释、免责声明或无关内容。"));
         assertEquals(stored, cache.getFieldsJson());
-        verify(cacheMapper, never()).updateById(any());
+        verify(cacheMapper, never()).updateById(any(AiInpatientEmrTemplateCache.class));
     }
 
     @Test
@@ -666,7 +666,7 @@ class InpatientEmrTemplateCacheServiceTest {
         assertFalse(rule.containsKey("resolvedPrompt"));
         assertThrows(BusinessException.class, () -> service.generateFieldPrompt(cache.getIdCache(), "病程记录文本", null));
         assertEquals(stored, cache.getFieldsJson());
-        verify(cacheMapper, never()).updateById(any());
+        verify(cacheMapper, never()).updateById(any(AiInpatientEmrTemplateCache.class));
     }
 
     @Test

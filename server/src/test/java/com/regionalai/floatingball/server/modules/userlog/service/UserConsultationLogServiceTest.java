@@ -84,7 +84,7 @@ class UserConsultationLogServiceTest {
 
         ArgumentCaptor<AiUserConsultationLog> captor = ArgumentCaptor.forClass(AiUserConsultationLog.class);
         verify(mapper).insert(captor.capture());
-        verify(mapper, never()).updateById(any());
+        verify(mapper, never()).updateById(any(AiUserConsultationLog.class));
 
         AiUserConsultationLog saved = captor.getValue();
         assertEquals("CONSULT-001", saved.getConsultationId());
@@ -213,7 +213,7 @@ class UserConsultationLogServiceTest {
         service.save(device, request);
 
         ArgumentCaptor<AiUserConsultationLog> captor = ArgumentCaptor.forClass(AiUserConsultationLog.class);
-        verify(mapper, never()).insert(any());
+        verify(mapper, never()).insert(any(AiUserConsultationLog.class));
         verify(mapper).updateById(captor.capture());
 
         AiUserConsultationLog updated = captor.getValue();
@@ -255,7 +255,7 @@ class UserConsultationLogServiceTest {
         service.save(device, request);
 
         ArgumentCaptor<AiUserConsultationLog> captor = ArgumentCaptor.forClass(AiUserConsultationLog.class);
-        verify(mapper, never()).insert(any());
+        verify(mapper, never()).insert(any(AiUserConsultationLog.class));
         verify(mapper).updateById(captor.capture());
 
         AiUserConsultationLog updated = captor.getValue();
@@ -459,7 +459,7 @@ class UserConsultationLogServiceTest {
 
         // 必须是新建，不是更新旧记录
         verify(mapper).insert(any(AiUserConsultationLog.class));
-        verify(mapper, never()).updateById(any());
+        verify(mapper, never()).updateById(any(AiUserConsultationLog.class));
         assertEquals("LOG-NEW", result.getIdLog());
         assertEquals("ROUND-002", result.getConsultationRoundId());
         assertEquals("generated", result.getStatus());
@@ -491,7 +491,7 @@ class UserConsultationLogServiceTest {
         AiUserConsultationLog result = service.save(device, request);
 
         verify(mapper).insert(any(AiUserConsultationLog.class));
-        verify(mapper, never()).updateById(any());
+        verify(mapper, never()).updateById(any(AiUserConsultationLog.class));
         assertEquals("generated", result.getStatus());
     }
 

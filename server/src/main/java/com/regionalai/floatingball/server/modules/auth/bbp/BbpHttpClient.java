@@ -72,7 +72,7 @@ public class BbpHttpClient {
     }
 
     public void establishSession(BbpCookieJar cookies, String authorizationId, String departmentAuthorizationId) {
-        String url = UriComponentsBuilder.fromHttpUrl(endpoint("/logon/myApps"))
+        String url = UriComponentsBuilder.fromUriString(endpoint("/logon/myApps"))
             .queryParam("urt", authorizationId)
             .queryParam("deep", "3")
             .queryParam("platform", "256")
@@ -193,7 +193,7 @@ public class BbpHttpClient {
             ResponseEntity<String> response = restTemplate.exchange(call.getUrl(), method, new HttpEntity<JsonNode>(body, headers), String.class);
             cookies.capture(response.getHeaders());
             if (!response.getStatusCode().is2xxSuccessful()) {
-                throw new BusinessException(operation + "返回 HTTP " + response.getStatusCodeValue());
+                throw new BusinessException(operation + "返回 HTTP " + response.getStatusCode().value());
             }
             JsonNode payload = objectMapper.readTree(response.getBody());
             call.success();

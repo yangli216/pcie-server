@@ -1,5 +1,7 @@
 # GaussDB/openGauss 初始化说明
 
+新建库的 `admin` 账号使用不可登录的密码标记。首次启用本地登录时，在私有部署配置中提供 `FB_ADMIN_BOOTSTRAP_RESET_ENABLED=true` 与 `FB_ADMIN_BOOTSTRAP_RESET_PASSWORD`，重置成功后移除这两项并重启。已有库沿用原账号和口令，升级时应轮换曾使用的默认口令。
+
 本目录用于华为高斯数据库 PostgreSQL 兼容模式，优先面向 `org.opengauss.Driver`。
 
 ## 运行配置

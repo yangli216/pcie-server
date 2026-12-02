@@ -1,8 +1,8 @@
 package com.regionalai.floatingball.server.modules.inpatientlog.dto;
 
 import lombok.Data;
-import javax.validation.Valid;
-import javax.validation.constraints.*;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
 import java.util.ArrayList;
 import java.util.List;
 

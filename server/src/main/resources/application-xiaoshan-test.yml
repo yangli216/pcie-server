@@ -11,9 +11,9 @@ logging:
 
 spring:
   datasource:
-    url: ${FB_DB_URL:jdbc:oracle:thin:@192.168.201.139:1521/test}
-    username: ${FB_DB_USERNAME:RBMH_AI_TEST}
-    password: ${FB_DB_PASSWORD:BSOFT2023!}
+    url: ${FB_DB_URL}
+    username: ${FB_DB_USERNAME}
+    password: ${FB_DB_PASSWORD}
 
 floating-ball:
   admin:

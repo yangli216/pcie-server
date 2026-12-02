@@ -12,9 +12,9 @@ logging:
 spring:
   datasource:
     driver-class-name: ${FB_DB_DRIVER:org.opengauss.Driver}
-    url: ${FB_DB_URL:jdbc:opengauss://10.17.73.49:8000/phis?currentSchema=phis}
-    username: ${FB_DB_USERNAME:phis}
-    password: ${FB_DB_PASSWORD:Bsoft@123}
+    url: ${FB_DB_URL}
+    username: ${FB_DB_USERNAME}
+    password: ${FB_DB_PASSWORD}
     hikari:
       maximum-pool-size: 20
       minimum-idle: 5

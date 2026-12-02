@@ -12,12 +12,12 @@ logging:
 spring:
   datasource:
     driver-class-name: ${FB_DB_DRIVER:oracle.jdbc.OracleDriver}
-    url: ${FB_DB_URL:jdbc:oracle:thin:@10.19.40.42:1521:phis}
-    username: ${FB_DB_USERNAME:RBMH_AI}
-    password: ${FB_DB_PASSWORD:RBMH_AI}
+    url: ${FB_DB_URL}
+    username: ${FB_DB_USERNAME}
+    password: ${FB_DB_PASSWORD}
 
 floating-ball:
-  aes-key: ${FB_AES_KEY:FloatingBallKey!}
+  aes-key: ${FB_AES_KEY}
   admin:
     auth:
       mode: bbp

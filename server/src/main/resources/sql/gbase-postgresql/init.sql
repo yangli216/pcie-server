@@ -1768,7 +1768,7 @@ INSERT INTO c_ai_role (id_role, cd_role, na_role, des_role, sd_status, fg_active
 VALUES ('ROLE003', 'ORG_ANALYST', '机构统计员', '只读查看所属 BBP 机构的统计分析、辅诊功能和用户活跃度', '1', '1');
 
 INSERT INTO c_ai_user (id_user, cd_user, na_user, password_hash, id_org, sd_status, fg_active)
-VALUES ('USER001', 'admin', '系统管理员', '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9', 'ORG001', '1', '1');
+VALUES ('USER001', 'admin', '系统管理员', '!UNINITIALIZED!', 'ORG001', '1', '1');
 
 INSERT INTO c_ai_user_role (id_user_role, id_user, id_role, fg_active)
 VALUES ('USERROLE001', 'USER001', 'ROLE001', '1');

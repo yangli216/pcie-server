@@ -10,8 +10,10 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.regex.Pattern;
 
 @RestControllerAdvice
@@ -19,7 +21,7 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
     private static final String GENERIC_BUSINESS_MESSAGE = "操作处理失败，请稍后重试；如持续出现，请联系管理员查看日志";
-    private static final Pattern TECHNICAL_CLASS_PATTERN = Pattern.compile("(^|\\s)(java|javax|org|com)\\.[\\w.]+");
+    private static final Pattern TECHNICAL_CLASS_PATTERN = Pattern.compile("(^|\\s)(java|javax|jakarta|org|com)\\.[\\w.]+");
     private static final Pattern ORACLE_ERROR_PATTERN = Pattern.compile("ORA-\\d{5}", Pattern.CASE_INSENSITIVE);
 
     @ExceptionHandler(BusinessException.class)
@@ -104,6 +106,12 @@ public class GlobalExceptionHandler {
             resolveRequestId(request),
             ex.getMessage());
         return ApiResponse.error("VALIDATION-002", "请求内容格式不正确，请检查后重试", resolveRequestId(request));
+    }
+
+    @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ApiResponse<Void> handleNotFound(HttpServletRequest request) {
+        return ApiResponse.error("HTTP-404", "请求的资源不存在", resolveRequestId(request));
     }
 
     @ExceptionHandler(Exception.class)

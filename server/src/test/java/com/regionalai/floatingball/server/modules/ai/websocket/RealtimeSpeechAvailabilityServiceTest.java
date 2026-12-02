@@ -8,8 +8,6 @@ import com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.http.HttpHeaders;
-import org.springframework.util.concurrent.ListenableFuture;
-import org.springframework.util.concurrent.SettableListenableFuture;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketExtension;
 import org.springframework.web.socket.WebSocketHandler;
@@ -17,6 +15,7 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 
 import java.net.URI;
+import java.util.concurrent.CompletableFuture;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -130,7 +129,7 @@ class RealtimeSpeechAvailabilityServiceTest {
         }
 
         @Override
-        protected ListenableFuture<WebSocketSession> doHandshakeInternal(WebSocketHandler webSocketHandler,
+        protected CompletableFuture<WebSocketSession> executeInternal(WebSocketHandler webSocketHandler,
                                                                           HttpHeaders headers,
                                                                           URI uri,
                                                                           List<String> protocols,
@@ -141,13 +140,9 @@ class RealtimeSpeechAvailabilityServiceTest {
                 webSocketHandler.handleMessage(session, new TextMessage(
                     "{\"header\":{\"event\":\"task-started\"},\"payload\":{}}"
                 ));
-                SettableListenableFuture<WebSocketSession> future = new SettableListenableFuture<WebSocketSession>();
-                future.set(session);
-                return future;
+                return CompletableFuture.completedFuture(session);
             } catch (Exception ex) {
-                SettableListenableFuture<WebSocketSession> future = new SettableListenableFuture<WebSocketSession>();
-                future.setException(ex);
-                return future;
+                return CompletableFuture.failedFuture(ex);
             }
         }
     }

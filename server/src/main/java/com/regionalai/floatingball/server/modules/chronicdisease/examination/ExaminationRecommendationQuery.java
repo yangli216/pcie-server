@@ -2,9 +2,9 @@ package com.regionalai.floatingball.server.modules.chronicdisease.examination;
 
 import lombok.Getter;
 import lombok.Setter;
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.Size;
-import javax.validation.constraints.Pattern;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 
 @Getter @Setter
 public class ExaminationRecommendationQuery {

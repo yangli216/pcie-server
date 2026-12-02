@@ -16,7 +16,7 @@ import com.regionalai.floatingball.server.modules.inpatientlog.mapper.*;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
-import javax.validation.Validator;
+import jakarta.validation.Validator;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.*;

@@ -778,7 +778,7 @@ public class AiProxyService {
 
     private String buildUpstreamErrorMessage(String serviceName, HttpStatusCodeException ex) {
         String upstreamMessage = extractUpstreamErrorMessage(ex.getResponseBodyAsString());
-        String statusPart = ex.getRawStatusCode() > 0 ? "（" + ex.getRawStatusCode() + "）" : "";
+        String statusPart = ex.getStatusCode().value() > 0 ? "（" + ex.getStatusCode().value() + "）" : "";
         if (StringUtils.hasText(upstreamMessage)) {
             return serviceName + "调用失败" + statusPart + "：" + upstreamMessage;
         }

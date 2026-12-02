@@ -65,7 +65,7 @@ public class HealthPrescriptionClient {
                 }
                 return mapper.readTree(HealthPrescriptionProtocol.decrypt(response.path("data").textValue(), settings.sk));
             } catch (HttpClientErrorException ex) {
-                int code = ex.getRawStatusCode();
+                int code = ex.getStatusCode().value();
                 if (code != 401 && code != 403) throw ex;
                 invalidate(token);
                 if (attempt == 1) throw ex;

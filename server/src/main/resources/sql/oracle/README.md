@@ -1,12 +1,14 @@
 # Oracle 初始化说明
 
+新建库的 `admin` 账号使用不可登录的密码标记。首次启用本地登录时，在私有部署配置中提供 `FB_ADMIN_BOOTSTRAP_RESET_ENABLED=true` 与 `FB_ADMIN_BOOTSTRAP_RESET_PASSWORD`，重置成功后移除这两项并重启。已有库沿用原账号和口令，升级时应轮换曾使用的默认口令。
+
 本目录仅用于 Oracle 19c。华为高斯 GaussDB/openGauss PostgreSQL 兼容模式使用 `../gaussdb/init.sql`，修改业务 schema 时需要同步维护两套初始化基线。
 
 Oracle 初始化分两层执行：
 
 1. `bootstrap.sql`
    - 使用 `SYSTEM` 或具备 DBA 权限的账号执行
-   - 默认会准备应用 schema：`RBMH_AI / RBMH_AI`
+   - 新建的 Oracle 19c schema 初始为无认证账号。DBA 使用 SQL*Plus 的 `PASSWORD RBMH_AI` 交互设置口令，并通过私有配置提供给服务。
    - 作用：创建业务表空间；在使用独立 schema 时创建业务 schema/user，并授予建表所需权限
 2. `init.sql`
    - 必须使用当前应用连接账号登录后执行
@@ -33,7 +35,6 @@ Oracle 通常不会像 MySQL 一样在应用脚本里直接执行 `CREATE DATABA
 当前默认目标用户：
 
 - schema/user: `RBMH_AI`
-- password: `RBMH_AI`
 - tablespace: `FLOATING_BALL_TS`
 
 说明：以上仅是 `bootstrap.sql` 的初始化模板，不代表仓库中的运行时默认连接信息。
@@ -43,7 +44,6 @@ Oracle 通常不会像 MySQL 一样在应用脚本里直接执行 `CREATE DATABA
 - `v_tablespace_name`
 - `v_tablespace_file`
 - `v_target_user`
-- `v_target_password`
 
 默认模式下，`bootstrap.sql` 会：
 
@@ -67,7 +67,7 @@ Oracle 通常不会像 MySQL 一样在应用脚本里直接执行 `CREATE DATABA
 5. 第三方 ODS 检验检查申请单 `hi_ods_apply`、检验常规报告 `hi_ods_apply_lis_report` 与检查报告 `hi_ods_apply_pacs_report`，用于管理端手工模拟第三方结果回写；不包含未提供结构的 `hi_ods_lis_result` 主表
 6. 默认区域 `REGION001`
 7. 默认机构 `ORG001`；`c_ai_org.cd_org` 必填，并通过 `uk_c_ai_org_code_active` 保证激活机构编码唯一
-8. 默认管理员 `admin`
+8. 管理员账号 `admin`，按本页首次启用步骤设置本地口令
 9. 默认 AI 配置 `CFG001`；DashScope 默认实时模型为 `qwen-audio-3.0-asr-flash-streaming`，实时语音 WebSocket 上游独立保存在 `speech_realtime_url`，自建 FunASR 使用 `speech_provider=funasr-websocket`
 10. 脚本末尾显式 `COMMIT`
 11. `c_ai_chronic_followup` 保存原 `TcdVisitForm` 高血压/糖尿病融合随访：`id_phr/id_record/sd_visit_kind` 独立检索，`form_data_json` 无损保存强类型 DTO；`request_id` 来自 `X-Request-Id`，在平台机构激活记录内幂等。旧通用列暂留作未发布实验表兼容，不再作为业务请求结构
@@ -116,7 +116,7 @@ Oracle 通常不会像 MySQL 一样在应用脚本里直接执行 `CREATE DATABA
 如果你刻意要直接用 `SYSTEM` 账号连应用：
 
 1. 同步把运行环境变量中的 `FB_DB_USERNAME / FB_DB_PASSWORD` 改成 `SYSTEM`
-2. 把 `bootstrap.sql` 里的 `v_target_user / v_target_password` 改成 `SYSTEM`
+2. 将 `bootstrap.sql` 中的 `v_target_user` 设为 `SYSTEM`
 3. `bootstrap.sql` 先创建表空间，再自动跳过建用户
 4. 直接用 `SYSTEM` 执行 `init.sql`
 

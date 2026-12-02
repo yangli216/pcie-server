@@ -144,7 +144,7 @@ BODY_SHA256
 
 #### 2.3.2 启动期受控密码重置
 
-用途：在管理员忘记密码、无法登录时，通过服务启动配置重置指定账号密码。
+新建库的管理员须通过服务启动配置设置首次本地登录口令。该配置也支持重置已有管理员的密码。
 
 配置项：
 
@@ -1540,34 +1540,7 @@ ws(s)://{server}/v1/ai/speech/realtime/ws?token={deviceToken}&clientVersion={ver
 { "type": "error", "message": "错误说明" }
 ```
 
-### 药品说明书：`/v1/knowledge/drug-instructions`
-
-所有请求须经过设备 Bearer token 与 ECDSA P-256 签名校验，使用本文统一响应包装；数据库地址和凭据仅保存在服务端。
-
-**POST `/v1/knowledge/drug-instructions/search`**
-
-请求：`{ "keyword": "痔疮", "current": 1, "size": 20 }`。keyword 去除首尾空格后必填、最多 128 字符，按药品名称、通用名、拼音包含匹配，`%/_/!` 按字面匹配；current 默认 1，范围 1–1000；size 默认 20，范围 1–100。参数不合法返回 HTTP 400。优先完整药名/通用名命中，再按药名和 productId 稳定排序。同名不同厂家、规格分别返回，不自动挑选。
-
-响应 `data` 示例：
-
-```json
-{
-  "current": 1,
-  "size": 20,
-  "hasMore": false,
-  "records": [
-    { "productId": "65b0d1673ed3402b813d969d", "productName": "痔疮胶囊", "genericName": "", "drugSpec": "每粒装0.4g", "producer": "湖南九典制药有限公司", "drugForm": "", "category": "中成药" }
-  ]
-}
-```
-
-分页使用多取一条判断 hasMore，不执行全视图 COUNT；没有匹配项返回 records=[]、hasMore=false，列表不返回 summary。现场视图存在关联重复行和同一 productId 的名称别名：检索先分别投影名称/通用名/拼音命中的去重 ID，再按 productId 合并、排序和分页，最后读取每个 ID 的一条完整元数据记录，避免重复候选、重复分页及跨行拼接字段；详情使用同样的 ID 查询。
-
-**GET `/v1/knowledge/drug-instructions/{productId}`**
-
-productId 为视图药品 ID（最多 64 字符）。响应 data 包含列表条目的全部字段，另含 `summary`（完整用药说明文本，保留换行，不截断、不由 AI 改写）和 `createDate`（数据库记录时间，`yyyy-MM-dd HH:mm:ss`，不表示说明书修订时间）。文本字段 NULL 统一返回空字符串；summary 为空时前端明确显示“暂无用药说明”。未找到返回 HTTP 404、`DRUG_INSTRUCTION_NOT_FOUND`。
-
-未启用或未配置返回 HTTP 503、`DRUG_INSTRUCTIONS_UNAVAILABLE`；连接/SQL 超时或数据库故障返回同一错误码和可重试提示，不能转换为零命中。错误沿用 requestId，响应不包含 SQL、地址或凭据。summary 按不可信纯文本展示，不使用 v-html。
+华为云安全版本的知识接口提供机构资料与人卫知识。已移除的药品说明书路由沿用设备鉴权，已鉴权设备访问无匹配资源时收到 HTTP 404。
 
 ### 4.4 POST `/v1/knowledge/pmphai/search`
 

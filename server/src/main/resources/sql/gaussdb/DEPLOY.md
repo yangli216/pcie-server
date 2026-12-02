@@ -42,7 +42,7 @@ FB_SERVER_PORT=8080
 
 FB_DB_URL=jdbc:opengauss://10.17.73.49:8000/phis?currentSchema=phis
 FB_DB_USERNAME=phis
-FB_DB_PASSWORD=******
+# FB_DB_PASSWORD 由私有环境文件或密钥管理系统注入
 
 FB_LOG_PATH=/opt/floating-ball-server/logs
 FB_LOG_ROOT_LEVEL=INFO
@@ -53,7 +53,7 @@ FB_RELEASE_STORAGE_DIR=/opt/floating-ball-server/data/releases
 FB_RELEASE_PUBLIC_BASE_URL=http://服务器IP:8080
 
 FB_ADMIN_ORIGIN=http://服务器IP:8080
-FB_AES_KEY=请替换为16位以上随机密钥
+# FB_AES_KEY 由私有环境文件或密钥管理系统注入
 ```
 
 说明：
@@ -66,7 +66,7 @@ FB_AES_KEY=请替换为16位以上随机密钥
 ```bash
 FB_ADMIN_BOOTSTRAP_RESET_ENABLED=true
 FB_ADMIN_BOOTSTRAP_RESET_USERNAME=admin
-FB_ADMIN_BOOTSTRAP_RESET_PASSWORD=admin123
+# FB_ADMIN_BOOTSTRAP_RESET_PASSWORD 由私有环境文件或密钥管理系统注入
 ```
 
 密码重置成功并确认可登录后，应移除上述三项并重启服务。

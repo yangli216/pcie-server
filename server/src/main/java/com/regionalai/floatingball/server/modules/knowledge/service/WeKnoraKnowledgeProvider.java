@@ -9,10 +9,9 @@ import com.regionalai.floatingball.server.common.outbound.OutboundSecurityServic
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.ResponseErrorHandler;
+import org.springframework.web.client.NoOpResponseErrorHandler;
 import org.springframework.web.client.RestTemplate;
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -38,10 +37,7 @@ public class WeKnoraKnowledgeProvider implements KnowledgeRetrievalProvider {
 
     WeKnoraKnowledgeProvider(KnowledgeRetrievalProperties properties, OutboundSecurityService outbound, ObjectMapper mapper, RestTemplate http) {
         this.properties = properties; this.outbound = outbound; this.mapper = mapper; this.http = http;
-        http.setErrorHandler(new ResponseErrorHandler() {
-            public boolean hasError(ClientHttpResponse response) { return false; }
-            public void handleError(ClientHttpResponse response) {}
-        });
+        http.setErrorHandler(new NoOpResponseErrorHandler());
     }
 
     @Override public String name() { return "weknora"; }

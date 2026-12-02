@@ -34,6 +34,7 @@ import java.nio.file.StandardCopyOption;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
+import java.net.URI;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -1226,11 +1227,15 @@ public class ReleaseService {
     }
 
     private UriComponentsBuilder externalBaseUrlBuilder() {
-        if (StringUtils.hasText(publicBaseUrl)) {
-            return ServletUriComponentsBuilder.fromHttpUrl(publicBaseUrl);
+        String base = StringUtils.hasText(publicBaseUrl) ? publicBaseUrl
+            : normalizeExternalBaseUrl(ServletUriComponentsBuilder.fromCurrentContextPath().toUriString());
+        URI uri = URI.create(base);
+        if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                || uri.getHost() == null || uri.getRawUserInfo() != null
+                || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException("发布地址必须是包含主机的 HTTP(S) 基址");
         }
-        String currentContext = ServletUriComponentsBuilder.fromCurrentContextPath().toUriString();
-        return ServletUriComponentsBuilder.fromHttpUrl(normalizeExternalBaseUrl(currentContext));
+        return UriComponentsBuilder.fromUri(uri);
     }
 
     private String trimTrailingSlash(String value) {

@@ -8,12 +8,10 @@
 -- Current default runtime user: RBMH_AI
 -- Current default object tablespace: FLOATING_BALL_TS
 -- Change the datafile path before first execution.
--- Default dedicated schema password template: RBMH_AI
--- Please adjust before production use.
+-- A new schema starts without authentication. The DBA sets its password separately.
 
 DECLARE
     v_target_user     VARCHAR2(64) := 'RBMH_AI';
-    v_target_password VARCHAR2(128) := 'RBMH_AI';
     v_tablespace_name VARCHAR2(64) := 'FLOATING_BALL_TS';
     v_tablespace_file VARCHAR2(4000) := '/u01/app/oracle/oradata/PHIS/floating_ball_ts01.dbf';
     v_count           NUMBER;
@@ -46,7 +44,7 @@ BEGIN
 
     IF v_count = 0 THEN
         EXECUTE IMMEDIATE 'CREATE USER ' || v_target_user
-            || ' IDENTIFIED BY "' || v_target_password || '" DEFAULT TABLESPACE '
+            || ' NO AUTHENTICATION DEFAULT TABLESPACE '
             || v_tablespace_name || ' TEMPORARY TABLESPACE TEMP';
         DBMS_OUTPUT.PUT_LINE('User created: ' || v_target_user);
     ELSE

@@ -18,7 +18,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DuplicateKeyException;
-import javax.validation.Validation;
+import jakarta.validation.Validation;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import static org.mockito.Mockito.*;

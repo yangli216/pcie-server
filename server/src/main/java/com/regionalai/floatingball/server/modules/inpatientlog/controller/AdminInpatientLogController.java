@@ -5,7 +5,7 @@ import com.regionalai.floatingball.server.modules.inpatientlog.dto.InpatientLogQ
 import com.regionalai.floatingball.server.modules.inpatientlog.service.InpatientLogService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 @RestController @RequestMapping("/admin/api/inpatient-emr-logs")
 public class AdminInpatientLogController {

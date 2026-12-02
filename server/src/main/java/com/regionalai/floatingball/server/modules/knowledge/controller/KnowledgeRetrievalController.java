@@ -8,7 +8,7 @@ import com.regionalai.floatingball.server.modules.knowledge.service.KnowledgeRet
 import com.regionalai.floatingball.server.security.DeviceContextHolder;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 
 @RestController
 @RequestMapping("/v1/knowledge")

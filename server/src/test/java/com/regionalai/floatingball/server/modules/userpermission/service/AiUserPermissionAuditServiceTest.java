@@ -42,7 +42,7 @@ class AiUserPermissionAuditServiceTest {
 
     @Test
     void shouldFailPermissionChangeWhenAuditCannotBePersisted() {
-        when(opLogMapper.insert(any())).thenThrow(new IllegalStateException("database unavailable"));
+        when(opLogMapper.insert(any(AiOpLog.class))).thenThrow(new IllegalStateException("database unavailable"));
         AiUserPermissionAuditService service = new AiUserPermissionAuditService(opLogMapper, new ObjectMapper());
 
         BusinessException exception = assertThrows(BusinessException.class,

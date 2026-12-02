@@ -146,7 +146,7 @@ class AdminAuthServiceTest {
 
         adminAuthService.changePassword(currentUser, request);
 
-        verify(aiUserMapper).updateById(argThat(item ->
+        verify(aiUserMapper).updateById(argThat((AiUser item) ->
             "USER001".equals(item.getIdUser())
                 && PasswordUtils.matches("newPass123", item.getPasswordHash())
         ));
@@ -188,7 +188,7 @@ class AdminAuthServiceTest {
 
         adminAuthService.bootstrapResetPassword("admin", "recover123");
 
-        verify(aiUserMapper).updateById(argThat(item ->
+        verify(aiUserMapper).updateById(argThat((AiUser item) ->
             "USER001".equals(item.getIdUser())
                 && PasswordUtils.matches("recover123", item.getPasswordHash())
         ));

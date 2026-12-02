@@ -32,8 +32,9 @@ Provider 在供应商边界处理 v0.8.2 的整数匹配枚举，向桌面继续
 
 ### 2.1 后端
 
-- Java 8
-- Spring Boot 2.7.x
+- 华为云安全分支使用 Java 17 及以上版本和 Spring Boot 4.2，Servlet、Bean Validation 与生命周期注解使用 Jakarta API。
+- 桌面及管理端的 JSON 契约沿用 Jackson 2。Linux 上的 Reactor Netty 出站 HTTP 使用 JDK NIO。发布下载地址使用带主机的 HTTP(S) 基址，排除内嵌账号、查询串和片段。
+- 依赖升级依据及各报告编号见[华为云成分分析整改清单](docs/huawei-cloud-security.md)。
 - MyBatis-Plus
 - Spring Boot Actuator（仅用于健康检查与功能事件 schema readiness）
 - 数据库支持 Oracle 19c 与华为高斯 GaussDB/openGauss PostgreSQL 兼容模式；新数据库适配优先保证 GaussDB
@@ -86,7 +87,7 @@ pcie-server/
         │   ├── modules/assistantlog/ # 独立医学助手对话审计查询、全文详情与 CSV 导出
         │   ├── modules/userlog/    # 运维用户日志，按一次问诊聚合首版与最终内容
         │   ├── modules/businessdebug/ # 业务调试台，按业务可用节点重放核心 AI 环节
-        │   ├── modules/knowledge/  # PMPHAI 代理、MySQL 药品说明书只读查询
+        │   ├── modules/knowledge/  # PMPHAI 代理、机构知识检索
         │   ├── modules/adminui/    # 管理端静态页面入口控制
         │   ├── modules/ai/         # chat / transcribe / realtime 代理
         │   ├── modules/analytics/  # 综合概况统计分析：趋势、分布、核心指标
@@ -127,14 +128,6 @@ pcie-server/
 14. 管理端认证由 `floating-ball.admin.auth.mode` 选择 `local` 或 `bbp`。启用 `bbp` 时必须同时配置 `floating-ball.admin.auth.bbp.base-url`；可通过 `tenant-id` 固定租户，未固定时由登录者填写租户 ID。服务地址仅允许 HTTP/HTTPS，不能包含账号信息、query 或 fragment。
 15. 萧山现场访问 DashScope 时，由 AI 前置机 `172.17.2.6` 上的 Nginx `stream` 模块提供固定目标的 TCP 443 透传，配置基线为 `scripts/xiaoshan-ai-front-nginx.conf`；RHEL 7 的 SELinux PID 文件启动兼容配置为 `scripts/xiaoshan-ai-front-nginx.service.conf`。应用服务器 `192.168.204.122` 访问网络映射入口 `172.18.10.1:9443`，网络设备将其 DNAT 到前置机 `172.17.2.6:443`，前置机实测看到的 SNAT 来源为 `172.17.10.1`；Nginx 与主机防火墙只允许该 NAT 来源。前置机后端只连接 `dashscope.aliyuncs.com:443`，不终止 TLS、不读取 Authorization 或业务载荷，同时支持 HTTPS/SSE/WSS。应用服务器必须保持请求主机名为 `dashscope.aliyuncs.com` 并显式使用映射端口 `9443`；该入口解析不得同步到前置机，前置机必须继续把域名解析为阿里云公网地址，避免转发环路。测试与生产环境共用该出口，切换配置前必须先完成 `curl --resolve`、未鉴权 API 401、WebSocket 握手和测试环境业务验证。
 
-### 药品说明书外部数据源
-
-`modules/knowledge` 通过独立、惰性初始化的 Hikari 连接池只读访问 MySQL 5.7+ 的 `hzsz` 视图，JDBC URL 选择 `ipharmacare_knowledge` 数据库。不注册第二个 Spring `DataSource` Bean，不改变 Oracle/GaussDB 主库、MyBatis 或事务配置，不建表、不复制药品数据。
-
-- 配置前缀 `floating-ball.drug-instructions`：`enabled`、`jdbc-url`、`username`、`password`；对应 `FB_DRUG_INSTRUCTIONS_ENABLED/JDBC_URL/USERNAME/PASSWORD`，默认关闭且凭据为空。URL 示例 `jdbc:mysql://db-host:3306/ipharmacare_knowledge?useUnicode=true&characterEncoding=UTF-8&connectTimeout=5000&socketTimeout=10000`；TLS 由现场按证书配置，工程不关闭证书验证。
-- 连接池最多 2 个连接、最小空闲 0、只读；连接等待 5 秒、SQL 超时 5 秒。未启用、配置缺失或上游失败时仅说明书接口返回 503，不阻断主服务启动。账号需仅有目标视图 SELECT 权限。
-- 签名接口 `/v1/knowledge/drug-instructions/search` 和 `/{productId}` 分别提供限量分页检索及完整说明书详情。SQL 参数绑定并转义 LIKE 通配符，数据库/视图名不接收客户端输入；检索不拉取 `summary`，仅详情返回完整原文，空值归一为空字符串。现场视图含大量关联重复行及同 ID 名称别名，不能直接对完整视图 OR 检索后排序；先使用 UNION 去重投影，按 ID 聚合后排序分页，再读取各 ID 的一条元数据记录，详情沿用相同读取方式。
-- 客户端知识库工作台新增“药品说明书”，按名称、通用名或拼音查找，以规格/厂家区分同名药；`summary` 按文本与原始章节显示，不执行 HTML、不由 AI 改写，不参与处方自动选中或 HIS 回写。
 
 ### 3.1.1 BBP 统一账号认证边界
 
@@ -689,7 +682,7 @@ GaussDB/openGauss 初始化：
 
 ## 慢病检查检验推荐代理一期
 
-`modules/chronicdisease/examination` 提供签名 `/v1/client/chronic-disease/examination-recommendations/query`，直接复用两慢病 getJYJCPro 底层健康处方协议：服务端用 AK/SK、UTC+8 时间与 HMAC-SHA1 登录 `/api/login`，取得仅内存缓存的 token；将 `{idTypeCode:"01",idNo}` 用 hex SK 对应的 SM4/ECB/PKCS7Padding 加密，通过 `/api/wjjbgs/cy/getUserInfo` 查询并解密 data，仅规范化 inspectionItems。HMAC 的 key 是 SK 的 UTF-8 文本，SM4 的 key 是 SK 的十六进制解码，二者不能混用。使用 Java 8 适配的 Bouncy Castle 密码实现，不自行实现 SM4，不允许加密失败回退明文。
+`modules/chronicdisease/examination` 提供签名 `/v1/client/chronic-disease/examination-recommendations/query`，直接复用两慢病 getJYJCPro 底层健康处方协议：服务端用 AK/SK、UTC+8 时间与 HMAC-SHA1 登录 `/api/login`，取得仅内存缓存的 token；将 `{idTypeCode:"01",idNo}` 用 hex SK 对应的 SM4/ECB/PKCS7Padding 加密，通过 `/api/wjjbgs/cy/getUserInfo` 查询并解密 data，仅规范化 inspectionItems。HMAC 的 key 是 SK 的 UTF-8 文本，SM4 的 key 是 SK 的十六进制解码，二者不能混用。使用 Bouncy Castle 密码实现，不自行实现 SM4，不允许加密失败回退明文。
 
 独立短超时 HTTP Adapter 对登录与查询均复用既有出站安全门、禁止重定向，不转发设备令牌，不记录 AK/SK、token、身份证或上游正文。token 单实例同步刷新，最长缓存一小时；HTTP 401/403 时清除并只重新登录查询一次，其他协议或业务错误不自动重放。配置变更使缓存失效；无患者数据缓存。未配置、协议异常、解密失败与上游失败明确返回不可用，不以空数组掩盖失败。直接调用真实上游，避免 rbmh-cdw 的 Mock 开关。
 

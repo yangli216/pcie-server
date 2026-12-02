@@ -25,7 +25,7 @@
 
 本项目是“全医慧助（PCIE）”桌面端的配套后台，当前采用：
 
-1. `server/`：Spring Boot 2.7 + Java 8 + MyBatis-Plus；数据库支持 Oracle 19c、华为高斯 GaussDB/openGauss PostgreSQL 兼容模式、达梦 DM8，以及南大通用 GBase PostgreSQL 兼容模式（`gbase-postgresql` 独立 Maven/Spring profile，当前仅白云线）；新增数据库适配优先保证 GaussDB
+1. `server/`：Spring Boot 4.2 + Java 17 + MyBatis-Plus；数据库支持 Oracle 19c、华为高斯 GaussDB/openGauss PostgreSQL 兼容模式、达梦 DM8，以及南大通用 GBase PostgreSQL 兼容模式（`gbase-postgresql` 独立 Maven/Spring profile，当前仅白云线）；新增数据库适配优先保证 GaussDB
 2. `server/src/main/admin/`：Vue 2 + Element UI 管理端源码，由 `server/` 统一托管
 3. `API.md`：远端 `/v1/*` 契约文档
 

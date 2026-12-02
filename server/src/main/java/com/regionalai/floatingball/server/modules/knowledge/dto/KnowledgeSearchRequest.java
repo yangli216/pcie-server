@@ -2,7 +2,7 @@ package com.regionalai.floatingball.server.modules.knowledge.dto;
 
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import lombok.Data;
-import javax.validation.constraints.*;
+import jakarta.validation.constraints.*;
 
 @Data
 public class KnowledgeSearchRequest {

@@ -1,6 +1,6 @@
 package com.regionalai.floatingball.server.common.util;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
 
 public final class RequestIdUtils {

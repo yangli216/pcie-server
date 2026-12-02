@@ -238,8 +238,14 @@ public class RealtimeSpeechWebSocketHandler extends AbstractWebSocketHandler {
                 String endpoint = resolveRealtimeWsUrl(config);
                 outboundCall = outboundSecurityService.acquireWebSocket(endpoint, "speech-realtime-ws");
                 WebSocketHandler upstreamHandler = new UpstreamWebSocketHandler(this);
-                webSocketClient.doHandshake(upstreamHandler, headers, outboundCall.getUri())
-                    .addCallback(this::onUpstreamConnected, this::onUpstreamConnectFailed);
+                webSocketClient.execute(upstreamHandler, headers, outboundCall.getUri())
+                    .whenComplete((session, error) -> {
+                        if (error != null) {
+                            onUpstreamConnectFailed(error);
+                        } else {
+                            onUpstreamConnected(session);
+                        }
+                    });
             } catch (RuntimeException ex) {
                 markOutboundFailure(ex);
                 sendError("实时语音连接创建失败：" + ex.getMessage());

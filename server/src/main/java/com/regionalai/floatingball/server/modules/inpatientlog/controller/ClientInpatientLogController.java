@@ -5,7 +5,7 @@ import com.regionalai.floatingball.server.modules.inpatientlog.dto.InpatientLogS
 import com.regionalai.floatingball.server.modules.inpatientlog.service.InpatientLogService;
 import com.regionalai.floatingball.server.security.DeviceContextHolder;
 import org.springframework.web.bind.annotation.*;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 @RestController @RequestMapping("/v1/client/user-logs/inpatient-emr/events")
 public class ClientInpatientLogController {

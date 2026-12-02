@@ -76,8 +76,14 @@ public class RealtimeSpeechAvailabilityService {
         }
 
         try {
-            webSocketClient.doHandshake(probe, headers, outboundCall.getUri())
-                .addCallback(probe::onConnected, probe::onConnectFailed);
+            webSocketClient.execute(probe, headers, outboundCall.getUri())
+                .whenComplete((session, error) -> {
+                    if (error != null) {
+                        probe.onConnectFailed(error);
+                    } else {
+                        probe.onConnected(session);
+                    }
+                });
             if (!probe.await()) {
                 BusinessException timeout = new BusinessException("实时语音模型测试超时，请检查地址、网络和模型名");
                 outboundCall.failure(timeout);
