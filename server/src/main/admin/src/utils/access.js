@@ -21,6 +21,7 @@ export function isRestrictedBbpUser(user) {
 }
 
 export function canAccessRestrictedPage(page, user) {
+  if (page.systemAdminOnly && !userRoles(user).includes(SYSTEM_ADMIN)) return false
   if (!isRestrictedBbpUser(user)) return true
   const roles = userRoles(user)
   return Boolean((page.organizationStatistics && roles.includes(ORG_ANALYST)) ||
@@ -41,6 +42,9 @@ function routeHasMeta(route, key) {
 }
 
 export function resolveAdminRouteRedirect(route, user) {
+  if (routeHasMeta(route, 'systemAdminOnly') && !userRoles(user).includes(SYSTEM_ADMIN)) {
+    return defaultAdminLandingPath(user)
+  }
   if (isRestrictedBbpUser(user)) {
     const roles = userRoles(user)
     const allowed = (routeHasMeta(route, 'organizationStatistics') && roles.includes(ORG_ANALYST)) ||

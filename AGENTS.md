@@ -28,6 +28,8 @@
 
 2026-11-26 REQ-202611-QC0005E5 / 任务116：方案62经人工评审150批准。仅当前主诉明确肯定“代配药”整体免检，先于所有规则和AI配置/调用；空主诉、仅药名、否定/不明表述、代开药/代取药仍普通质控。九维100分、零问题，result_source=proxy_refill与proxyRefill标记，显式清空旧AI/人工字段，免检不允许人工扣分；主诉改变后恢复普通规则，v11阻止旧结果复用。保留现有安全与写前核验，不新增字段/PHIS调用。用户确认统计另立需求，本任务不实现原验收6。见 `docs/emr-qc-proxy-refill.md`。
 
+2026-11-26 需求50新增独立只读 `/emr-qc-logs` 与 `/admin/api/emr-qc-logs`，仅BBP SYSTEM_ADMIN可访问；复用当前tk和安全详情展示，日志页只建立独立质控记录允许集，不扩充临床文书允许集，不提供分析/人工调整/批量写操作。机构/区域与正文权限依据求助30/65，验证边界见 `docs/emr-qc-audit-log.md`。
+
 门诊病历质控随服务默认启用；`FB_EMR_QC_ENABLED=false` 仅用于显式紧急停用。默认启用不绕过 BBP 模式、进程内 `tk` 会话、机构权限、数据库 schema、出站安全或 AI 配置校验，也不把 PHIS 可用性变成 PCIE Server 启动前置条件。
 
 1. 会话只复用管理员 BBP 登录建立的进程内 `tk` Cookie，基地址沿用 `floating-ball.admin.auth.bbp.base-url`（`FB_ADMIN_BBP_BASE_URL`）；不保存管理员密码、不建专用服务账号、不落库 Cookie/tk，会话过期即返回稳定错误码并提示重新登录后台。

@@ -24,6 +24,7 @@ const LisResultEntryView = () => import('../views/LisResultEntryView.vue')
 const ReleaseView = () => import('../views/ReleaseView.vue')
 const LogView = () => import('../views/LogView.vue')
 const InpatientEmrLogView = () => import('../views/InpatientEmrLogView.vue')
+const EmrQcLogView = () => import('../views/EmrQcLogView.vue')
 const EmrQcView = () => import('../views/EmrQcView.vue')
 const MedicalAssistantLogView = () => import('../views/MedicalAssistantLogView.vue')
 const UserLogView = () => import('../views/UserLogView.vue')
@@ -64,6 +65,7 @@ const router = new Router({
     { path: '/releases', component: ReleaseView, meta: adminPageMeta('/releases') },
     { path: '/logs', component: LogView, meta: adminPageMeta('/logs') },
     { path: '/inpatient-emr-logs', component: InpatientEmrLogView, meta: adminPageMeta('/inpatient-emr-logs') },
+    { path: '/emr-qc-logs', component: EmrQcLogView, meta: adminPageMeta('/emr-qc-logs') },
     { path: '/emr-qc', component: EmrQcView, meta: adminPageMeta('/emr-qc') },
     { path: '/medical-assistant-logs', component: MedicalAssistantLogView, meta: adminPageMeta('/medical-assistant-logs') },
     { path: '/user-logs', component: UserLogView, meta: adminPageMeta('/user-logs') },

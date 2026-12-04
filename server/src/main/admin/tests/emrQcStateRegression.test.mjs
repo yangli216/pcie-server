@@ -31,7 +31,7 @@ const rows = [
   { idMedrecdoc: 'manual', qcStatus: 'analyzed', resultSource: 'manual', score: 95, findingCount: 1 }
 ].map(row => ({ recordStatus: 'completed', updateTime: '2026-11-29T09:00:00', ...row }))
 
-function view(api = {}) {
+function view(api = {}, props = {}) {
   const calls = []
   const deps = { ...imports, ...queryHelpers,
     fetchSession: async () => ({ available: true, ruleVersion: 'emr-qc-rules-v12' }),
@@ -47,6 +47,7 @@ function view(api = {}) {
   const options = new Function(...Object.keys(deps), script)(...Object.values(deps))
   // Compile with Vue's render helpers, while keeping UI components as plain VNodes.
   const vm = new Vue({ ...options, components: {}, mounted: undefined, beforeDestroy: undefined,
+    propsData: props,
     render: compiled.render, staticRenderFns: compiled.staticRenderFns })
   vm.resolveRange = () => ({ ...range })
   vm.$message = { error: message => assert.fail(message), warning: message => assert.fail(message) }
@@ -150,6 +151,38 @@ test('REQ169 stale and snapshot detail results retain their original verificatio
     assert.equal(vm.detail.qc.staleReason, staleReason)
     assert.equal(vm.detail.qc.score, 80)
   }
+})
+
+test('REQ50 merged log detail renders proxy results read-only without clinical requests or writes', async () => {
+  const qc = { score: 100, findingCount: 0, resultSource: 'proxy_refill', proxyRefill: true,
+    stale: true, staleReason: 'snapshot_unverified', ruleVersion: 'emr-qc-rules-v13' }
+  const { vm, calls } = view({
+    fetchDetail: () => assert.fail('log detail must not use the clinical endpoint'),
+    fetchQcLogDetail: async id => {
+      assert.equal(id, 'audit-record')
+      return { record: rows[2], qc, sections: [], htmlPreview: '' }
+    },
+    reviewRecord: () => assert.fail('log detail must not save a review')
+  }, { auditRecordId: 'audit-record' })
+  await vm.openDetail('audit-record')
+  const rendered = vm._render()
+  assert.equal(walk(rendered, node => node.tag === 'emr-qc-result-panel').data.attrs.qc, qc)
+  assert.match(text([rendered]), /当前质控结果来自历史快照/)
+  assert.doesNotMatch(text([rendered]), /人工调整|重新质控|立即质控/)
+  for (const method of ['analyzeDetail', 'analyzeRow', 'saveReview', 'createBatchTask']) await vm[method]()
+  assert.equal(calls.length, 0)
+  assert.equal(vm.session, null)
+})
+
+test('REQ50 merge keeps clinical detail warning tied to the server rule version', async () => {
+  const qc = { score: 91, ruleVersion: 'emr-qc-rules-v13', resultSource: 'ai' }
+  const { vm } = view({ fetchSession: async () => ({ available: true, ruleVersion: qc.ruleVersion }),
+    fetchDetail: async () => ({ record: rows[0], qc, sections: [], htmlPreview: '' }) })
+  await vm.loadSession()
+  await vm.openDetail('analyzed')
+  assert.doesNotMatch(text([vm._render()]), /评分规则已更新/)
+  vm.detail = { ...vm.detail, qc: { ...qc, ruleVersion: 'emr-qc-rules-v12' } }
+  assert.match(text([vm._render()]), /评分规则已更新/)
 })
 
 test('REQ169 a late list response cannot overwrite the newer page or reintroduce old results', async () => {

@@ -112,6 +112,28 @@ class EmrQcServiceTest {
     }
 
     @Test
+    void logDetailReusesSanitizedPreviewAndResultsWithoutOpeningClinicalWrites() {
+        AdminCurrentUser user = user();
+        AiEmrQcRecord projection = new AiEmrQcRecord();
+        projection.setIdOrg("OTHER-ORG"); projection.setIdMedrecdoc("LOG-DOC"); projection.setPatientName("合成人名");
+        projection.setSnapshotComplete(1); projection.setScore(83); projection.setLatestAnalysisId("analysis-log"); projection.setResultSource("manual");
+        projection.setRuleVersion(EmrQcRubric.RULE_VERSION);
+        ObjectNode data = objectMapper.createObjectNode();
+        data.put("xmlContent", "[{\"ARTICLE\":\"主诉\",\"eles\":[{\"DEFAULTVALUE\":\"主诉\",\"TEXT\":\"合成人名咳嗽3天\"}]}]");
+        data.put("htmlContent", "<p>合成人名咳嗽3天</p><script>bad()</script><img src='https://external.invalid/private'>");
+        when(phisClient.detail(any(), eq("LOG-DOC"))).thenReturn(data);
+        when(writer.findFindings("analysis-log")).thenReturn(Collections.emptyList());
+        EmrQcDetailVO detail = service.logDetail(new EmrQcContext(user, scope(), "OTHER-ORG", "req-log"), projection);
+        assertEquals(83, detail.getQc().getScore()); assertEquals("manual", detail.getQc().getResultSource());
+        assertEquals("snapshot_unverified", detail.getQc().getStaleReason());
+        org.assertj.core.api.Assertions.assertThat(detail.getHtmlPreview()).doesNotContain("合成人名", "bad()", "external.invalid");
+        org.assertj.core.api.Assertions.assertThat(detail.getSections().get(0).getFields().get(0).getValue()).doesNotContain("合成人名");
+        assertEquals(null, recordCache.get("s1", "LOG-DOC"));
+        verify(aiClient, never()).analyze(any(), any());
+        verify(auditService).record(any(), eq("view_log_detail"), eq("LOG-DOC"), isNull(), eq("success"));
+    }
+
+    @Test
     void listBuildsSessionAllowListAndDetailRejectsUnknownRecord() {
         AdminCurrentUser user = user();
         when(sessionScope.require(user)).thenReturn(scope());

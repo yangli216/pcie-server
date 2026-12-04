@@ -4301,3 +4301,14 @@ DashScope 推荐组合：实时模型使用 `qwen-audio-3.0-asr-flash-streaming`
 | `floating-ball.emr-qc.worker-concurrency` | `5` | 单实例批量病历工作线程数，限制在 1 至 5 |
 
 PHIS 基地址沿用 `floating-ball.admin.auth.bbp.base-url`（`FB_ADMIN_BBP_BASE_URL`），不新增 PHIS 地址、账号或密钥配置。所有 PHIS 请求经过统一出站安全门且禁止重定向；`tk`、Cookie、管理员密码、完整身份证号及上游原始 HTML/XML 不写日志、不落库、不出现在响应中；授权详情仅返回白名单清理、脱敏后的 `htmlPreview` 与必要章节、患者摘要。
+
+
+## AI 门诊病历质控日志（只读管理接口）
+
+`/admin/api/emr-qc-logs`：需 adminToken、BBP 模式、SYSTEM_ADMIN、有效进程内 tk、功能及 schema 就绪。其他角色返回403 AUTH-403。此接口不复用临床文书允许集，不调用AI、不保存正文或写回PHIS。
+
+- `GET /`：标准 current/size（1起，10/20/50/100），参数 dateFrom/dateTo（yyyy-MM-dd，成对、含首尾日，默认最近7日，最多一个日历年）、scoreMin/scoreMax（可分别省略，0–100整数闭区间）、idRegion（平台机构区域ID，精确匹配）、idOrg/hisOrgId（组合定位平台/HIS机构，可单独缩小范围）、patientName（最长64字，字面子串）、qcStatus（all/analyzed）。日期、分数、分页、状态非法返回400 EMR-QC-400。返回标准PageResponse；行包含原EmrQcRecordVO字段以及idQcRecord/idOrg/hisOrgId/orgName/idRegion/regionName。按 analyzedAt、idQcRecord 倒序稳定分页。仅返回已有分析的最近投影，不是逐次执行历史；qcStatus返回snapshot_unverified，不据快照冒充当前状态。
+- `GET /options`：返回机构选项数组 `{idOrg,hisOrgId,orgName,idRegion,regionName}`，按库中已质控的机构二元键去重。HIS名称使用当前BBP目录中匹配ID/orgId/code后的唯一名称，名称歧义或缺失回退机构ID；区域只来自平台机构映射，未映射不推断。机构条件不扩大系统管理员角色权限。
+- `GET /{idQcRecord}`：仅当前会话日志列表返回过且snapshotIncomplete=false的记录可读，构造、过期或不完整记录统一404 EMR-RECORD-NOT-FOUND。返回现有EmrQcDetailVO，含安全预览/章节/评分/问题；历史快照不能证明病历未变化，沿用snapshot_unverified提示。读取失败不伪造正文；会话409 EMR-PHIS-SESSION，上游503 EMR-PHIS-UNAVAILABLE。详情和日志列表均不加入临床允许集，无写入路由。
+
+页面入口 `/emr-qc-logs` 位于“日志审计 → 操作日志”之后，仅BBP SYSTEM_ADMIN可见并受路由守卫控制。共用现有门诊详情，日志模式隐藏编辑和质控动作，点击问题联动预览保持可用。查询前校验日期/分数；请求中清空旧行和总数，失败可重试且迟到响应不覆盖新查询。真实PHIS权限和显示验证由人工联调确认。
