@@ -1,5 +1,6 @@
 package com.regionalai.floatingball.server.modules.emrtemplate.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 import java.util.Collections;
@@ -35,6 +36,10 @@ public class OutpatientFieldPolicy {
     public static class Settings {
         private String generationMode = "inherit";
         private boolean visible = true;
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+        private boolean deleted;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private String initialMeaning;
         private String meaningOverride;
         private String additionalConstraint;
         private String customBody;
@@ -43,6 +48,7 @@ public class OutpatientFieldPolicy {
     @Data
     public static class Detail {
         private OutpatientEmrTemplateFieldSnapshot originalField;
+        @JsonIgnoreProperties({"initialMeaning", "deleted"})
         private Settings settings;
         private Field effective;
         private String defaultMeaning;

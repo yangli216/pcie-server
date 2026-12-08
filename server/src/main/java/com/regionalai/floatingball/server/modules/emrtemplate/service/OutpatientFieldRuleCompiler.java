@@ -63,7 +63,7 @@ final class OutpatientFieldRuleCompiler {
         boolean defaultAi = !protectedField && (definition != null
             ? definition.path("AI_SUITABLE").asBoolean(true) : Boolean.TRUE.equals(f.getAiSuitable()));
         boolean ai = !protectedField && ("inherit".equals(config.getGenerationMode()) ? defaultAi : "ai".equals(config.getGenerationMode()));
-        String meaning = defaultMeaning(f);
+        String meaning = config.getInitialMeaning() == null ? defaultMeaning(f) : config.getInitialMeaning();
         String effectiveMeaning = config.getMeaningOverride() == null ? meaning : config.getMeaningOverride();
         String body = body(f, effectiveMeaning);
         String format = "仅依据本次有来源的资料。优先医生本轮修订和已确认事实，缺项可回看问诊或转写原文。"

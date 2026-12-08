@@ -54,7 +54,6 @@ function isSnapshotSummary(value) {
     Number.isInteger(value.createdAt) &&
     Number.isInteger(value.updatedAt) &&
     countFields.every(field => Number.isInteger(value[field]) && value[field] >= 0) &&
-    value.fieldCount > 0 &&
     value.writableFieldCount <= value.fieldCount &&
     value.dictionaryFieldCount <= value.fieldCount &&
     value.mappedFieldCount <= value.fieldCount

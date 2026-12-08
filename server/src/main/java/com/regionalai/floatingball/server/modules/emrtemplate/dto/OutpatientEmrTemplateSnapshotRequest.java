@@ -13,6 +13,8 @@ public class OutpatientEmrTemplateSnapshotRequest extends StrictOutpatientEmrSna
 
     private Boolean supportsFieldVisibility;
 
+    private Boolean supportsTemplateIdReuse;
+
     private String templateId;
 
     private String templateName;

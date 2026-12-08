@@ -212,21 +212,12 @@ export function buildOutpatientPreviewDocument(templateHtml, fields = []) {
   const fieldMap = new Map((Array.isArray(fields) ? fields : []).map(field => [field.id, field]))
   Array.from(doc.querySelectorAll('[data-id][data-type]')).forEach((node) => {
     const id = node.getAttribute('data-id') || ''
-    if (fieldMap.get(id)?.visible === false) { node.remove(); return }
-    const field = fieldMap.get(id) || {
-      id,
-      name: node.getAttribute('data-name') || node.getAttribute('title') || id,
-      articleName: node.closest('[data-article]')?.getAttribute('data-name') || '',
-      readonly: node.getAttribute('data-readonly') !== 'false',
-      aiSuitable: node.getAttribute('data-ai-suitable') === 'true',
-      baselineValue: normalizeText(node.textContent),
-      dictionaryItems: [],
-      recordField: node.getAttribute('data-record-field'),
-      projectionMode: node.getAttribute('data-record-field') ? 'direct' : null
-    }
+    const field = fieldMap.get(id)
     const valueNode = node.matches('.tag-value') ? node : (node.querySelector('.tag-value') || node)
-    valueNode.textContent = syntheticSlotValue(field, fixedSuffix(node))
     valueNode.setAttribute('contenteditable', 'false')
+    if (!field) return
+    if (field.visible === false) { node.remove(); return }
+    valueNode.textContent = syntheticSlotValue(field, fixedSuffix(node))
     valueNode.setAttribute('data-outpatient-emr-field-id', id)
     valueNode.classList.add('outpatient-emr-field')
     valueNode.classList.add(field.aiSuitable && !field.readonly ? 'outpatient-emr-field--ai' : 'outpatient-emr-field--readonly')

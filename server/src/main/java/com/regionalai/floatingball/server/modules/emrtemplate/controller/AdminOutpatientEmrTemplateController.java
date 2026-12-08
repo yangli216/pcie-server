@@ -79,6 +79,14 @@ public class AdminOutpatientEmrTemplateController {
         );
     }
 
+    @DeleteMapping("/{idSnapshot}/fields")
+    public ApiResponse<OutpatientEmrTemplateSnapshotVO> deleteField(
+        @PathVariable String idSnapshot, @RequestParam String fieldId, @RequestParam long expectedRevision,
+        HttpServletRequest request
+    ) {
+        return ApiResponse.success(snapshotService.deleteField(idSnapshot, fieldId, expectedRevision), RequestIdUtils.resolve(request));
+    }
+
     @PostMapping("/{idSnapshot}/field-rules/draft")
     public ApiResponse<Map<String,Object>> draft(@PathVariable String idSnapshot, @RequestBody JsonNode body, HttpServletRequest request) {
         return ApiResponse.success(snapshotService.draftRule(idSnapshot, body), RequestIdUtils.resolve(request));

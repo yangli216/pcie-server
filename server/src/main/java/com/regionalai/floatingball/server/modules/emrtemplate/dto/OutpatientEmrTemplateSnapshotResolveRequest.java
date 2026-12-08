@@ -11,6 +11,8 @@ public class OutpatientEmrTemplateSnapshotResolveRequest extends StrictOutpatien
 
     private Boolean supportsFieldVisibility;
 
+    private Boolean supportsTemplateIdReuse;
+
     private String templateId;
 
     private String templateHash;

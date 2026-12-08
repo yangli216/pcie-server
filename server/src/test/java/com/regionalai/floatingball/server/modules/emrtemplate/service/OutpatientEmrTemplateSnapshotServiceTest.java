@@ -1,5 +1,8 @@
 package com.regionalai.floatingball.server.modules.emrtemplate.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,7 +29,9 @@ import com.regionalai.floatingball.server.modules.auth.dto.AdminCurrentUser;
 import com.regionalai.floatingball.server.modules.audit.service.AuditService;
 import com.regionalai.floatingball.server.security.AdminContextHolder;
 import com.regionalai.floatingball.server.modules.emrtemplate.dto.OutpatientFieldPolicy;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -45,7 +50,18 @@ import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -57,6 +73,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -75,8 +92,17 @@ class OutpatientEmrTemplateSnapshotServiceTest {
     @Mock
     private PlatformTransactionManager transactionManager;
 
+    @Mock
+    private OutpatientTemplateInitialAnalysis initialAnalysis;
+
     private ObjectMapper objectMapper;
     private OutpatientEmrTemplateSnapshotService service;
+
+    @BeforeAll
+    static void initializeSnapshotMetadata() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""),
+            AiOutpatientEmrTemplateSnapshot.class);
+    }
 
     @BeforeEach
     void setUp() {
@@ -86,7 +112,15 @@ class OutpatientEmrTemplateSnapshotServiceTest {
         AdminContextHolder.set(admin);
         objectMapper = new ObjectMapper()
             .setSerializationInclusion(JsonInclude.Include.NON_NULL);
-        service = new OutpatientEmrTemplateSnapshotService(snapshotMapper, mappingMapper, objectMapper, new OutpatientEmrTemplateDecodeService(objectMapper), auditService, transactionManager);
+        service = new OutpatientEmrTemplateSnapshotService(snapshotMapper, mappingMapper, objectMapper, new OutpatientEmrTemplateDecodeService(objectMapper), auditService, transactionManager, initialAnalysis);
+        Map<String, AiOutpatientEmrTemplateSnapshot> insertedRows = new HashMap<>();
+        lenient().when(snapshotMapper.insert(any(AiOutpatientEmrTemplateSnapshot.class))).thenAnswer(inv -> {
+            AiOutpatientEmrTemplateSnapshot inserted = inv.getArgument(0);
+            insertedRows.put(inserted.getIdSnapshot(), inserted);
+            return 1;
+        });
+        lenient().when(snapshotMapper.selectById(anyString())).thenAnswer(inv -> insertedRows.get(inv.getArgument(0)));
+        lenient().when(snapshotMapper.lockRegistrationOrg("ORG001")).thenReturn("ORG001");
         lenient().when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     }
 
@@ -448,6 +482,231 @@ class OutpatientEmrTemplateSnapshotServiceTest {
     }
 
     @Test
+    void reuseByIdPreservesTheOriginalSnapshotAndAdminPromptAcrossSourceChanges() throws Exception {
+        Map<String, AiOutpatientEmrTemplateSnapshot> rows = new HashMap<>();
+        when(snapshotMapper.selectList(any())).thenAnswer(inv -> {
+            LambdaQueryWrapper<?> query = inv.getArgument(0);
+            String sql = query.getSqlSegment().toLowerCase(java.util.Locale.ROOT);
+            assertTrue(sql.contains("order by dt_last_received asc,id_snapshot asc"), sql);
+            assertFalse(sql.contains("template_hash"), sql);
+            Collection<Object> parameters = query.getParamNameValuePairs().values();
+            return rows.values().stream().filter(row -> parameters.contains(row.getIdOrg())
+                && parameters.contains(row.getTemplateId()))
+                .collect(Collectors.toList());
+        });
+        when(snapshotMapper.insert(any(AiOutpatientEmrTemplateSnapshot.class))).thenAnswer(inv -> {
+            AiOutpatientEmrTemplateSnapshot row = inv.getArgument(0);
+            rows.put(row.getIdSnapshot(), row);
+            return 1;
+        });
+        when(snapshotMapper.selectById(anyString())).thenAnswer(inv -> rows.get(inv.getArgument(0)));
+        OutpatientEmrTemplateSnapshotRequest original = validRequest();
+        String originalId = service.save(device(), original).getId();
+        String body = "只填写本次主症状。";
+        String constraint = "保留患者原话。";
+        service.saveRule(originalId, rule("chiefComplaint", 0, "ai", body, constraint));
+
+        OutpatientEmrTemplateSnapshotRequest changed = validRequest();
+        changed.setTemplateHtml("<section data-id=\"article-marriage-history\" data-article=\"婚育史\" data-name=\"婚育史\">婚育状况</section>");
+        changed.setTemplateDefinition("[{\"ID\":\"article-marriage-history\",\"NAME\":\"婚育史\",\"ARTICLE\":\"婚育史\",\"eles\":[]}]");
+        changed.setTemplateHash(sha256("outpatient-emr-template-pair.v1:"
+            + sha256(changed.getTemplateHtml()) + ":" + sha256(changed.getTemplateDefinition())));
+        changed.getParseResult().setFields(Collections.singletonList(dictionaryField()));
+        changed.setSchemaVersion("outpatient-emr-template-pair-snapshot.v2");
+        OutpatientEmrTemplateSnapshotResolveRequest query = validResolveRequest(changed);
+        query.setSchemaVersion("outpatient-emr-template-pair-resolve.v2");
+        String upgradeCode = "OUTPATIENT_TEMPLATE_ID_REUSE_CLIENT_UPGRADE_REQUIRED";
+        assertEquals(upgradeCode, assertThrows(ConflictException.class, () -> service.resolve(device(), query)).getCode());
+        assertEquals(upgradeCode, assertThrows(ConflictException.class, () -> service.save(device(), changed)).getCode());
+
+        query.setSupportsTemplateIdReuse(true);
+        changed.setSupportsTemplateIdReuse(true);
+        JsonNode resolution = objectMapper.valueToTree(service.resolve(device(), query));
+        JsonNode receipt = objectMapper.valueToTree(service.save(device(), changed));
+        assertTrue(resolution.path("cacheHit").asBoolean());
+        assertTrue(receipt.path("deduplicated").asBoolean());
+        assertEquals(originalId, receipt.path("id").asText());
+        assertEquals(original.getTemplateHash(), receipt.path("templateHash").asText());
+        assertEquals(receipt.path("fieldPolicy"), resolution.path("fieldPolicy"));
+        assertEquals("chiefComplaint", resolution.at("/fieldPolicy/fields/0/fieldId").asText());
+        assertEquals("custom", resolution.at("/fieldPolicy/fields/0/promptSource").asText());
+        String prompt = resolution.at("/fieldPolicy/fields/0/resolvedPrompt").asText();
+        assertTrue(prompt.contains(body));
+        assertTrue(prompt.contains(constraint));
+        assertEquals(original.getTemplateHtml(), service.get(originalId).getTemplateHtml());
+        AiDevice otherOrganization = device();
+        otherOrganization.setIdOrg("OTHER-ORG");
+        assertFalse(service.resolve(otherOrganization, query).getCacheHit());
+        service.changeState(originalId, 1, "disabled");
+        assertEquals("disabled", objectMapper.valueToTree(service.resolve(device(), query)).at("/fieldPolicy/templateState").asText());
+        service.delete(originalId, 2);
+        assertEquals("OUTPATIENT_TEMPLATE_DELETED", assertThrows(ConflictException.class, () -> service.save(device(), changed)).getCode());
+        verify(snapshotMapper).insert(any(AiOutpatientEmrTemplateSnapshot.class));
+        assertEquals(1, rows.size());
+    }
+
+    @Test
+    void firstRegistrationsOfDifferentHashesConvergeUnderTheOrganizationLock() throws Exception {
+        OutpatientEmrTemplateSnapshotRequest first = validRequest();
+        first.setSchemaVersion("outpatient-emr-template-pair-snapshot.v2");
+        first.setSupportsTemplateIdReuse(true);
+        OutpatientEmrTemplateSnapshotRequest other = validRequest();
+        other.setSchemaVersion(first.getSchemaVersion());
+        other.setSupportsTemplateIdReuse(true);
+        other.setTemplateHtml(first.getTemplateHtml() + "\n");
+        other.setTemplateHash(sha256("outpatient-emr-template-pair.v1:" + sha256(other.getTemplateHtml())
+            + ":" + sha256(other.getTemplateDefinition())));
+
+        ReentrantLock databaseRow = new ReentrantLock();
+        CountDownLatch inserting = new CountDownLatch(1);
+        CountDownLatch competing = new CountDownLatch(1);
+        AtomicReference<AiOutpatientEmrTemplateSnapshot> registered = new AtomicReference<>();
+        when(snapshotMapper.lockRegistrationOrg("ORG001")).thenAnswer(inv -> {
+            if (databaseRow.isLocked()) competing.countDown();
+            databaseRow.lock();
+            return "ORG001";
+        });
+        doAnswer(inv -> { if (databaseRow.isHeldByCurrentThread()) databaseRow.unlock(); return null; }).when(transactionManager).commit(any());
+        when(snapshotMapper.selectList(any())).thenAnswer(inv -> registered.get() == null
+            ? Collections.emptyList() : Collections.singletonList(registered.get()));
+        when(snapshotMapper.selectById(anyString())).thenAnswer(inv -> registered.get());
+        when(snapshotMapper.insert(any(AiOutpatientEmrTemplateSnapshot.class))).thenAnswer(inv -> {
+            inserting.countDown();
+            assertTrue(competing.await(5, TimeUnit.SECONDS));
+            assertTrue(registered.compareAndSet(null, inv.getArgument(0)));
+            return 1;
+        });
+        ExecutorService workers = Executors.newFixedThreadPool(2);
+        try {
+            Future<OutpatientEmrTemplateSnapshotReceipt> winner = workers.submit(() -> service.save(device(), first));
+            assertTrue(inserting.await(5, TimeUnit.SECONDS));
+            Future<OutpatientEmrTemplateSnapshotReceipt> second = workers.submit(() -> service.save(device(), other));
+            OutpatientEmrTemplateSnapshotReceipt created = winner.get(5, TimeUnit.SECONDS);
+            OutpatientEmrTemplateSnapshotReceipt reused = second.get(5, TimeUnit.SECONDS);
+            assertFalse(created.getDeduplicated());
+            assertTrue(reused.getDeduplicated());
+            assertEquals(created.getId(), reused.getId());
+            assertEquals(first.getTemplateHash(), reused.getTemplateHash());
+            assertEquals(first.getTemplateHtml(), registered.get().getTemplateHtml());
+            verify(initialAnalysis).analyze(any(), anyString(), any());
+        } finally {
+            competing.countDown();
+            workers.shutdownNow();
+        }
+    }
+
+    @Test
+    void aLaterHistoricalVersionDoesNotOverrideTheFirstRegistrationEvenWhenItsHashMatches() throws Exception {
+        OutpatientEmrTemplateSnapshotRequest source = validRequest();
+        AiOutpatientEmrTemplateSnapshot first = snapshotEntity(source);
+        first.setTemplateState("disabled");
+        AiOutpatientEmrTemplateSnapshot later = new AiOutpatientEmrTemplateSnapshot();
+        later.setIdSnapshot("snapshot-later");
+        later.setTemplateHash(sha256("second-source-pair"));
+        when(snapshotMapper.selectList(any())).thenReturn(Arrays.asList(first, later));
+        OutpatientEmrTemplateSnapshotResolveRequest query = validResolveRequest(source);
+        query.setSchemaVersion("outpatient-emr-template-pair-resolve.v2");
+        query.setSupportsTemplateIdReuse(true);
+        query.setTemplateHash(later.getTemplateHash());
+        JsonNode response = objectMapper.valueToTree(service.resolve(device(), query));
+        assertEquals(first.getIdSnapshot(), response.path("id").asText());
+        assertEquals(first.getTemplateHash(), response.path("templateHash").asText());
+        assertEquals("disabled", response.at("/fieldPolicy/templateState").asText());
+        first.setTemplateState("deleted");
+        assertEquals("OUTPATIENT_TEMPLATE_DELETED", assertThrows(ConflictException.class,
+            () -> service.resolve(device(), query)).getCode());
+        verify(snapshotMapper, never()).selectById(later.getIdSnapshot());
+    }
+
+    @Test
+    void firstAnalysisRunsAfterCommitAndItsDefaultsSurviveManualMeaningUpdates() throws Exception {
+        OutpatientEmrTemplateSnapshotRequest request = validRequest();
+        request.setSchemaVersion("outpatient-emr-template-pair-snapshot.v2");
+        AtomicReference<AiOutpatientEmrTemplateSnapshot> stored = new AtomicReference<>();
+        when(snapshotMapper.insert(any(AiOutpatientEmrTemplateSnapshot.class))).thenAnswer(inv -> {
+            stored.set(inv.getArgument(0));
+            return 1;
+        });
+        when(snapshotMapper.selectById(anyString())).thenAnswer(inv -> stored.get());
+        when(snapshotMapper.selectList(any())).thenAnswer(inv -> stored.get() == null
+            ? Collections.emptyList() : Collections.singletonList(stored.get()));
+        String initialMeaning = "本次就诊的主要症状";
+        when(initialAnalysis.analyze(any(), anyString(), any())).thenAnswer(inv -> {
+            verify(transactionManager).commit(any());
+            return Collections.singletonMap("chiefComplaint", initialMeaning);
+        });
+
+        JsonNode first = objectMapper.valueToTree(service.save(device(), request));
+        String id = first.get("id").asText();
+        assertEquals(initialMeaning, first.at("/fieldPolicy/fields/0/meaning").asText());
+        assertEquals("default", first.at("/fieldPolicy/fields/0/promptSource").asText());
+        assertEquals(1, first.at("/fieldPolicy/revision").asInt());
+        assertEquals(initialMeaning, service.get(id).getFields().get(0).getDefaultMeaning());
+        assertTrue(service.resolve(device(), validResolveRequest(request)).getCacheHit()); // v1, default rules only
+        ObjectNode edit = rule("chiefComplaint", 1, "inherit", "人工正文", null).put("meaningOverride", "人工含义");
+        OutpatientFieldPolicy.Detail manual = service.saveRule(id, edit).getFields().get(0);
+        assertEquals(initialMeaning, manual.getDefaultMeaning());
+        assertEquals("人工含义", manual.getEffective().getMeaning());
+        OutpatientFieldPolicy.Detail restored = service.saveRule(id, rule("chiefComplaint", 2, "inherit", null, null)).getFields().get(0);
+        assertEquals(initialMeaning, restored.getEffective().getMeaning());
+        assertEquals("default", restored.getEffective().getPromptSource());
+        assertTrue(service.save(device(), request).getDeduplicated());
+        verify(initialAnalysis).analyze(any(), anyString(), any());
+    }
+
+    @Test
+    void initialAnalysisCanDescribeAReadOnlyFieldWithoutEnablingGeneration() throws Exception {
+        OutpatientEmrTemplateSnapshotRequest request = validRequest();
+        request.setSchemaVersion("outpatient-emr-template-pair-snapshot.v2");
+        request.getParseResult().getFields().get(0).setReadonly(true);
+        when(initialAnalysis.analyze(any(), anyString(), any())).thenReturn(Collections.singletonMap(
+            "chiefComplaint", "HIS 已填写的主诉"));
+        JsonNode receipt = objectMapper.valueToTree(service.save(device(), request));
+        assertEquals("HIS 已填写的主诉", receipt.at("/fieldPolicy/fields/0/meaning").asText());
+        assertFalse(receipt.at("/fieldPolicy/fields/0/aiSuitable").asBoolean());
+        assertTrue(receipt.at("/fieldPolicy/fields/0/resolvedPrompt").isNull());
+        assertTrue(receipt.at("/parseResult/fields/0/readonly").asBoolean());
+    }
+
+    @Test
+    void aFirstAnalysisFailureIsNotRetried() throws Exception {
+        OutpatientEmrTemplateSnapshotRequest request = validRequest();
+        request.setSchemaVersion("outpatient-emr-template-pair-snapshot.v2");
+        AtomicReference<AiOutpatientEmrTemplateSnapshot> stored = new AtomicReference<>();
+        when(snapshotMapper.insert(any(AiOutpatientEmrTemplateSnapshot.class))).thenAnswer(inv -> {
+            stored.set(inv.getArgument(0));
+            return 1;
+        });
+        when(snapshotMapper.selectById(anyString())).thenAnswer(inv -> stored.get());
+        when(snapshotMapper.selectList(any())).thenAnswer(inv -> stored.get() == null
+            ? Collections.emptyList() : Collections.singletonList(stored.get()));
+        when(initialAnalysis.analyze(any(), anyString(), any())).thenThrow(new IllegalStateException("synthetic outage"));
+        assertFalse(service.save(device(), request).getDeduplicated());
+        assertTrue(service.save(device(), request).getDeduplicated());
+        verify(initialAnalysis).analyze(any(), anyString(), any());
+    }
+
+    @Test
+    void lateFirstAnalysisCannotOverwriteFieldEditsInTheCommittedRegistration() throws Exception {
+        OutpatientEmrTemplateSnapshotRequest request = validRequest();
+        request.setSchemaVersion("outpatient-emr-template-pair-snapshot.v2");
+        AtomicReference<AiOutpatientEmrTemplateSnapshot> stored = new AtomicReference<>();
+        when(snapshotMapper.insert(any(AiOutpatientEmrTemplateSnapshot.class))).thenAnswer(inv -> {
+            stored.set(inv.getArgument(0));
+            return 1;
+        });
+        when(snapshotMapper.selectById(anyString())).thenAnswer(inv -> stored.get());
+        when(initialAnalysis.analyze(any(), anyString(), any())).thenAnswer(inv -> {
+            service.deleteField(stored.get().getIdSnapshot(), "chiefComplaint", 0);
+            return Collections.singletonMap("chiefComplaint", "迟到的字段含义");
+        });
+        JsonNode result = objectMapper.valueToTree(service.save(device(), request));
+        assertEquals(1, result.at("/fieldPolicy/fields").size());
+        assertEquals("婚育状况", result.at("/fieldPolicy/fields/0/fieldId").asText());
+        assertFalse(stored.get().getFieldRulesJson().contains("迟到的字段含义"));
+    }
+
+    @Test
     void saveReturnsExistingSnapshotForSameIdentityWithoutWriting() throws Exception {
         OutpatientEmrTemplateSnapshotRequest request = validRequest();
         AiOutpatientEmrTemplateSnapshot existing = new AiOutpatientEmrTemplateSnapshot();
@@ -481,6 +740,7 @@ class OutpatientEmrTemplateSnapshotServiceTest {
         when(snapshotMapper.selectList(any()))
             .thenReturn(Collections.emptyList())
             .thenReturn(Collections.singletonList(concurrent));
+        when(snapshotMapper.selectById("snapshot-concurrent")).thenReturn(concurrent);
         doThrow(new DuplicateKeyException("duplicate"))
             .when(snapshotMapper)
             .insert(any(AiOutpatientEmrTemplateSnapshot.class));
@@ -698,9 +958,9 @@ class OutpatientEmrTemplateSnapshotServiceTest {
         row.setMappedFieldCount(1);
         String original = row.getParseResultJson();
         String id = row.getIdSnapshot();
+        when(snapshotMapper.baselineIds(Collections.singletonList(id))).thenReturn(Collections.singletonList(id));
         when(snapshotMapper.selectById(id)).thenReturn(row);
         when(snapshotMapper.selectList(any())).thenReturn(Collections.singletonList(row));
-        when(snapshotMapper.readRevision(id)).thenAnswer(inv -> row.getPolicyRevision());
         OutpatientEmrTemplateSnapshotResolveRequest query = validResolveRequest(source);
         query.setSchemaVersion("outpatient-emr-template-pair-resolve.v2");
         JsonNode initial = objectMapper.valueToTree(service.resolve(device(), query));
@@ -844,11 +1104,10 @@ class OutpatientEmrTemplateSnapshotServiceTest {
         assertEquals(0, objectMapper.valueToTree(service.resolve(device(), query)).at("/fieldPolicy/fields").size());
         service.changeState(id, 4, "enabled");
         assertFalse(service.get(id).getFields().get(0).getEffective().isAiSuitable());
-        when(snapshotMapper.physicalDeleteById(id)).thenReturn(1);
         assertEquals("deleted", service.delete(id, 5).getTemplateState());
         verify(mappingMapper).physicalDeleteBySnapshotId(id);
-        verify(snapshotMapper).physicalDeleteById(id);
-        assertEquals(original, row.getParseResultJson());
+        assertFalse(original.equals(row.getParseResultJson()));
+        assertEquals(0, objectMapper.readTree(row.getParseResultJson()).path("fields").size());
     }
 
     @Test
@@ -921,22 +1180,20 @@ class OutpatientEmrTemplateSnapshotServiceTest {
 
         String id = "SYN-POLICY-SNAPSHOT";
         java.util.concurrent.atomic.AtomicReference<AiOutpatientEmrTemplateSnapshot> store = new java.util.concurrent.atomic.AtomicReference<>();
-        java.util.concurrent.atomic.AtomicInteger registrations = new java.util.concurrent.atomic.AtomicInteger();
         when(snapshotMapper.selectList(any())).thenAnswer(inv -> store.get() == null
             ? Collections.emptyList() : Collections.singletonList(store.get()));
         when(snapshotMapper.insert(any(AiOutpatientEmrTemplateSnapshot.class))).thenAnswer(inv -> {
             AiOutpatientEmrTemplateSnapshot inserted = inv.getArgument(0);
-            inserted.setIdSnapshot(registrations.getAndIncrement() == 0 ? id : id + "-NEW");
+            inserted.setIdSnapshot(id);
             inserted.setInsertTime(LocalDateTime.of(2026, 11, 19, 9, 0));
             inserted.setUpdateTime(inserted.getInsertTime());
             inserted.setLastReceivedAt(inserted.getInsertTime());
             store.set(inserted);
             return 1;
         });
-        when(snapshotMapper.readRevision(anyString())).thenAnswer(inv -> store.get().getPolicyRevision());
+        when(snapshotMapper.baselineIds(Collections.singletonList(id))).thenReturn(Collections.singletonList(id));
         when(snapshotMapper.selectById(anyString())).thenAnswer(inv -> store.get() != null
             && store.get().getIdSnapshot().equals(inv.getArgument(0)) ? store.get() : null);
-        when(snapshotMapper.physicalDeleteById(id)).thenAnswer(inv -> { store.set(null); return 1; });
         OutpatientEmrTemplateSnapshotResolveRequest query = validResolveRequest(source);
         query.setSchemaVersion("outpatient-emr-template-pair-resolve.v2");
         ObjectNode capture = objectMapper.createObjectNode();
@@ -959,14 +1216,10 @@ class OutpatientEmrTemplateSnapshotServiceTest {
         capture.set("disabled", objectMapper.valueToTree(service.resolve(device(), query)));
         assertEquals(0, capture.at("/disabled/fieldPolicy/fields").size());
         capture.set("deleted", objectMapper.valueToTree(service.delete(id, 3)));
-        capture.set("afterDelete", objectMapper.valueToTree(service.resolve(device(), query)));
-        assertFalse(capture.at("/afterDelete/cacheHit").asBoolean());
-        capture.set("recreated", objectMapper.valueToTree(service.save(device(), source)));
-        capture.set("recreatedResolution", objectMapper.valueToTree(service.resolve(device(), query)));
-        assertFalse(capture.at("/recreated/deduplicated").asBoolean());
-        assertEquals(id + "-NEW", capture.at("/recreated/id").asText());
-        assertEquals(0, capture.at("/recreated/fieldPolicy/revision").asInt());
-        assertEquals("enabled", capture.at("/recreated/fieldPolicy/templateState").asText());
+        String code = assertThrows(ConflictException.class, () -> service.resolve(device(), query)).getCode();
+        capture.putObject("afterDelete").put("code", code);
+        assertEquals("OUTPATIENT_TEMPLATE_DELETED", code);
+        assertEquals(code, assertThrows(ConflictException.class, () -> service.save(device(), source)).getCode());
         verify(mappingMapper).physicalDeleteBySnapshotId(id);
         // The cross-repository fixture reader and the synthetic browser scenario use the exact serialized responses.
         java.nio.file.Path evidence = java.nio.file.Paths.get("target", "outpatient-field-policy-evidence.json");
@@ -975,7 +1228,7 @@ class OutpatientEmrTemplateSnapshotServiceTest {
     }
 
     @Test
-    void physicalDeleteChecksOrganizationAndRevisionAndRepeatedDeleteIsIdempotent() throws Exception {
+    void templateDeletionChecksOrganizationAndRevisionAndScrubsContentOnlyOnce() throws Exception {
         AiOutpatientEmrTemplateSnapshot row = snapshotEntity(validRequest());
         String id = row.getIdSnapshot();
         row.setPolicyRevision(2L);
@@ -984,22 +1237,22 @@ class OutpatientEmrTemplateSnapshotServiceTest {
         row.setIdOrg("ORG001");
         assertThrows(ConflictException.class, () -> service.delete(id, 1));
         verify(mappingMapper, never()).physicalDeleteBySnapshotId(anyString());
-        when(snapshotMapper.physicalDeleteById(id)).thenReturn(1);
         service.delete(id, 2);
         org.mockito.InOrder order = inOrder(mappingMapper, snapshotMapper, auditService);
         order.verify(mappingMapper).physicalDeleteBySnapshotId(id);
-        order.verify(snapshotMapper).physicalDeleteById(id);
+        order.verify(snapshotMapper).update(any(), any());
         order.verify(auditService).saveAdminOperation(org.mockito.ArgumentMatchers.eq("ORG001"),
             org.mockito.ArgumentMatchers.eq("outpatient-emr-template"), org.mockito.ArgumentMatchers.eq("deleted"), any());
-        when(snapshotMapper.selectById(id)).thenReturn(null);
         assertEquals("deleted", service.delete(id, 2).getTemplateState());
-        verify(snapshotMapper).physicalDeleteById(id);
+        assertEquals("deleted", row.getTemplateState());
+        assertEquals("[]", row.getTemplateDefinition());
+        assertEquals(null, row.getFieldRulesJson());
+        verify(mappingMapper).physicalDeleteBySnapshotId(id);
     }
 
     @Test
     void physicalDeleteRollsBackWhenAuditFails() throws Exception {
         AiOutpatientEmrTemplateSnapshot row = snapshotEntity(validRequest());
-        when(snapshotMapper.physicalDeleteById(row.getIdSnapshot())).thenReturn(1);
         doThrow(new IllegalStateException("synthetic audit failure")).when(auditService).saveAdminOperation(any(), any(), any(), any());
         ProxyFactory factory = new ProxyFactory(service);
         factory.setProxyTargetClass(true);
@@ -1011,41 +1264,43 @@ class OutpatientEmrTemplateSnapshotServiceTest {
     }
 
     @Test
-    void legacyDeletedSnapshotResolvesAsAMissAfterPhysicalCleanup() throws Exception {
+    void legacyDeletedSnapshotBlocksResolutionAndRegistrationWithoutAutomaticWrites() throws Exception {
         OutpatientEmrTemplateSnapshotRequest source = validRequest();
         AiOutpatientEmrTemplateSnapshot row = snapshotEntity(source);
         row.setTemplateState("deleted");
         when(snapshotMapper.selectList(any())).thenReturn(Collections.singletonList(row));
-        when(snapshotMapper.physicalDeleteById(row.getIdSnapshot())).thenReturn(1);
-        assertFalse(service.resolve(device(), validResolveRequest(source)).getCacheHit());
-        verify(mappingMapper).physicalDeleteBySnapshotId(row.getIdSnapshot());
-        verify(snapshotMapper).physicalDeleteById(row.getIdSnapshot());
-    }
-
-    @Test
-    void legacyDeletedSnapshotCanBeRegisteredAgainWithDefaultRules() throws Exception {
-        OutpatientEmrTemplateSnapshotRequest source = validRequest();
-        AiOutpatientEmrTemplateSnapshot row = snapshotEntity(source);
-        row.setTemplateState("deleted");
-        when(snapshotMapper.selectList(any())).thenReturn(Collections.singletonList(row));
-        when(snapshotMapper.physicalDeleteById(row.getIdSnapshot())).thenReturn(1);
-        OutpatientEmrTemplateSnapshotReceipt receipt = service.save(device(), source);
-        assertFalse(receipt.getDeduplicated());
-        assertFalse(row.getIdSnapshot().equals(receipt.getId()));
-        verify(mappingMapper).physicalDeleteBySnapshotId(row.getIdSnapshot());
-        verify(transactionManager).commit(any());
-    }
-
-    @Test
-    void failedLegacyCleanupRollsBackAndDoesNotRegisterAPartialReplacement() throws Exception {
-        OutpatientEmrTemplateSnapshotRequest source = validRequest();
-        AiOutpatientEmrTemplateSnapshot row = snapshotEntity(source);
-        row.setTemplateState("deleted");
-        when(snapshotMapper.selectList(any())).thenReturn(Collections.singletonList(row));
-        doThrow(new IllegalStateException("synthetic delete failure")).when(snapshotMapper).physicalDeleteById(row.getIdSnapshot());
-        assertThrows(IllegalStateException.class, () -> service.save(device(), source));
-        verify(transactionManager).rollback(any());
+        assertEquals("OUTPATIENT_TEMPLATE_DELETED", assertThrows(ConflictException.class,
+            () -> service.resolve(device(), validResolveRequest(source))).getCode());
+        assertEquals("OUTPATIENT_TEMPLATE_DELETED", assertThrows(ConflictException.class, () -> service.save(device(), source)).getCode());
+        verify(mappingMapper, never()).physicalDeleteBySnapshotId(anyString());
         verify(snapshotMapper, never()).insert(any(AiOutpatientEmrTemplateSnapshot.class));
+    }
+
+    @Test
+    void deletingFieldsLeavesSourceIntactAndEmptyPolicyIsStillAHit() throws Exception {
+        OutpatientEmrTemplateSnapshotRequest source = validRequest();
+        AiOutpatientEmrTemplateSnapshot row = snapshotEntity(source);
+        when(snapshotMapper.selectList(any())).thenReturn(Collections.singletonList(row));
+        String id = row.getIdSnapshot();
+        String original = row.getParseResultJson();
+        service.saveRule(id, rule("chiefComplaint", 0, "ai", "已维护的提示", null));
+        assertThrows(ConflictException.class, () -> service.deleteField(id, "chiefComplaint", 0));
+        OutpatientEmrTemplateSnapshotVO retained = service.deleteField(id, "chiefComplaint", 1);
+        assertEquals(1, retained.getFields().size());
+        assertEquals("婚育状况", retained.getFields().get(0).getOriginalField().getId());
+        assertFalse(row.getFieldRulesJson().contains("已维护的提示"));
+        assertThrows(BusinessException.class, () -> service.saveRule(id, rule("chiefComplaint", 2, "ai", "复活", null)));
+        assertThrows(BusinessException.class, () -> service.updateMapping(id, mappingRequest("chiefComplaint", "unmapped", null, null)));
+        assertTrue(service.deleteField(id, "婚育状况", 2).getFields().isEmpty());
+        OutpatientEmrTemplateSnapshotResolveRequest query = validResolveRequest(source);
+        query.setSchemaVersion("outpatient-emr-template-pair-resolve.v2");
+        JsonNode hit = objectMapper.valueToTree(service.resolve(device(), query));
+        assertTrue(hit.path("cacheHit").asBoolean());
+        assertEquals(0, hit.at("/parseResult/fields").size());
+        assertEquals(0, hit.at("/fieldPolicy/fields").size());
+        assertEquals(original, row.getParseResultJson());
+        assertEquals(0, row.getFieldCount().intValue());
+        verify(mappingMapper).deleteFieldMapping(id, "chiefComplaint");
     }
 
     @Test

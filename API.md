@@ -804,9 +804,13 @@ Content-Type: application/json
 
 SDK 只转发编码源；桌面端为显示必须收到解码内容，传输保密依赖 HTTPS；Base64 与签名均不能替代 TLS。已有模板快照登记六字段源也接受同样成对封装，服务端先解码再执行既有 hash、定义/字段验证与保存；已解码原文请求语义不变。模板 hash 仍固定以解码原文字节计算，不增加数据库字段。机器契约见 [解码契约](../development-harness/contracts/outpatient-emr-template-decode.v1.schema.json)。
 
+<a id="emr-template-first-registration"></a>
+
+**门诊模板首次登记。** 门诊 v2 查询与登记可声明 `supportsTemplateIdReuse: true`。服务端按认证机构与 HIS 模板 ID 取首次登记的基准；返回的 `templateHash` 是该基准的原文哈希。本次 HIS 回执、渲染值及草稿隔离继续使用请求的当前哈希。首次成功登记后，服务端调用一次模型，依据模板结构为已有字段补充默认临床含义。登记请求沿用客户端 AI 请求的 180 秒等待预算。管理员可修改字段、含义及 Prompt。模型失败时保留确定性默认规则，后续同 ID 请求只读。既有多版本按首次接收时间、快照 ID 选最早的一条。基准停用或删除后，设备不能新建替代版本。未声明按 ID 复用能力的设备遇到不同哈希时返回 HTTP 409 `OUTPATIENT_TEMPLATE_ID_REUSE_CLIENT_UPGRADE_REQUIRED`。
+
 ### 3.5.2 POST `/v1/client/outpatient-emr/templates/snapshots/resolve`
 
-用途：门诊分析在解析模板前，按当前认证机构、模板 ID 与模板对 hash 查询是否已有可直接复用的确定性字段解析。该接口只读取历史快照，不更新最近接收设备/时间，也不接收模板原文、患者、就诊或模型数据。
+用途：门诊分析在解析模板前，按认证机构与模板 ID 查询首次登记的快照及生效字段配置。请求携带本次源哈希用于兼容校验。该接口只读取历史快照，不更新最近接收设备/时间，也不接收模板原文、患者、就诊或模型数据。
 
 外部接入边界：本接口及下一节登记接口只供全医慧助（PCIE）桌面端内部调用，不是 HIS / 医生站的接入入口。HIS 必须调用桌面端 `sdk.analyzeOutpatientEmr(...)` 或本地 `POST /api/outpatient/emr/analyze`，完整契约见 [`pcie/api.md` 6.3C](../pcie/api.md#63c-post-apioutpatientemranalyze)。设备令牌、ECDSA 签名、历史快照查询和登记均由桌面端处理，HIS 不得持有设备私钥后绕过桌面端直调 `/v1/*`。
 
@@ -853,10 +857,10 @@ SDK 只转发编码源；桌面端为显示必须收到解码内容，传输保�
 
 约束：
 
-1. `templateId` 与 `templateHash` 均按原值严格校验；hash 只能是 64 位小写 SHA-256。查询键固定为认证设备的 `idOrg + templateId + templateHash`。
+1. `templateId` 与 `templateHash` 均按原值严格校验；hash 只能是 64 位小写 SHA-256。查询键为认证设备的 `idOrg + templateId`。
 2. `cacheHit=true` 时，`id / parseResult / receivedAt` 必须全部存在，`parseResult` 使用下节登记接口的完整严格 schema；服务端先读取不可变快照，再叠加该 `idSnapshot` 的激活字段映射覆盖并返回有效映射。人工映射一律以 `mappingSource="manual-override"` 返回，`projectionMode` 保留管理员选择的 `direct / section-compose`；人工显式不映射返回 `recordField=null / mappingSource="unmapped" / projectionMode=null`，不得把人工来源伪装成模板定义来源；历史读取逐字段隔离无法恢复的条目、重复身份和冲突映射，其他独立有效字段继续使用其生效的人工映射。快照整体无法解码、schema 或身份错误，或损坏后没有安全可用的可写字段时返回错误。读取过程不修改库中快照。
-3. `cacheHit=false` 时，桌面端才允许执行模板定义解码、HTML/JSON 严格配对和字段映射，并随后调用登记接口；命中时禁止重新解析或重复登记。
-4. 查询失败或响应 schema/身份/hash 不一致时，桌面端必须在模型调用前停止，不得回退到本地重复解析、旧 schema 或早期实验协议。
+3. `cacheHit=false` 时，桌面端才登记模板原文与确定性配对结果。命中但源哈希变化时，只在本次就诊中核对当前控件及合法值，应用登记字段的有效配置。
+4. 查询失败、响应 schema 或身份错误、哈希无效或未命中时未回显请求哈希时，桌面端必须在模型调用前停止，不得回退到本地重复解析、旧 schema 或早期实验协议。
 5. 命中只复用确定性模板 `parseResult`，不复用患者病例参数或模型输出；每次 HIS 分析请求仍按当前 `recordContext + targetFieldIds` 执行一次 `outpatient-emr-analysis`。
 
 ### 3.5.3 POST `/v1/client/outpatient-emr/templates/snapshots`
@@ -905,10 +909,10 @@ SDK 只转发编码源；桌面端为显示必须收到解码内容，传输保�
 3. 顶层、`parseResult`、字段和字典项只接受示例中的当前 schema，未知字段直接拒绝；字段最多 2000 个，字段 ID 唯一。`mappingSource` 只接受 `definition-record-field / definition-article-record-field / canonical-id / deterministic-alias / deterministic-article / unmapped`，`manual-override` 只由服务端在历史命中和管理端详情中叠加产生，登记请求携带时拒绝；`recordField` 只接受 `chiefComplaint / historyOfPresentIllness / pastMedicalHistory / personalHistory / menstrualHistory / maritalReproductiveHistory / familyHistory / physicalExam / precautions`。每个字段必须显式包含定义章节 ID、业务章节 ID、渲染章节名和定义章节名，服务端不修剪或补造。未映射字段必须显式提交 `recordField: null`、`mappingSource: "unmapped"`、`projectionMode: null`；这两个 `null` 在落库解析 JSON 与详情响应中也必须原样保留，缺失属性不属于当前协议。
 4. `parseResult.fields` 与每个 `dictionaryItems` 必须显式提供。字典项文字非空，编码可为空；任一编码或文字在同一字典中重复时拒绝。客户端已经排除 `value/text` 同时为空的不可选占位，后台不得再次收到。
 5. 严禁携带 `visitId / requestId / patient / recordContext / fieldValues / dictionarySelections / outpatientRecord`、模型输出或医生编辑结果。
-6. 服务端按 `idOrg + templateId + templateHash` 保持唯一；正常业务只在历史查询未命中时登记。首次出现的模板 ID、同一模板任一原文字节变化都形成新记录；不同模板 ID 即使原文相同也不能共享一条记录。并发首次解析可能同时登记，由唯一键收敛到同一记录并返回 `deduplicated=true`；重复登记是只读幂等响应，不更新已有原文、解析结果、设备或接收时间。管理端人工字段映射保存在独立覆盖表，不回写本接口登记的 `parseResult`。
+6. 首登依据认证机构和模板 ID 串行判定，已登记者直接返回基准，重复及并发请求均不刷新原文、映射、设备、接收时间或字段规则。基准哈希不同的并发去重回执也须按当前模板重新核对可写控件。
 7. 登记是未命中分支的模型调用前置门禁：登记失败时桌面端不得调用模型，确保后台记录与模型实际消费前的模板对及解析版本一致。
 
-删除后的同一模板对按首次登记处理，新记录使用新的 `id`。PCIE 每次接受带模板的语音启动、确认转写及恢复结果时均请求 `snapshots/resolve`，未命中再登记。设备本地草稿身份同时校验响应 `id`、修订号和规则库版本。
+整模板删除时清除原文、规则与映射，保留已登记身份；后续查询和登记返回 HTTP 409 `OUTPATIENT_TEMPLATE_DELETED`。PCIE 每次接受带模板的语音启动、确认转写及恢复结果时均请求 `snapshots/resolve`，未命中再登记。设备本地草稿身份同时校验响应 `id`、修订号和规则库版本。
 
 响应 `data`：
 
@@ -931,10 +935,10 @@ SDK 只转发编码源；桌面端为显示必须收到解码内容，传输保�
 
 | 请求 | 成功响应 `data` 的完整顶层字段 |
 | --- | --- |
-| `snapshots/resolve`，`schemaVersion=outpatient-emr-template-pair-resolve.v2`，另含 `templateId, templateHash` | `schemaVersion=outpatient-emr-template-pair-resolution.v2`，另含 `cacheHit, id, templateId, templateHash, parseResult, fieldPolicy, receivedAt`。未命中时 `id, parseResult, fieldPolicy, receivedAt` 全部显式为 null。命中时全部有值。 |
-| `snapshots`，`schemaVersion=outpatient-emr-template-pair-snapshot.v2`，其余五个字段同 3.5.3 | `schemaVersion=outpatient-emr-template-pair-receipt.v2`，另含 `id, templateId, templateHash, deduplicated, parseResult, fieldPolicy, receivedAt`。新建和并发去重均返回完整有效视图，避免第一次调用漏用刚保存的配置。 |
+| `snapshots/resolve`，`schemaVersion=outpatient-emr-template-pair-resolve.v2`，另含 `templateId, templateHash`，支持按 ID 复用的设备发送 `supportsTemplateIdReuse: true` | `schemaVersion=outpatient-emr-template-pair-resolution.v2`，另含 `cacheHit, id, templateId, templateHash, parseResult, fieldPolicy, receivedAt`。未命中时 `id, parseResult, fieldPolicy, receivedAt` 全部显式为 null。命中时全部有值。 |
+| `snapshots`，`schemaVersion=outpatient-emr-template-pair-snapshot.v2`，其余模板字段同 3.5.3，按 ID 复用时发送 `supportsTemplateIdReuse: true` | `schemaVersion=outpatient-emr-template-pair-receipt.v2`，另含 `id, templateId, templateHash, deduplicated, parseResult, fieldPolicy, receivedAt`。新建和并发去重均返回完整有效视图，避免第一次调用漏用刚保存的配置。 |
 
-两种成功结果均以服务端同一修订读取的 `parseResult`（含有效映射）及 `fieldPolicy` 作为本次生成依据。设备上传的解析永远只有自动结果；上传人工映射、规则、患者或模型结果予以拒绝。命中、并发去重和停用读取既有快照。物理删除同时移除原文、自动解析、字段规则及映射，再次登记创建独立记录。已有快照表补齐策略列后，未维护的版本按启用、修订号 0 解析。解析字段和规则通过原始 ID 连接，启用版本中每个可恢复字段恰有一项规则。规范的 `fieldPolicy` 见[共享 JSON Schema](docs/outpatient-emr-field-policy.v1.schema.json)。
+两种成功结果均以服务端同一修订读取的 `parseResult`（含有效映射）及 `fieldPolicy` 作为本次生成依据。设备上传的解析永远只有自动结果；上传人工映射、规则、患者或模型结果予以拒绝。命中、并发去重和停用读取既有快照。删除后保留已登记身份。已有快照表补齐策略列后，未维护的版本按启用、修订号 0 解析。解析字段和规则通过原始 ID 连接，启用版本中每个可恢复字段恰有一项规则。规范的 `fieldPolicy` 见[共享 JSON Schema](docs/outpatient-emr-field-policy.v1.schema.json)。
 
 以下是含两个字段的合成版本在管理员保存后的完整 `fieldPolicy` 示例。
 
@@ -967,7 +971,7 @@ SDK 只转发编码源；桌面端为显示必须收到解码内容，传输保�
 }
 ```
 
-`generationSource` 区分默认、人工维护、受保护。`promptSource=custom` 表示存在自定义正文或附加约束。仅维护字段含义时，默认生成器使用新含义，提示词来源仍为 `default`，管理端独立显示含义覆盖。AI 字段返回可直接执行的 `resolvedPrompt`，以及按字段约定接受模型 JSON null 后可使用的 `unmentionedDefault`。人工栏的两项均为 null。停用版本仍是命中，返回 `templateState=disabled` 和空 `fields`，完整解析供原业务核对。物理删除后的模板查询返回未命中；旧版逻辑删除记录在查询或登记时按认证机构和原身份事务性清理后作为未命中处理。当前规则库版本为 v5。
+`generationSource` 区分默认、人工维护、受保护。`promptSource=custom` 表示存在自定义正文或附加约束。仅维护字段含义时，默认生成器使用新含义，提示词来源仍为 `default`，管理端独立显示含义覆盖。AI 字段返回可直接执行的 `resolvedPrompt`，以及按字段约定接受模型 JSON null 后可使用的 `unmentionedDefault`。人工栏的两项均为 null。停用版本仍是命中，返回 `templateState=disabled` 和空 `fields`，完整解析供原业务核对。删除状态阻止再次自动登记。当前规则库版本为 v5。
 
 **错误与版本共存。** 不支持的协议版本明确报错。请求身份、机构、hash 或响应整体身份错误沿用现行整次失败。个别规则缺失、重复、类型错误或无法与本次控件配对时，隔离该 ID 的模型输出，保留其原文和来源供参考，其他有效字段继续生成。规则传输失败可重试，客户端不得用旧缓存或仅凭映射恢复未知的生成权限。草稿及现有手工操作按既有授权保留。
 
@@ -2720,7 +2724,7 @@ DashScope 推荐组合：实时模型使用 `qwen-audio-3.0-asr-flash-streaming`
 
 ### 5.39.7 GET `/admin/api/outpatient-emr/templates`
 
-用途：分页查询门诊病例模板版本。现行接口读取不可变模板对快照。版本状态筛选、启停和物理删除见[门诊字段维护管理接口](#outpatient-field-admin)。
+用途：分页查询门诊病例模板版本。现行接口读取不可变模板对快照。版本状态筛选、启停和删除见[门诊字段维护管理接口](#outpatient-field-admin)。
 
 请求参数：
 
@@ -2804,12 +2808,13 @@ DashScope 推荐组合：实时模型使用 `qwen-audio-3.0-asr-flash-streaming`
 
 | 方法和路径 | 请求与响应 |
 | --- | --- |
-| `GET /` | 现有分页增加可选 `templateState=enabled/disabled/deleted`。无状态条件时显示启用、停用版本，`deleted` 供查询及清理旧版逻辑删除记录。列表项增加状态、修订号、配置允许的 AI 字段数及自定义提示词数。 |
-| `GET /{idSnapshot}/field-rules` | 返回模板详情、有效解析及映射覆盖，含 `id, templateId, templateHash, templateState, revision, ruleSetVersion, fields`。字段展示原始 ID、章节、类型、只读、自动和有效映射、默认含义和默认生成类型、默认规则、已保存的四个维护值及当前生效规则。同一字段当前提示词与设备 `resolvedPrompt` 由同一函数产生。停用后可查看已保存配置，界面标明停止执行。历史逻辑删除记录可查看并执行物理清理。 |
+| `GET /` | 现有分页增加可选 `templateState=enabled/disabled/deleted`。无状态条件时显示启用、停用版本，`deleted` 供查询已删除的身份记录。列表与详情的 `baseline` 表示该记录是否为设备同 ID 的固定基准；列表项还包括状态、修订号、配置允许的 AI 字段数及自定义提示词数。 |
+| `GET /{idSnapshot}/field-rules` | 返回模板详情、有效解析及映射覆盖，含 `id, templateId, templateHash, templateState, revision, ruleSetVersion, fields`。字段展示原始 ID、章节、类型、只读、自动和有效映射、默认含义和默认生成类型、默认规则、已保存的四个维护值及当前生效规则。同一字段当前提示词与设备 `resolvedPrompt` 由同一函数产生。停用后可查看已保存配置，界面标明停止执行。 |
 | `POST /{idSnapshot}/field-rules/draft` | 接受下面的候选字段配置，返回 `fieldId, revision, bodyDraft, resolvedPrompt`。以默认含义及本次候选含义拼装 `bodyDraft`，按“采用这个草稿”预览最终正文规则。无模型调用、无落库、修订号不变。 |
 | `PUT /{idSnapshot}/field-rules` | 一次替换指定字段的四个维护值。成功返回上述 GET 的最新详情。恢复默认以该维护值的明确空值或 `inherit` 提交，其余值原样保留。字段 ID 放在请求体，支持包含 `/` 的原始 ID。 |
 | `PUT /{idSnapshot}/state` | 请求 `{ "expectedRevision": 2, "templateState": "disabled" }`，目标允许 `enabled/disabled`，成功返回最新详情。 |
-| `DELETE /{idSnapshot}?expectedRevision=2` | 核对机构权限及修订号，在同一事务中物理删除快照、字段规则和全部映射，记录操作审计。重复删除按已达成返回。响应保留 `id, templateState=deleted, revision` 作为删除回执。后续设备查询未命中并可重新登记；历史逻辑删除记录同样支持物理删除。 |
+| `DELETE /{idSnapshot}/fields?fieldId=...&expectedRevision=2` | 人工删除一个已登记字段。管理端传 URL 编码的字段 ID，删除在该修订生效。历史原文仍可核验，后续设备不能恢复该字段。 |
+| `DELETE /{idSnapshot}?expectedRevision=2` | 校验机构权限及修订号，事务内清除原文、自动解析、规则及映射，保留身份和删除审计。后续设备查到该身份返回已删除。 |
 
 合成的保存请求如下。四个维护值均须出现；`null` 表示使用默认含义／正文或清除附加约束。
 

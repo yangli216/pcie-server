@@ -68,9 +68,12 @@
       <el-table-column label="当前生效提示词" min-width="220" show-overflow-tooltip>
         <template slot-scope="{ row }"><template v-if="row.policy.effective.aiSuitable">{{ row.policy.effective.promptSource === 'custom' ? '已维护' : '默认' }} · {{ row.policy.effective.resolvedPrompt }}</template><span v-else>—</span></template>
       </el-table-column>
-      <el-table-column label="操作" width="76" fixed="right">
+      <el-table-column label="操作" width="145" fixed="right">
         <template slot-scope="{ row }">
-          <table-action label="维护" @click="$emit('edit', row)" />
+          <div class="table-actions">
+            <table-action label="维护" :disabled="loading" @click="$emit('edit', row)" />
+            <table-action v-if="allowDelete" label="删除字段" danger :disabled="loading" @click="$emit('remove', row)" />
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -89,6 +92,7 @@ export default {
     TableAction
   },
   props: {
+    allowDelete: Boolean,
     fields: {
       type: Array,
       default: () => []

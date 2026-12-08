@@ -187,7 +187,27 @@ class OutpatientEmrTemplateControllerTest {
         verify(snapshotService).clearMapping("snapshot-1", "婚育状况");
     }
     @Test
-    void adminDeleteUsesPhysicalDeletionAndReturnsTheAcknowledgement() throws Exception {
+    void adminDeletesOneFieldUsingItsOriginalIdAndRequiredRevision() throws Exception {
+        OutpatientEmrTemplateSnapshotVO after = new OutpatientEmrTemplateSnapshotVO();
+        after.setId("snapshot-1");
+        after.setFields(Collections.emptyList());
+        after.setFieldCount(0);
+        after.setRevision(3L);
+        when(snapshotService.deleteField("snapshot-1", "甲/乙", 2)).thenReturn(after);
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new AdminOutpatientEmrTemplateController(snapshotService)).build();
+        mockMvc.perform(delete("/admin/api/outpatient-emr/templates/snapshot-1/fields")
+                .param("expectedRevision", "2").param("fieldId", "甲/乙"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.fields").isEmpty())
+            .andExpect(jsonPath("$.data.fieldCount").value(0))
+            .andExpect(jsonPath("$.data.revision").value(3));
+        mockMvc.perform(delete("/admin/api/outpatient-emr/templates/snapshot-1/fields").param("fieldId", "甲/乙"))
+            .andExpect(status().isBadRequest());
+        verify(snapshotService).deleteField("snapshot-1", "甲/乙", 2);
+    }
+
+    @Test
+    void adminDeleteReturnsTheAcknowledgement() throws Exception {
         OutpatientEmrTemplateSnapshotVO receipt = new OutpatientEmrTemplateSnapshotVO();
         receipt.setId("snapshot-1");
         receipt.setTemplateState("deleted");

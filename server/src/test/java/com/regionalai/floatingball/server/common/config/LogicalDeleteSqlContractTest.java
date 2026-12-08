@@ -47,15 +47,15 @@ class LogicalDeleteSqlContractTest {
     }
 
     @Test
-    void outpatientTemplateDeletionPhysicallyRemovesTheSnapshotAndAllMappingRows() {
+    void outpatientTemplateDeletionLocksTheRegisteredIdentityAndClearsAllMappings() {
         MybatisConfiguration configuration = configuration();
         configuration.addMapper(AiOutpatientEmrTemplateSnapshotMapper.class);
         configuration.addMapper(AiOutpatientEmrTemplateMappingMapper.class);
         Map<String, Object> parameters = new HashMap<>();
         parameters.put("id", "SYN-SNAPSHOT");
-        String snapshot = sql(configuration, AiOutpatientEmrTemplateSnapshotMapper.class, "physicalDeleteById", parameters);
+        String snapshot = sql(configuration, AiOutpatientEmrTemplateSnapshotMapper.class, "lockVersion", parameters);
         String mappings = sql(configuration, AiOutpatientEmrTemplateMappingMapper.class, "physicalDeleteBySnapshotId", parameters);
-        assertTrue(snapshot.equals("DELETE FROM c_ai_outpatient_emr_tpl_snapshot WHERE id_snapshot = ?"), snapshot);
+        assertTrue(snapshot.equals("SELECT id_snapshot FROM c_ai_outpatient_emr_tpl_snapshot WHERE id_snapshot = ? FOR UPDATE"), snapshot);
         assertTrue(mappings.equals("DELETE FROM c_ai_outpatient_emr_tpl_mapping WHERE id_snapshot = ?"), mappings);
         assertFalse(snapshot.contains("fg_active"), snapshot);
         assertFalse(mappings.contains("fg_active"), mappings);

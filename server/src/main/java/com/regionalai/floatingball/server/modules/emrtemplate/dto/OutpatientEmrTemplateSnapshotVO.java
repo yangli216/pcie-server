@@ -9,6 +9,8 @@ public class OutpatientEmrTemplateSnapshotVO {
 
     private String id;
 
+    private Boolean baseline;
+
     private String idOrg;
 
     private String idRegion;

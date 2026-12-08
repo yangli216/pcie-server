@@ -33,7 +33,11 @@
         </el-table-column>
         <el-table-column label="HIS 模板 ID / 版本 hash" min-width="220">
           <template slot-scope="{ row }">
-            <div class="version-identity"><code-tag :value="row.templateId" /><span :title="row.templateHash"><code-tag :value="shortHash(row.templateHash)" /></span></div>
+            <div class="version-identity">
+              <code-tag :value="row.templateId" />
+              <span :title="row.templateHash"><code-tag :value="shortHash(row.templateHash)" /></span>
+              <span v-if="typeof row.baseline === 'boolean'">{{ row.baseline ? '当前基准' : '历史版本' }}</span>
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="字段数" prop="fieldCount" width="75" />
@@ -43,14 +47,13 @@
         </el-table-column>
         <el-table-column label="操作" width="255" fixed="right">
           <template slot-scope="{ row }">
-            <div class="table-actions">
+            <div v-if="row.templateState !== 'deleted'" class="table-actions">
               <table-action label="病例预渲染" @click="openPreview(row)" />
               <table-action label="字段维护" @click="openMapping(row)" />
-              <template v-if="row.templateState !== 'deleted'">
-                <table-action :label="row.templateState === 'enabled' ? '停用' : '启用'" @click="changeState(row, row.templateState === 'enabled' ? 'disabled' : 'enabled')" />
-              </template>
+              <table-action :label="row.templateState === 'enabled' ? '停用' : '启用'" @click="changeState(row, row.templateState === 'enabled' ? 'disabled' : 'enabled')" />
               <table-action label="删除" danger @click="changeState(row, 'deleted')" />
             </div>
+            <span v-else>—</span>
           </template>
         </el-table-column>
       </el-table>
@@ -122,14 +125,17 @@
               <span>有效映射 <b>{{ mappingDetail.mappedFieldCount }}/{{ mappingFields.length }}</b></span>
               <span>已维护提示词 <b>{{ mappingDetail.customPromptCount }}/{{ mappingDetail.aiFieldCount }}</b> 个 AI 字段</span>
             </div>
-            <span>{{ stateLabels[mappingDetail.templateState] }} · 修订 {{ mappingDetail.revision }}</span>
+            <span><template v-if="typeof mappingDetail.baseline === 'boolean'">{{ mappingDetail.baseline ? '当前基准' : '历史版本' }} · </template>{{ stateLabels[mappingDetail.templateState] }} · 修订 {{ mappingDetail.revision }}</span>
           </div>
           <outpatient-field-mapping-panel
             ref="mappingPanel"
             :fields="mappingFields"
             :mapping-overrides="mappingOverrides"
             :table-height="mappingTableHeight"
+            :allow-delete="mappingDetail.templateState !== 'deleted'"
+            :loading="deletingField"
             @edit="openMappingEditor"
+            @remove="removeField"
           />
         </template>
       </div>
@@ -276,6 +282,7 @@ export default {
         projectionMode: 'direct'
       },
       savingMapping: false,
+      deletingField: false,
       restoringMapping: false,
       viewportHeight: window.innerHeight || 768,
       recordFieldOptions
@@ -463,11 +470,33 @@ export default {
       try { this.acceptDetail(await http.get('/admin/api/outpatient-emr/templates/' + this.mappingDetail.id + '/field-rules')) }
       catch (error) { this.$message.error(error.message) }
     },
+    async removeField(field) {
+      const detail = this.mappingDetail
+      if (!detail || !field || detail.templateState === 'deleted' || this.deletingField) return
+      this.deletingField = true
+      try {
+        await this.$confirm(`确认删除字段「${field.id}」及其书写规则和映射？`, '删除字段', {
+          type: 'warning', confirmButtonText: '删除字段'
+        })
+        if (this.mappingDetail !== detail) return
+        const updated = await http.delete(`/admin/api/outpatient-emr/templates/${detail.id}/fields`, {
+          params: { fieldId: field.id, expectedRevision: detail.revision }
+        })
+        this.acceptDetail(updated)
+        this.$message.success('字段已删除')
+      } catch (error) {
+        if (error === 'cancel' || error === 'close') return
+        this.$message.error(error.message || '删除字段失败')
+        if (this.mappingDetail === detail) await this.reloadRules()
+      } finally {
+        this.deletingField = false
+      }
+    },
     async changeState(row, state) {
       const verb = state === 'deleted' ? '删除' : state === 'disabled' ? '停用' : '启用'
       try {
         const message = state === 'deleted'
-          ? '永久删除当前版本「' + row.templateName + '」及其字段规则、映射？再次启动使用该模板的语音问诊时将重新登记。'
+          ? '确认删除当前版本「' + row.templateName + '」？再次收到相同模板 ID 时不会自动重建此版本。'
           : verb + '当前版本「' + row.templateName + '」？'
         await this.$confirm(message, verb + '门诊模板', { type: 'warning' })
         const path = '/admin/api/outpatient-emr/templates/' + row.id
