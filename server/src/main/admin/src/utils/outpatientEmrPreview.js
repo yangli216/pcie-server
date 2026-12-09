@@ -243,34 +243,71 @@ export function buildOutpatientPreviewDocument(templateHtml, fields = []) {
 </html>`
 }
 
+/** Parse the source once and keep the fixed text surrounding each control. */
+export function outpatientSourceClauses(html, fields) {
+  const doc = new DOMParser().parseFromString(html || '', 'text/html')
+  removeActiveContent(doc)
+  const slots = Array.from(doc.querySelectorAll('[data-id][data-type]'))
+  const byId = new Map(fields.map(field => [field.id, field]))
+  const bySlot = new Map(slots.map(node => [node.getAttribute('data-id'), node]))
+  const blocks = new Map()
+  function partsFor(field) {
+    const slot = slots.find(node => node.getAttribute('data-id') === field.id
+      && node.closest('[data-article]')?.getAttribute('data-id') === field.articleTemplateId)
+    if (!slot) return []
+    const block = slot.closest('p,li,td,.fragment,[data-article]') || slot.parentElement
+    if (blocks.has(block)) return blocks.get(block)
+    const parts = []
+    function visit(node) {
+      if (node.nodeType === 3) {
+        if (node.textContent.trim()) parts.push({ text: node.textContent.trim() })
+        return
+      }
+      if (node.nodeType !== 1 || node.matches('script,style,button,[hidden],[aria-hidden="true"],.tag-marker,.tag-article-title,.placeholder')) return
+      if (node.hasAttribute('data-type') && node.hasAttribute('data-id')) {
+        const field = byId.get(node.getAttribute('data-id'))
+        if (field) parts.push({ field })
+        return
+      }
+      Array.from(node.childNodes).forEach(visit)
+    }
+    visit(block)
+    blocks.set(block, parts)
+    return parts
+  }
+  return { partsFor, bySlot }
+}
+
+export function historyFieldRow(policy, parts) {
+  const field = policy.originalField
+  const index = parts.findIndex(part => part.field?.id === field.id)
+  let before = '', after = ''
+  if (index >= 0) {
+    for (let i = index - 1; i >= 0 && !parts[i].field; i--) before = parts[i].text + before
+    for (let i = index + 1; i < parts.length && !parts[i].field; i++) after += parts[i].text
+  }
+  // A comma ends a separate control's clause; the enumeration comma belongs to “手术史、创伤史”.
+  before = before.split(/[，,；;。！？\n]/).pop().trim()
+  after = after.split(/[，,；;。！？\n]/)[0].trim()
+  const generic = /^(有无|是否|选择|字段|下拉框?|选项|select|field)[\s_\d-]*$/i
+  const reviewedMeaning = policy.settings?.meaningOverride?.trim() || ''
+  const fallback = policy.effective?.meaning?.trim() || policy.defaultMeaning?.trim() || ''
+  const readableMeaning = value => value && !generic.test(value.split(/[（(]/)[0].trim())
+  const sourceLabel = /^(有无|是否)[\s_\d-]*$/.test(field.name) && after ? after.replace(/等$/, '') : ''
+  return { id: field.id, name: field.name, chapterId: field.articleTemplateId, chapter: field.articleName,
+    before, after, hasClause: index >= 0, selected: false,
+    meaning: (readableMeaning(reviewedMeaning) && reviewedMeaning) || sourceLabel
+      || (readableMeaning(fallback) && fallback) || '' }
+}
+
 /** Replace every source slot with its label before showing a synthetic composition. */
 export function fieldClausePreview(html, fields, current, mapping) {
   if (!current) return { sentence: '', result: '', parts: [] }
-  const doc = new DOMParser().parseFromString(html || '', 'text/html')
-  removeActiveContent(doc)
-  const slot = Array.from(doc.querySelectorAll('[data-id][data-type]')).find(node =>
-    node.getAttribute('data-id') === current.id && node.closest('[data-article]')?.getAttribute('data-id') === current.articleTemplateId)
-  if (!slot) return { sentence: '', result: '', parts: [] }
-  const block = slot.closest('p,li,td,.fragment,[data-article]') || slot.parentElement
-  const byId = new Map(fields.map(f => [f.id, f]))
-  const parts = []
-  function visit(node) {
-    if (node.nodeType === 3) {
-      if (node.textContent.trim()) parts.push({ text: node.textContent.trim() })
-      return
-    }
-    if (node.nodeType !== 1 || node.matches('script,style,button,[hidden],[aria-hidden="true"],.tag-marker,.tag-article-title,.placeholder')) return
-    if (node.hasAttribute('data-type') && node.hasAttribute('data-id')) {
-      const field = byId.get(node.getAttribute('data-id'))
-      if (field) parts.push({ field })
-      return
-    }
-    Array.from(node.childNodes).forEach(visit)
-  }
-  visit(block)
+  const { partsFor, bySlot } = outpatientSourceClauses(html, fields)
+  const parts = partsFor(current)
+  if (!parts.length) return { sentence: '', result: '', parts: [] }
   const tokens = parts.map(part => part.field ? { id: part.field.id, text: '〔' + part.field.name + '〕' } : { text: part.text })
   const sentence = tokens.map(token => token.text).join('')
-  const bySlot = new Map(Array.from(doc.querySelectorAll('[data-id][data-type]')).map(node => [node.getAttribute('data-id'), node]))
   const renderedParts = parts.map(part => part.field
     ? { label: part.field.name, value: syntheticSlotValue(part.field, fixedSuffix(bySlot.get(part.field.id))) }
     : { label: '模板固定字', value: part.text })

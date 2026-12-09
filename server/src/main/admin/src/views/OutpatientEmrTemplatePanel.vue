@@ -127,6 +127,8 @@
             </div>
             <span><template v-if="typeof mappingDetail.baseline === 'boolean'">{{ mappingDetail.baseline ? '当前基准' : '历史版本' }} · </template>{{ stateLabels[mappingDetail.templateState] }} · 修订 {{ mappingDetail.revision }}</span>
           </div>
+          <el-button v-if="mappingDetail.baseline === true && mappingDetail.templateState !== 'deleted'"
+            size="small" icon="el-icon-plus" @click="historyImportVisible = true">从历史版本纳入字段</el-button>
           <outpatient-field-mapping-panel
             ref="mappingPanel"
             :fields="mappingFields"
@@ -140,6 +142,12 @@
         </template>
       </div>
     </el-dialog>
+
+    <outpatient-history-field-import
+      v-if="mappingVisible && historyImportVisible && mappingDetail"
+      :key="mappingDetail.id + ':' + mappingDetail.revision" :baseline="mappingDetail"
+      @close="historyImportVisible = false" @reload="reloadHistoryImport" @saved="acceptHistoryImport"
+    />
 
     <el-dialog
       v-if="mappingEditorVisible"
@@ -236,6 +244,7 @@
 <script>
 import http from '../api/http'
 import { CodeTag, StatusPill, TableAction } from '../components/ui'
+import OutpatientHistoryFieldImport from '../components/outpatient-emr/OutpatientHistoryFieldImport.vue'
 import OutpatientFieldRuleEditor from '../components/outpatient-emr/OutpatientFieldRuleEditor.vue'
 import OutpatientFieldMappingPanel from '../components/outpatient-emr/OutpatientFieldMappingPanel.vue'
 import OutpatientTemplatePreview from '../components/outpatient-emr/OutpatientTemplatePreview.vue'
@@ -250,7 +259,7 @@ import {
 export default {
   name: 'OutpatientEmrTemplatePanel',
   components: {
-    CodeTag, StatusPill, OutpatientFieldRuleEditor,
+    CodeTag, StatusPill, OutpatientFieldRuleEditor, OutpatientHistoryFieldImport,
     OutpatientFieldMappingPanel,
     OutpatientTemplatePreview,
     TableAction
@@ -275,6 +284,7 @@ export default {
       mappingDetail: null,
       mappingName: '',
       mappingEditorVisible: false,
+      historyImportVisible: false,
       activeField: null,
       mappingForm: {
         mappingStatus: 'mapped',
@@ -454,7 +464,24 @@ export default {
         this.mappingLoading = false
       }
     },
+    acceptHistoryImport(detail) {
+      this.historyImportVisible = false
+      this.acceptDetail(detail)
+      this.$message.success('所选字段已纳入当前基准，可逐项维护')
+    },
+    async reloadHistoryImport() {
+      const id = this.mappingDetail?.id
+      this.historyImportVisible = false
+      if (!id) return
+      try {
+        const latest = requireSnapshotDetail(await http.get('/admin/api/outpatient-emr/templates/' + id + '/field-rules'))
+        if (!this.mappingVisible || this.mappingDetail?.id !== id) return
+        this.acceptDetail(latest)
+        this.historyImportVisible = latest.baseline === true && latest.templateState !== 'deleted'
+      } catch (error) { this.$message.error(error.message || '当前基准读取失败') }
+    },
     resetMapping() {
+      this.historyImportVisible = false
       this.mappingDetail = null
       this.mappingName = ''
       this.resetMappingEditor()

@@ -938,6 +938,8 @@ SDK 只转发编码源；桌面端为显示必须收到解码内容，传输保�
 | `snapshots/resolve`，`schemaVersion=outpatient-emr-template-pair-resolve.v2`，另含 `templateId, templateHash`，支持按 ID 复用的设备发送 `supportsTemplateIdReuse: true` | `schemaVersion=outpatient-emr-template-pair-resolution.v2`，另含 `cacheHit, id, templateId, templateHash, parseResult, fieldPolicy, receivedAt`。未命中时 `id, parseResult, fieldPolicy, receivedAt` 全部显式为 null。命中时全部有值。 |
 | `snapshots`，`schemaVersion=outpatient-emr-template-pair-snapshot.v2`，其余模板字段同 3.5.3，按 ID 复用时发送 `supportsTemplateIdReuse: true` | `schemaVersion=outpatient-emr-template-pair-receipt.v2`，另含 `id, templateId, templateHash, deduplicated, parseResult, fieldPolicy, receivedAt`。新建和并发去重均返回完整有效视图，避免第一次调用漏用刚保存的配置。 |
 
+人工纳入的历史控件使用现有 `parseResult.fields` 与 `fieldPolicy.fields` 传输，临床含义位于 `fieldPolicy.fields[].meaning`。请求原始基准哈希时，服务端仅返回该原版的有效控件和规则。支持按 ID 复用的设备请求不同哈希时，服务端返回基准字段及已批准字段，由客户端与本次真实 HIS 控件相交。人工纳入方法见[门诊字段维护管理接口](#outpatient-field-admin)。
+
 两种成功结果均以服务端同一修订读取的 `parseResult`（含有效映射）及 `fieldPolicy` 作为本次生成依据。设备上传的解析永远只有自动结果；上传人工映射、规则、患者或模型结果予以拒绝。命中、并发去重和停用读取既有快照。删除后保留已登记身份。已有快照表补齐策略列后，未维护的版本按启用、修订号 0 解析。解析字段和规则通过原始 ID 连接，启用版本中每个可恢复字段恰有一项规则。规范的 `fieldPolicy` 见[共享 JSON Schema](docs/outpatient-emr-field-policy.v1.schema.json)。
 
 以下是含两个字段的合成版本在管理员保存后的完整 `fieldPolicy` 示例。
@@ -2810,6 +2812,9 @@ DashScope 推荐组合：实时模型使用 `qwen-audio-3.0-asr-flash-streaming`
 | --- | --- |
 | `GET /` | 现有分页增加可选 `templateState=enabled/disabled/deleted`。无状态条件时显示启用、停用版本，`deleted` 供查询已删除的身份记录。列表与详情的 `baseline` 表示该记录是否为设备同 ID 的固定基准；列表项还包括状态、修订号、配置允许的 AI 字段数及自定义提示词数。 |
 | `GET /{idSnapshot}/field-rules` | 返回模板详情、有效解析及映射覆盖，含 `id, templateId, templateHash, templateState, revision, ruleSetVersion, fields`。字段展示原始 ID、章节、类型、只读、自动和有效映射、默认含义和默认生成类型、默认规则、已保存的四个维护值及当前生效规则。同一字段当前提示词与设备 `resolvedPrompt` 由同一函数产生。停用后可查看已保存配置，界面标明停止执行。 |
+| `GET /{baselineId}/import-sources` | 返回同机构、同 HIS 模板 ID 的已启用历史快照简表数组，可用的来源不含当前基准。 |
+| `GET /{baselineId}/import-sources/{sourceId}` | 返回来源详情及其原始 HTML，`fields` 仅列出可纳入的有效控件。基准已有或人工删除过的 ID 被排除。 |
+| `POST /{baselineId}/fields/import` | 请求为 `{expectedRevision,sourceSnapshotId,sourceRevision,fields:[{fieldId,meaning}]}`。meaning 为管理员核对原句后确认的字段临床含义，最多 2000 字符。服务端按选中 ID 从来源复制控件和规则，整批原子写入，返回基准的最新详情。来源或基准修订过期返回 409 `OUTPATIENT_TEMPLATE_REVISION_CONFLICT`。 |
 | `POST /{idSnapshot}/field-rules/draft` | 接受下面的候选字段配置，返回 `fieldId, revision, bodyDraft, resolvedPrompt`。以默认含义及本次候选含义拼装 `bodyDraft`，按“采用这个草稿”预览最终正文规则。无模型调用、无落库、修订号不变。 |
 | `PUT /{idSnapshot}/field-rules` | 一次替换指定字段的四个维护值。成功返回上述 GET 的最新详情。恢复默认以该维护值的明确空值或 `inherit` 提交，其余值原样保留。字段 ID 放在请求体，支持包含 `/` 的原始 ID。 |
 | `PUT /{idSnapshot}/state` | 请求 `{ "expectedRevision": 2, "templateState": "disabled" }`，目标允许 `enabled/disabled`，成功返回最新详情。 |

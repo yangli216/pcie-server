@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.regionalai.floatingball.server.common.exception.BusinessException;
+import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -77,6 +78,23 @@ public class AdminOutpatientEmrTemplateController {
             expectedRevision == null ? snapshotService.clearMapping(idSnapshot, fieldId) : snapshotService.clearMapping(idSnapshot, fieldId, expectedRevision),
             RequestIdUtils.resolve(request)
         );
+    }
+
+    @GetMapping("/{idSnapshot}/import-sources")
+    public ApiResponse<List<OutpatientEmrTemplateSnapshotVO>> importSources(@PathVariable String idSnapshot, HttpServletRequest request) {
+        return ApiResponse.success(snapshotService.importSources(idSnapshot), RequestIdUtils.resolve(request));
+    }
+
+    @GetMapping("/{idSnapshot}/import-sources/{sourceId}")
+    public ApiResponse<OutpatientEmrTemplateSnapshotVO> importSource(@PathVariable String idSnapshot, @PathVariable String sourceId,
+            HttpServletRequest request) {
+        return ApiResponse.success(snapshotService.importSource(idSnapshot, sourceId), RequestIdUtils.resolve(request));
+    }
+
+    @PostMapping("/{idSnapshot}/fields/import")
+    public ApiResponse<OutpatientEmrTemplateSnapshotVO> importFields(@PathVariable String idSnapshot, @RequestBody JsonNode body,
+            HttpServletRequest request) {
+        return ApiResponse.success(snapshotService.importFields(idSnapshot, body), RequestIdUtils.resolve(request));
     }
 
     @DeleteMapping("/{idSnapshot}/fields")

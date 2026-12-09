@@ -146,8 +146,9 @@ public class OutpatientEmrTemplateSnapshotService {
         String storedTemplateId = entity.getTemplateId();
         String storedTemplateHash = entity.getTemplateHash();
         if (!v2) requireLegacyCompatible(entity);
-        requireVisibilityCompatible(entity, request.getSupportsFieldVisibility());
-        OutpatientEmrTemplateParseSnapshot parseResult = readHistoricalFields(entity);
+        boolean includeImported = !storedTemplateHash.equals(validated.templateHash);
+        requireVisibilityCompatible(entity, request.getSupportsFieldVisibility(), includeImported);
+        OutpatientEmrTemplateParseSnapshot parseResult = readHistoricalFields(entity, includeImported);
         Long receivedAt = toEpochMillis(entity.getLastReceivedAt());
         if (receivedAt == null) {
             throw new BusinessException("历史模板解析接收时间缺失");
@@ -392,7 +393,7 @@ public class OutpatientEmrTemplateSnapshotService {
                         .select(AiOutpatientEmrTemplateSnapshot::getIdSnapshot, AiOutpatientEmrTemplateSnapshot::getTemplateDefinition,
                             AiOutpatientEmrTemplateSnapshot::getParseResultJson, AiOutpatientEmrTemplateSnapshot::getFieldRulesJson)
                         .in(AiOutpatientEmrTemplateSnapshot::getIdSnapshot, legacyIds))) {
-                setCounts(row, describeFields(row, readParseResult(row.getParseResultJson())));
+                setCounts(row, describeFields(row, editableFields(row)));
                 legacy.put(row.getIdSnapshot(), row);
             }
         }
@@ -434,13 +435,7 @@ public class OutpatientEmrTemplateSnapshotService {
         if (existing != null && Objects.equals(existing.getRecordField(), validated.recordField)
             && Objects.equals(existing.getProjectionMode(), validated.projectionMode)) return toView(snapshot, true);
         if (existing == null) {
-            AiOutpatientEmrTemplateMapping mapping = new AiOutpatientEmrTemplateMapping();
-            mapping.setIdMapping(UUID.randomUUID().toString().replace("-", ""));
-            mapping.setIdSnapshot(snapshot.getIdSnapshot());
-            mapping.setFieldId(validated.fieldId);
-            mapping.setRecordField(validated.recordField);
-            mapping.setProjectionMode(validated.projectionMode);
-            mapping.setFgActive(ACTIVE);
+            AiOutpatientEmrTemplateMapping mapping = newMapping(snapshot.getIdSnapshot(), validated.fieldId, validated.recordField, validated.projectionMode);
             try {
                 mappingMapper.insert(mapping);
             } catch (DuplicateKeyException duplicateKeyException) {
@@ -477,9 +472,7 @@ public class OutpatientEmrTemplateSnapshotService {
     public OutpatientEmrTemplateSnapshotVO clearMapping(String idSnapshot, String fieldId, Long expectedRevision) {
         AiOutpatientEmrTemplateSnapshot snapshot = lockForEdit(idSnapshot, expectedRevision);
         String normalizedFieldId = requireText(fieldId, "fieldId", 512);
-        OutpatientEmrTemplateParseSnapshot parseResult = readParseResult(snapshot.getParseResultJson());
-        validateParseResult(parseResult);
-        excludeDeletedFields(snapshot, parseResult);
+        OutpatientEmrTemplateParseSnapshot parseResult = editableFields(snapshot);
         requireField(parseResult, normalizedFieldId);
         AiOutpatientEmrTemplateMapping existing = findMapping(
             snapshot.getIdSnapshot(),
@@ -498,18 +491,19 @@ public class OutpatientEmrTemplateSnapshotService {
             requireLegacyCompatible(snapshot);
             return receipt;
         }
-        requireVisibilityCompatible(snapshot, request.getSupportsFieldVisibility());
-        OutpatientEmrTemplateParseSnapshot parsed = readHistoricalFields(snapshot);
+        boolean includeImported = !snapshot.getTemplateHash().equals(request.getTemplateHash());
+        requireVisibilityCompatible(snapshot, request.getSupportsFieldVisibility(), includeImported);
+        OutpatientEmrTemplateParseSnapshot parsed = readHistoricalFields(snapshot, includeImported);
         return new OutpatientPolicyReceipt(receipt, snapshot.getTemplateId(), parsed, fieldPolicy(snapshot, parsed));
     }
 
-    private void requireVisibilityCompatible(AiOutpatientEmrTemplateSnapshot snapshot, Boolean supported) {
-        if (!Boolean.TRUE.equals(supported) && settings(snapshot).values().stream().anyMatch(config -> !config.isVisible()))
+    private void requireVisibilityCompatible(AiOutpatientEmrTemplateSnapshot snapshot, Boolean supported, boolean includeImported) {
+        if (!Boolean.TRUE.equals(supported) && settings(snapshot).values().stream().anyMatch(config -> !config.isVisible() && (includeImported || config.getImported() == null)))
             throw new ConflictException("OUTPATIENT_TEMPLATE_RULES_CLIENT_UPGRADE_REQUIRED", "此版本配置了字段展示，请升级客户端后重试");
     }
 
     private void requireLegacyCompatible(AiOutpatientEmrTemplateSnapshot snapshot) {
-        if (!"enabled".equals(state(snapshot)) || settings(snapshot).values().stream().anyMatch(rule ->
+        if (!"enabled".equals(state(snapshot)) || settings(snapshot).values().stream().filter(rule -> rule.getImported() == null).anyMatch(rule ->
             rule.isDeleted() || !rule.isVisible() || !"inherit".equals(rule.getGenerationMode()) || rule.getMeaningOverride() != null
                 || rule.getAdditionalConstraint() != null || rule.getCustomBody() != null))
             throw new ConflictException("OUTPATIENT_TEMPLATE_RULES_CLIENT_UPGRADE_REQUIRED", "此版本使用门诊字段规则，请升级客户端后重试");
@@ -540,17 +534,32 @@ public class OutpatientEmrTemplateSnapshotService {
         }
     }
 
-    private void excludeDeletedFields(AiOutpatientEmrTemplateSnapshot snapshot, OutpatientEmrTemplateParseSnapshot parsed) {
+    private OutpatientEmrTemplateParseSnapshot editableFields(AiOutpatientEmrTemplateSnapshot snapshot) {
+        OutpatientEmrTemplateParseSnapshot parsed = readParseResult(snapshot.getParseResultJson());
+        validateParseResult(parsed);
         Map<String, OutpatientFieldPolicy.Settings> rules = settings(snapshot);
         parsed.getFields().removeIf(field -> rules.containsKey(field.getId()) && rules.get(field.getId()).isDeleted());
+        parsed.getFields().addAll(importedFields(rules));
+        return parsed;
+    }
+
+    private List<OutpatientEmrTemplateFieldSnapshot> importedFields(Map<String, OutpatientFieldPolicy.Settings> rules) {
+        List<OutpatientEmrTemplateFieldSnapshot> result = new ArrayList<>();
+        rules.forEach((id, config) -> {
+            if (config.getImported() == null || config.isDeleted()) return;
+            OutpatientEmrTemplateFieldSnapshot field = config.getImported().getField();
+            if (field == null || !id.equals(field.getId())) throw new BusinessException("历史纳入字段身份不一致");
+            validateField(field, "历史纳入字段", true);
+            result.add(field);
+        });
+        return result;
     }
 
     private List<OutpatientFieldPolicy.Detail> describeFields(AiOutpatientEmrTemplateSnapshot snapshot, OutpatientEmrTemplateParseSnapshot parsed) {
         if (parsed.getFields().isEmpty()) return Collections.emptyList();
         List<OutpatientEmrTemplateFieldSnapshot> automatic = parsed.getFields();
         if (automatic.stream().anyMatch(field -> MANUAL_OVERRIDE_SOURCE.equals(field.getMappingSource()))) {
-            OutpatientEmrTemplateParseSnapshot original = readParseResult(snapshot.getParseResultJson());
-            excludeDeletedFields(snapshot, original);
+            OutpatientEmrTemplateParseSnapshot original = editableFields(snapshot);
             automatic = original.getFields();
         }
         OutpatientFieldRuleCompiler compiler = new OutpatientFieldRuleCompiler(objectMapper, snapshot.getTemplateDefinition(), automatic, settings(snapshot));
@@ -570,7 +579,11 @@ public class OutpatientEmrTemplateSnapshotService {
         result.setTemplateState(state(snapshot));
         result.setRevision(revision(snapshot));
         Map<String, Boolean> visibility = new LinkedHashMap<>();
-        settings(snapshot).forEach((id, config) -> { if (!config.isVisible()) visibility.put(id, false); });
+        Map<String, OutpatientFieldPolicy.Settings> config = settings(snapshot);
+        for (OutpatientEmrTemplateFieldSnapshot field : parsed.getFields()) {
+            OutpatientFieldPolicy.Settings rule = config.get(field.getId());
+            if (rule != null && !rule.isVisible()) visibility.put(field.getId(), false);
+        }
         result.setFieldVisibility(visibility);
         if ("enabled".equals(result.getTemplateState())) result.setFields(describeFields(snapshot, parsed).stream()
             .map(OutpatientFieldPolicy.Detail::getEffective).collect(Collectors.toList()));
@@ -595,6 +608,10 @@ public class OutpatientEmrTemplateSnapshotService {
     }
 
     private void saveVersion(AiOutpatientEmrTemplateSnapshot snapshot, String field, String action) {
+        saveVersion(snapshot, field, action, Collections.emptyMap());
+    }
+
+    private void saveVersion(AiOutpatientEmrTemplateSnapshot snapshot, String field, String action, Map<String, Object> evidence) {
         OutpatientEmrTemplateParseSnapshot parsed = readHistoricalFields(snapshot);
         ValidatedParseResult counts = validateEffectiveParseResult(parsed);
         snapshot.setFieldCount(counts.fieldCount);
@@ -610,12 +627,13 @@ public class OutpatientEmrTemplateSnapshotService {
             .set("dictionary_field_count", snapshot.getDictionaryFieldCount()).set("mapped_field_count", snapshot.getMappedFieldCount())
             .set("field_rules_json", snapshot.getFieldRulesJson()).set("ai_field_count", snapshot.getAiFieldCount())
             .set("custom_prompt_count", snapshot.getCustomPromptCount()).set("update_time", snapshot.getUpdateTime()));
-        auditVersion(snapshot, field, action);
+        auditVersion(snapshot, field, action, evidence);
     }
 
-    private void auditVersion(AiOutpatientEmrTemplateSnapshot snapshot, String field, String action) {
+    private void auditVersion(AiOutpatientEmrTemplateSnapshot snapshot, String field, String action, Map<String, Object> evidence) {
         AdminCurrentUser actor = AdminContextHolder.get();
         Map<String, Object> audit = new LinkedHashMap<>();
+        audit.putAll(evidence);
         audit.put("title", "门诊模板字段维护");
         audit.put("snapshotId", snapshot.getIdSnapshot());
         audit.put("templateId", snapshot.getTemplateId());
@@ -639,8 +657,8 @@ public class OutpatientEmrTemplateSnapshotService {
         OutpatientFieldPolicy.Settings previous = values.getOrDefault(id, new OutpatientFieldPolicy.Settings());
         if (!input.has("visible")) config.setVisible(previous.isVisible());
         config.setInitialMeaning(previous.getInitialMeaning());
-        OutpatientEmrTemplateParseSnapshot parsed = readParseResult(snapshot.getParseResultJson());
-        excludeDeletedFields(snapshot, parsed);
+        config.setImported(previous.getImported());
+        OutpatientEmrTemplateParseSnapshot parsed = editableFields(snapshot);
         OutpatientEmrTemplateFieldSnapshot field = requireField(parsed, id);
         if (config.equals(new OutpatientFieldPolicy.Settings())) values.remove(id);
         else values.put(id, config);
@@ -675,14 +693,134 @@ public class OutpatientEmrTemplateSnapshotService {
         return toView(snapshot, true);
     }
 
+    private AiOutpatientEmrTemplateSnapshot importBaseline(String id, Long expected) {
+        requireSnapshot(id);
+        if (!snapshotMapper.baselineIds(Collections.singletonList(id)).contains(id))
+            throw new BusinessException("只能将历史字段纳入当前基准");
+        return lockForEdit(id, expected);
+    }
+
+    private AiOutpatientEmrTemplateSnapshot requireImportSource(AiOutpatientEmrTemplateSnapshot baseline, String sourceId) {
+        AiOutpatientEmrTemplateSnapshot source = requireSnapshot(sourceId);
+        if (sourceId.equals(baseline.getIdSnapshot()) || !baseline.getIdOrg().equals(source.getIdOrg())
+                || !baseline.getTemplateId().equals(source.getTemplateId()) || !"enabled".equals(state(source)))
+            throw new BusinessException("请选择同机构同模板的已启用历史版本");
+        return source;
+    }
+
+    @Transactional
+    public List<OutpatientEmrTemplateSnapshotVO> importSources(String id) {
+        AiOutpatientEmrTemplateSnapshot baseline = importBaseline(id, null);
+        List<AiOutpatientEmrTemplateSnapshot> sources = snapshotMapper.selectList(new LambdaQueryWrapper<AiOutpatientEmrTemplateSnapshot>()
+            .select(AiOutpatientEmrTemplateSnapshot::getIdSnapshot, AiOutpatientEmrTemplateSnapshot::getIdOrg,
+                AiOutpatientEmrTemplateSnapshot::getTemplateId, AiOutpatientEmrTemplateSnapshot::getTemplateName,
+                AiOutpatientEmrTemplateSnapshot::getTemplateHash, AiOutpatientEmrTemplateSnapshot::getTemplateState,
+                AiOutpatientEmrTemplateSnapshot::getPolicyRevision, AiOutpatientEmrTemplateSnapshot::getFieldCount,
+                AiOutpatientEmrTemplateSnapshot::getLastReceivedAt)
+            .eq(AiOutpatientEmrTemplateSnapshot::getIdOrg, baseline.getIdOrg())
+            .eq(AiOutpatientEmrTemplateSnapshot::getTemplateId, baseline.getTemplateId())
+            .eq(AiOutpatientEmrTemplateSnapshot::getFgActive, ACTIVE)
+            .ne(AiOutpatientEmrTemplateSnapshot::getIdSnapshot, id)
+            .and(q -> q.eq(AiOutpatientEmrTemplateSnapshot::getTemplateState, "enabled").or().isNull(AiOutpatientEmrTemplateSnapshot::getTemplateState))
+            .orderByDesc(AiOutpatientEmrTemplateSnapshot::getLastReceivedAt));
+        return sources.stream().map(row -> {
+            OutpatientEmrTemplateSnapshotVO item = toView(row, false);
+            item.setBaseline(false);
+            return item;
+        }).collect(Collectors.toList());
+    }
+
+    private Set<String> registeredFieldIds(AiOutpatientEmrTemplateSnapshot baseline) {
+        Set<String> ids = new HashSet<>(settings(baseline).keySet());
+        for (OutpatientEmrTemplateFieldSnapshot field : readParseResult(baseline.getParseResultJson()).getFields()) ids.add(field.getId());
+        return ids;
+    }
+
+    @Transactional
+    public OutpatientEmrTemplateSnapshotVO importSource(String id, String sourceId) {
+        AiOutpatientEmrTemplateSnapshot baseline = importBaseline(id, null);
+        requireImportSource(baseline, sourceId);
+        snapshotMapper.lockVersion(sourceId);
+        OutpatientEmrTemplateSnapshotVO source = toView(requireImportSource(baseline, sourceId), true);
+        Set<String> registered = registeredFieldIds(baseline);
+        source.setFields(source.getFields().stream().filter(f -> !registered.contains(f.getOriginalField().getId())).collect(Collectors.toList()));
+        return source;
+    }
+
+    @Transactional
+    public OutpatientEmrTemplateSnapshotVO importFields(String id, JsonNode body) {
+        long expected = expectedRevision(body);
+        String sourceId = requireText(OutpatientFieldRuleCompiler.nullableText(body, "sourceSnapshotId", 32), "sourceSnapshotId", 32);
+        JsonNode sourceRevision = body.path("sourceRevision");
+        JsonNode selected = body.path("fields");
+        if (body.size() != 4 || !sourceRevision.isIntegralNumber() || !sourceRevision.canConvertToLong()
+                || sourceRevision.longValue() < 0 || !selected.isArray() || selected.size() == 0 || selected.size() > MAX_FIELD_COUNT)
+            throw new BusinessException("历史版本、修订号及所选字段不能为空或超出范围");
+        AiOutpatientEmrTemplateSnapshot baseline = importBaseline(id, expected);
+        requireImportSource(baseline, sourceId);
+        snapshotMapper.lockVersion(sourceId);
+        AiOutpatientEmrTemplateSnapshot source = requireImportSource(baseline, sourceId);
+        if (revision(source) != sourceRevision.longValue()) throw revisionConflict();
+        OutpatientEmrTemplateSnapshotVO detail = toView(source, true);
+        Map<String, OutpatientFieldPolicy.Detail> candidates = detail.getFields().stream()
+            .collect(Collectors.toMap(f -> f.getOriginalField().getId(), f -> f));
+        Map<String, OutpatientFieldPolicy.Settings> rules = settings(baseline);
+        Set<String> registered = registeredFieldIds(baseline);
+        Map<String, OutpatientEmrTemplateMappingOverrideVO> sourceMappings = detail.getMappingOverrides().stream()
+            .collect(Collectors.toMap(OutpatientEmrTemplateMappingOverrideVO::getFieldId, mapping -> mapping));
+        List<AiOutpatientEmrTemplateMapping> newMappings = new ArrayList<>();
+        List<String> approved = new ArrayList<>();
+        for (JsonNode item : selected) {
+            if (!item.isObject() || item.size() != 2) throw new BusinessException("所选字段需包含 fieldId 和 meaning");
+            String fieldId = requireText(item.path("fieldId").textValue(), "fieldId", 512);
+            String meaning = requireText(OutpatientFieldRuleCompiler.nullableText(item, "meaning", 2000), "meaning", 2000);
+            OutpatientFieldPolicy.Detail field = candidates.get(fieldId);
+            if (field == null || !registered.add(fieldId)) throw new BusinessException("字段已存在、已删除或不属于可用来源: " + fieldId);
+            OutpatientFieldPolicy.ImportedField imported = new OutpatientFieldPolicy.ImportedField();
+            imported.setSourceSnapshotId(sourceId);
+            imported.setSourceRevision(revision(source));
+            OutpatientEmrTemplateFieldSnapshot original = field.getOriginalField();
+            OutpatientEmrTemplateMappingOverrideVO override = sourceMappings.get(fieldId);
+            if (override != null) {
+                original.setRecordField(override.getAutomaticRecordField());
+                original.setMappingSource(override.getAutomaticMappingSource());
+                original.setProjectionMode(override.getAutomaticProjectionMode());
+                newMappings.add(newMapping(id, fieldId, override.getRecordField(), override.getProjectionMode()));
+            }
+            imported.setField(original);
+            imported.setDefaultAiSuitable(field.isDefaultAiSuitable());
+            OutpatientFieldPolicy.Settings config = field.getSettings();
+            config.setImported(imported);
+            config.setInitialMeaning(meaning);
+            config.setMeaningOverride(meaning);
+            rules.put(fieldId, config);
+            approved.add(fieldId);
+        }
+        writeFieldSettings(baseline, rules);
+        // Reject a conflicting union as one transaction before any persistent change.
+        OutpatientEmrTemplateParseSnapshot combined = editableFields(baseline);
+        applyMappingOverrides(id, combined);
+        for (AiOutpatientEmrTemplateMapping mapping : newMappings)
+            applyMappingValue(requireField(combined, mapping.getFieldId()), mapping.getRecordField(), mapping.getProjectionMode());
+        validateEffectiveParseResult(combined);
+        newMappings.forEach(mappingMapper::insert);
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        evidence.put("sourceSnapshotId", sourceId);
+        evidence.put("sourceRevision", revision(source));
+        evidence.put("fieldIds", approved);
+        saveVersion(baseline, null, "import-fields", evidence);
+        return toView(baseline, true);
+    }
+
     @Transactional
     public OutpatientEmrTemplateSnapshotVO deleteField(String id, String fieldId, long expected) {
         String field = requireText(fieldId, "fieldId", 512);
         AiOutpatientEmrTemplateSnapshot snapshot = lockForEdit(id, expected);
-        requireField(readParseResult(snapshot.getParseResultJson()), field);
         Map<String, OutpatientFieldPolicy.Settings> rules = settings(snapshot);
         if (rules.containsKey(field) && rules.get(field).isDeleted()) return toView(snapshot, true);
+        requireField(editableFields(snapshot), field);
         OutpatientFieldPolicy.Settings removed = new OutpatientFieldPolicy.Settings();
+        if (rules.containsKey(field)) removed.setImported(rules.get(field).getImported());
         removed.setDeleted(true);
         rules.put(field, removed);
         writeFieldSettings(snapshot, rules);
@@ -744,7 +882,7 @@ public class OutpatientEmrTemplateSnapshotService {
             .set("field_rules_json", null).set("field_count", 0).set("writable_field_count", 0)
             .set("dictionary_field_count", 0).set("mapped_field_count", 0).set("ai_field_count", 0)
             .set("custom_prompt_count", 0).set("update_time", LocalDateTime.now()));
-        auditVersion(snapshot, null, "deleted");
+        auditVersion(snapshot, null, "deleted", Collections.emptyMap());
         receipt.setRevision(snapshot.getPolicyRevision());
         return receipt;
     }
@@ -976,9 +1114,7 @@ public class OutpatientEmrTemplateSnapshotService {
             throw new BusinessException("mappingStatus 只支持 mapped 或 unmapped");
         }
 
-        OutpatientEmrTemplateParseSnapshot parseResult = readParseResult(snapshot.getParseResultJson());
-        validateParseResult(parseResult);
-        excludeDeletedFields(snapshot, parseResult);
+        OutpatientEmrTemplateParseSnapshot parseResult = editableFields(snapshot);
         applyMappingOverrides(snapshot.getIdSnapshot(), parseResult);
         OutpatientEmrTemplateFieldSnapshot field = requireField(parseResult, fieldId);
         applyMappingValue(field, recordField, projectionMode);
@@ -1091,6 +1227,17 @@ public class OutpatientEmrTemplateSnapshotService {
             }
         }
         throw new BusinessException("门诊模板字段不存在: " + fieldId);
+    }
+
+    private AiOutpatientEmrTemplateMapping newMapping(String id, String fieldId, String recordField, String projectionMode) {
+        AiOutpatientEmrTemplateMapping mapping = new AiOutpatientEmrTemplateMapping();
+        mapping.setIdMapping(UUID.randomUUID().toString().replace("-", ""));
+        mapping.setIdSnapshot(id);
+        mapping.setFieldId(fieldId);
+        mapping.setRecordField(recordField);
+        mapping.setProjectionMode(projectionMode);
+        mapping.setFgActive(ACTIVE);
+        return mapping;
     }
 
     private List<AiOutpatientEmrTemplateMapping> listMappings(String idSnapshot) {
@@ -1229,9 +1376,7 @@ public class OutpatientEmrTemplateSnapshotService {
         } else if (includeDetail) {
             view.setTemplateHtml(entity.getTemplateHtml());
             view.setTemplateDefinition(entity.getTemplateDefinition());
-            OutpatientEmrTemplateParseSnapshot parseResult = readParseResult(entity.getParseResultJson());
-            validateParseResult(parseResult);
-            excludeDeletedFields(entity, parseResult);
+            OutpatientEmrTemplateParseSnapshot parseResult = editableFields(entity);
             List<OutpatientEmrTemplateMappingOverrideVO> overrides = applyMappingOverrides(
                 entity.getIdSnapshot(),
                 parseResult
@@ -1262,6 +1407,10 @@ public class OutpatientEmrTemplateSnapshotService {
 
     /** Resolve an immutable version without repairing or resaving its stored source. */
     private OutpatientEmrTemplateParseSnapshot readHistoricalFields(AiOutpatientEmrTemplateSnapshot entity) {
+        return readHistoricalFields(entity, true);
+    }
+
+    private OutpatientEmrTemplateParseSnapshot readHistoricalFields(AiOutpatientEmrTemplateSnapshot entity, boolean includeImported) {
         String json = entity.getParseResultJson();
         if (!StringUtils.hasText(json)) throw new BusinessException("门诊模板解析快照缺失");
         if (utf8Length(json) > MAX_PARSE_RESULT_BYTES) throw new BusinessException("parseResult 超过 2 MiB");
@@ -1279,7 +1428,8 @@ public class OutpatientEmrTemplateSnapshotService {
         if (!rows.isArray() || rows.size() == 0 || rows.size() > MAX_FIELD_COUNT || root.size() != 2) {
             throw new BusinessException("parseResult.fields 或快照结构损坏");
         }
-        Set<String> deleted = settings(entity).entrySet().stream().filter(entry -> entry.getValue().isDeleted())
+        Map<String, OutpatientFieldPolicy.Settings> configs = settings(entity);
+        Set<String> deleted = configs.entrySet().stream().filter(entry -> entry.getValue().isDeleted())
             .map(Map.Entry::getKey).collect(Collectors.toSet());
         Set<String> seen = new HashSet<>();
         Set<String> duplicates = new HashSet<>();
@@ -1310,11 +1460,18 @@ public class OutpatientEmrTemplateSnapshotService {
             if (row.path("recordField").isTextual()) disputedTargets.add(row.get("recordField").textValue());
         }
 
+        if (includeImported) {
+            for (OutpatientEmrTemplateFieldSnapshot imported : importedFields(configs)) {
+                if (seen.contains(imported.getId())) throw new BusinessException("历史纳入字段与基准字段重复");
+                fields.put(imported.getId(), imported);
+                activeRows++;
+            }
+        }
         Set<String> overridden = new HashSet<>();
         Set<String> ambiguousMappings = new HashSet<>();
         for (AiOutpatientEmrTemplateMapping mapping : listMappings(entity.getIdSnapshot())) {
             String id = mapping.getFieldId();
-            if (deleted.contains(id)) continue;
+            if (deleted.contains(id) || (!includeImported && configs.containsKey(id) && configs.get(id).getImported() != null)) continue;
             OutpatientEmrTemplateFieldSnapshot field = fields.get(id);
             if (field == null || !overridden.add(id)) {
                 if (field != null) {

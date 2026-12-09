@@ -1303,6 +1303,150 @@ class OutpatientEmrTemplateSnapshotServiceTest {
         verify(mappingMapper).deleteFieldMapping(id, "chiefComplaint");
     }
 
+    private AiOutpatientEmrTemplateSnapshot historySource(AiOutpatientEmrTemplateSnapshot baseline) throws Exception {
+        AiOutpatientEmrTemplateSnapshot source = new AiOutpatientEmrTemplateSnapshot();
+        source.setIdSnapshot("history-37");
+        source.setIdOrg(baseline.getIdOrg());
+        source.setTemplateId(baseline.getTemplateId());
+        source.setTemplateHash(sha256("different source"));
+        source.setTemplateHtml("<p>测试病史A<select id='有无1'></select></p>");
+        source.setTemplateDefinition("[{\"ID\":\"history\",\"eles\":[{\"ID\":\"有无1\",\"AI_SUITABLE\":true}]}]");
+        source.setFgActive("1");
+        source.setPolicyRevision(6L);
+        OutpatientEmrTemplateParseSnapshot parse = objectMapper.readValue(baseline.getParseResultJson(), OutpatientEmrTemplateParseSnapshot.class);
+        OutpatientEmrTemplateFieldSnapshot choice = dictionaryField();
+        choice.setId("有无1");
+        choice.setName("有无1");
+        choice.setArticleTemplateId("history");
+        choice.setArticleId("既往史");
+        choice.setArticleName("既往史");
+        choice.setArticleDefinitionName("既往史");
+        choice.setRecordField("pastMedicalHistory");
+        choice.setMappingSource("deterministic-article");
+        choice.setProjectionMode("section-compose");
+        choice.setAiSuitable(false);
+        parse.setFields(Arrays.asList(textField(), choice));
+        source.setParseResultJson(objectMapper.writeValueAsString(parse));
+        source.setFieldRulesJson("{\"有无1\":{\"generationMode\":\"inherit\",\"customBody\":\"来源规则\"}}");
+        lenient().when(snapshotMapper.selectById(source.getIdSnapshot())).thenReturn(source);
+        lenient().when(snapshotMapper.baselineIds(Collections.singletonList(baseline.getIdSnapshot())))
+            .thenReturn(Collections.singletonList(baseline.getIdSnapshot()));
+        return source;
+    }
+
+    private ObjectNode approval(long expected, String field) {
+        ObjectNode input = objectMapper.createObjectNode().put("sourceSnapshotId", "history-37").put("sourceRevision", 6).put("expectedRevision", expected);
+        input.putArray("fields").addObject().put("fieldId", field).put("meaning", "测试病史A");
+        return input;
+    }
+
+    @Test
+    void importsOnlyApprovedHistoryControlsAndKeepsBothSourcesAndTheirIndependentRules() throws Exception {
+        OutpatientEmrTemplateSnapshotRequest original = validRequest();
+        AiOutpatientEmrTemplateSnapshot baseline = snapshotEntity(original);
+        String id = baseline.getIdSnapshot();
+        String automatic = baseline.getParseResultJson();
+        AiOutpatientEmrTemplateSnapshot source = historySource(baseline);
+        String sourceRules = source.getFieldRulesJson();
+        String sourceParse = source.getParseResultJson();
+        baseline.setFieldRulesJson("{\"chiefComplaint\":{\"generationMode\":\"ai\",\"customBody\":\"原人工提示词\"}}");
+        when(snapshotMapper.selectList(any())).thenReturn(Collections.singletonList(source));
+        JsonNode summary = objectMapper.valueToTree(service.importSources(id).get(0));
+        assertEquals(source.getIdSnapshot(), summary.path("id").asText());
+        assertTrue(summary.get("baseline").isBoolean());
+        assertFalse(summary.get("baseline").booleanValue());
+        assertEquals("enabled", summary.path("templateState").asText());
+        assertEquals(baseline.getIdOrg(), summary.path("idOrg").asText());
+        assertEquals(baseline.getTemplateId(), summary.path("templateId").asText());
+        AiOutpatientEmrTemplateMapping override = mapping(source.getIdSnapshot(), "有无1", "familyHistory", "section-compose");
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiOutpatientEmrTemplateMapping.class);
+        Map<String,AiOutpatientEmrTemplateMapping> baseMappings = new HashMap<>();
+        when(mappingMapper.selectList(any())).thenAnswer(inv -> {
+            LambdaQueryWrapper<AiOutpatientEmrTemplateMapping> wrapper = inv.getArgument(0);
+            wrapper.getSqlSegment();
+            return wrapper.getParamNameValuePairs().containsValue(source.getIdSnapshot()) ? Collections.singletonList(override)
+                : new java.util.ArrayList<>(baseMappings.values());
+        });
+        when(mappingMapper.insert(any())).thenAnswer(inv -> {
+            AiOutpatientEmrTemplateMapping mapping = inv.getArgument(0);
+            baseMappings.put(mapping.getIdMapping(), mapping);
+            return 1;
+        });
+        when(mappingMapper.deleteById(anyString())).thenAnswer(inv -> baseMappings.remove(inv.<String>getArgument(0)) == null ? 0 : 1);
+        OutpatientEmrTemplateSnapshotVO options = service.importSource(id, source.getIdSnapshot());
+        assertEquals(1, options.getFields().size());
+        assertEquals(2, options.getParseResult().getFields().size());
+        assertEquals(source.getTemplateHtml(), options.getTemplateHtml());
+        OutpatientEmrTemplateSnapshotVO saved = service.importFields(id, approval(0, "有无1"));
+        assertEquals(1L, saved.getRevision());
+        assertEquals(3, saved.getFields().size());
+        assertTrue(saved.getFields().get(0).getEffective().getResolvedPrompt().contains("原人工提示词"));
+        assertTrue(saved.getFields().get(2).getEffective().isAiSuitable());
+        assertEquals("测试病史A", saved.getFields().get(2).getEffective().getMeaning());
+        assertTrue(saved.getFields().get(2).getEffective().getResolvedPrompt().contains("来源规则"));
+        assertEquals(automatic, baseline.getParseResultJson());
+        assertEquals(original.getTemplateHtml(), saved.getTemplateHtml());
+        assertEquals(original.getTemplateDefinition(), saved.getTemplateDefinition());
+        assertEquals(sourceRules, source.getFieldRulesJson());
+        assertEquals(sourceParse, source.getParseResultJson());
+
+        when(snapshotMapper.selectList(any())).thenReturn(Collections.singletonList(baseline));
+        OutpatientEmrTemplateSnapshotResolveRequest query = validResolveRequest(original);
+        query.setSchemaVersion("outpatient-emr-template-pair-resolve.v2");
+        query.setSupportsFieldVisibility(true);
+        query.setSupportsTemplateIdReuse(true);
+        assertEquals(2, service.resolve(device(), query).getParseResult().getFields().size());
+        query.setTemplateHash(source.getTemplateHash());
+        JsonNode wire = objectMapper.valueToTree(service.resolve(device(), query));
+        assertEquals("有无1", wire.at("/parseResult/fields/2/id").textValue());
+        assertEquals("familyHistory", wire.at("/parseResult/fields/2/recordField").textValue());
+        assertEquals("manual-override", wire.at("/parseResult/fields/2/mappingSource").textValue());
+        assertEquals("测试病史A", wire.at("/fieldPolicy/fields/2/meaning").textValue());
+        assertTrue(wire.at("/fieldPolicy/fields/2/aiSuitable").asBoolean());
+        assertEquals("已婚已育", wire.at("/parseResult/fields/2/dictionaryItems/0/text").textValue());
+        service.saveRule(id, rule("有无1", 1, "manual_or_his", "独立维护", null));
+        assertFalse(objectMapper.valueToTree(service.resolve(device(), query)).at("/fieldPolicy/fields/2/aiSuitable").asBoolean());
+        assertEquals(sourceRules, source.getFieldRulesJson());
+        OutpatientEmrTemplateMappingRequest edit = mappingRequest("有无1", "mapped", "personalHistory", "section-compose");
+        edit.setExpectedRevision(2L);
+        OutpatientEmrTemplateSnapshotVO remapped = service.updateMapping(id, edit);
+        assertEquals("deterministic-article", remapped.getMappingOverrides().get(0).getAutomaticMappingSource());
+        assertEquals("pastMedicalHistory", remapped.getMappingOverrides().get(0).getAutomaticRecordField());
+        assertEquals("personalHistory", remapped.getParseResult().getFields().get(2).getRecordField());
+        OutpatientEmrTemplateSnapshotVO restored = service.clearMapping(id, "有无1", 3L);
+        assertTrue(restored.getMappingOverrides().isEmpty());
+        assertEquals("pastMedicalHistory", restored.getParseResult().getFields().get(2).getRecordField());
+        service.deleteField(id, "有无1", 4);
+        assertTrue(service.importSource(id, source.getIdSnapshot()).getFields().isEmpty());
+        assertThrows(BusinessException.class, () -> service.importFields(id, approval(5, "有无1")));
+        assertEquals(2, service.resolve(device(), query).getParseResult().getFields().size());
+        verify(initialAnalysis, never()).analyze(any(), any(), any());
+    }
+
+    @Test
+    void historyImportIsScopedChecksBothRevisionsAndRejectsTheWholeBatch() throws Exception {
+        AiOutpatientEmrTemplateSnapshot baseline = snapshotEntity(validRequest());
+        AiOutpatientEmrTemplateSnapshot source = historySource(baseline);
+        String id = baseline.getIdSnapshot();
+        assertThrows(ConflictException.class, () -> service.importFields(id, approval(1, "有无1")));
+        assertThrows(ConflictException.class, () -> service.importFields(id, approval(0, "有无1").put("sourceRevision", 1)));
+        ObjectNode batch = approval(0, "有无1");
+        ((ArrayNode)batch.get("fields")).addObject().put("fieldId", "chiefComplaint").put("meaning", "原有字段");
+        assertThrows(BusinessException.class, () -> service.importFields(id, batch));
+        assertThrows(BusinessException.class, () -> service.importFields(id, approval(0, "其他")));
+        assertThrows(BusinessException.class, () -> service.importFields(source.getIdSnapshot(), approval(0, "有无1")));
+        source.setTemplateId("another-template");
+        assertThrows(BusinessException.class, () -> service.importSource(id, source.getIdSnapshot()));
+        source.setTemplateId(baseline.getTemplateId());
+        source.setTemplateState("disabled");
+        assertThrows(BusinessException.class, () -> service.importFields(id, approval(0, "有无1")));
+        source.setTemplateState("enabled");
+        source.setIdOrg("ORG002");
+        assertThrows(ForbiddenException.class, () -> service.importFields(id, approval(0, "有无1")));
+        assertTrue(baseline.getFieldRulesJson() == null);
+        verify(snapshotMapper, never()).update(any(), any());
+    }
+
     @Test
     void deletionDuringLookupCannotReturnThePreviousSnapshot() throws Exception {
         OutpatientEmrTemplateSnapshotRequest source = validRequest();

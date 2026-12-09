@@ -60,8 +60,9 @@ final class OutpatientFieldRuleCompiler {
             || ADMIN_FIELD.matcher(f.getId()).matches() || ADMIN_FIELD.matcher(f.getName()).matches()
             || Arrays.asList("import", "button", "signature").contains(f.getType().toLowerCase(Locale.ROOT));
         String reason = protectedField ? (Boolean.TRUE.equals(f.getReadonly()) ? "模板只读字段" : "HIS 身份、登记或签名字段") : null;
-        boolean defaultAi = !protectedField && (definition != null
-            ? definition.path("AI_SUITABLE").asBoolean(true) : Boolean.TRUE.equals(f.getAiSuitable()));
+        boolean declaredAi = definition != null ? definition.path("AI_SUITABLE").asBoolean(true) : Boolean.TRUE.equals(f.getAiSuitable());
+        if (config.getImported() != null) declaredAi = config.getImported().isDefaultAiSuitable();
+        boolean defaultAi = !protectedField && declaredAi;
         boolean ai = !protectedField && ("inherit".equals(config.getGenerationMode()) ? defaultAi : "ai".equals(config.getGenerationMode()));
         String meaning = config.getInitialMeaning() == null ? defaultMeaning(f) : config.getInitialMeaning();
         String effectiveMeaning = config.getMeaningOverride() == null ? meaning : config.getMeaningOverride();

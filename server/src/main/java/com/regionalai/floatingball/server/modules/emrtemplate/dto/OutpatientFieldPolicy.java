@@ -40,15 +40,25 @@ public class OutpatientFieldPolicy {
         private boolean deleted;
         @JsonInclude(JsonInclude.Include.NON_NULL)
         private String initialMeaning;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private ImportedField imported;
         private String meaningOverride;
         private String additionalConstraint;
         private String customBody;
     }
 
     @Data
+    public static class ImportedField {
+        private String sourceSnapshotId;
+        private long sourceRevision;
+        private OutpatientEmrTemplateFieldSnapshot field;
+        private boolean defaultAiSuitable;
+    }
+
+    @Data
     public static class Detail {
         private OutpatientEmrTemplateFieldSnapshot originalField;
-        @JsonIgnoreProperties({"initialMeaning", "deleted"})
+        @JsonIgnoreProperties({"initialMeaning", "deleted", "imported"})
         private Settings settings;
         private Field effective;
         private String defaultMeaning;

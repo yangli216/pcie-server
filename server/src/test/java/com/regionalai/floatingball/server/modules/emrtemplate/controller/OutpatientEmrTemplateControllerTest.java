@@ -187,6 +187,23 @@ class OutpatientEmrTemplateControllerTest {
         verify(snapshotService).clearMapping("snapshot-1", "婚育状况");
     }
     @Test
+    void adminBrowsesScopedHistoryAndSubmitsExplicitFieldApprovals() throws Exception {
+        OutpatientEmrTemplateSnapshotVO view = new OutpatientEmrTemplateSnapshotVO();
+        view.setId("source");
+        view.setRevision(4L);
+        when(snapshotService.importSources("base")).thenReturn(Collections.singletonList(view));
+        when(snapshotService.importSource("base", "source")).thenReturn(view);
+        when(snapshotService.importFields(eq("base"), any())).thenReturn(view);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new AdminOutpatientEmrTemplateController(snapshotService)).build();
+        String path = "/admin/api/outpatient-emr/templates/base";
+        mvc.perform(get(path + "/import-sources")).andExpect(status().isOk()).andExpect(jsonPath("$.data[0].id").value("source"));
+        mvc.perform(get(path + "/import-sources/source")).andExpect(status().isOk()).andExpect(jsonPath("$.data.revision").value(4));
+        mvc.perform(post(path + "/fields/import").contentType("application/json")
+                .content("{\"expectedRevision\":0,\"sourceSnapshotId\":\"source\",\"sourceRevision\":4,\"fields\":[{\"fieldId\":\"a/b\",\"meaning\":\"history item\"}]}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.revision").value(4));
+    }
+
+    @Test
     void adminDeletesOneFieldUsingItsOriginalIdAndRequiredRevision() throws Exception {
         OutpatientEmrTemplateSnapshotVO after = new OutpatientEmrTemplateSnapshotVO();
         after.setId("snapshot-1");
