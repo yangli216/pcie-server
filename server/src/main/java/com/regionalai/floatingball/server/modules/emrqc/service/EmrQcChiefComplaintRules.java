@@ -187,7 +187,10 @@ final class EmrQcChiefComplaintRules {
             suggestion = masker.maskText(suggestion, record.getPatientName(), record.getIdCard(), record.getIdArchives());
             findings.add(finding(PLUS, excerpt, "主诉含有加号，书写不规范。", suggestion));
         }
-        int length = complaint.codePointCount(0, complaint.length());
+        // The field value may itself contain the PHIS label, even after the
+        // separate article title was removed. Only the length rule excludes it.
+        String lengthText = complaint.startsWith("主诉：") ? complaint.substring("主诉：".length()) : complaint;
+        int length = lengthText.codePointCount(0, lengthText.length());
         if (length > 20) findings.add(finding(LENGTH, excerpt, "主诉共" + length + "字，超过20字。", "请将主诉精简至20字以内，标点、数字和英文字母均计入字数。"));
         return findings;
     }

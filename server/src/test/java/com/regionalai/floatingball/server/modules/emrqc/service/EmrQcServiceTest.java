@@ -1011,6 +1011,10 @@ class EmrQcServiceTest {
     private static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> chiefComplaintAcceptanceCases() {
         String twenty = String.join("", Collections.nCopies(15, "咳")) + "，20Ab";
         Object[][] cases = {
+            {"主诉：外伤致右手食指皮肤裂伤伴出血10分钟", "外伤", false, 0},
+            {"主诉：外伤致右手食指皮肤裂伤伴出血10分钟，。", "外伤", false, 0},
+            {"主诉：外伤致右手食指皮肤裂伤伴出血10分钟，。！", "外伤", false, 1},
+            {"主诉：外伤致右手食指皮肤裂伤伴出血10分钟，。+", "外伤", false, 2},
             {"反复咳嗽20+天", "反复咳嗽20天", false, 1},
             {twenty + "。！？", "反复咳嗽", false, 1},
             {"阴道炎1周，要求配药", "外阴不适1周", true, 1},
