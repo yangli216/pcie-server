@@ -54,6 +54,34 @@ class EmrQcChiefComplaintRulesTest {
     }
 
     @Test
+    void excludesEmbeddedLabelFromLengthForPreviewAndStructuredFallback() {
+        String body = "外伤致右手食指皮肤裂伤伴出血10分钟";
+        String twenty = body + "，。";
+        for (String text : Arrays.asList(body, twenty, twenty + "！", twenty + "+")) {
+            String value = "主诉：" + text;
+            String preview = EmrQcChiefComplaintRules.previewField(
+                Jsoup.parse("<div data-emr-section='主诉'><span>" + value + "</span></div>").body(), "主诉");
+            ArrayNode pages = mapper.createArrayNode();
+            pages.addObject().put("ARTICLE", "主诉").putArray("eles").addObject().put("TEXT", value);
+            String structured = EmrQcChiefComplaintRules.structuredField(mapper, pages.toString(), "主诉");
+            for (String input : Arrays.asList(preview, structured)) {
+                assertEquals(value, input);
+                List<EmrQcAnalysisVO.Finding> findings = evaluate(input);
+                long lengths = findings.stream().filter(f -> EmrQcChiefComplaintRules.LENGTH.equals(f.getRuleCode())).count();
+                assertEquals(text.codePointCount(0, text.length()) > 20 ? 1 : 0, lengths);
+                if (text.endsWith("！")) assertEquals("主诉共21字，超过20字。", findings.get(0).getIssue());
+                if (text.endsWith("+")) {
+                    assertThat(findings).extracting(EmrQcAnalysisVO.Finding::getRuleCode)
+                        .containsExactly(EmrQcChiefComplaintRules.PLUS, EmrQcChiefComplaintRules.LENGTH);
+                    assertThat(findings).allSatisfy(f -> assertEquals(1, f.getDeduction()));
+                }
+            }
+        }
+        // Leading or trailing body whitespace is not silently removed.
+        assertThat(evaluate("主诉：" + twenty + " ")).hasSize(1);
+    }
+
+    @Test
     void givesSpecificDurationSuggestionAndMasksExcerptBeforeSaving() {
         PhisEmrRecord record = new PhisEmrRecord(); record.setPatientName("张三");
         List<EmrQcAnalysisVO.Finding> findings = EmrQcChiefComplaintRules.evaluate("张三反复咳嗽20＋天", record, masker);
