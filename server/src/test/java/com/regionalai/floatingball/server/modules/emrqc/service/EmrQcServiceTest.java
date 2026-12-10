@@ -442,6 +442,34 @@ class EmrQcServiceTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+        "高血压病史10年", "2型糖尿病病史5年", "乙肝病史10年", "肺结核已治愈", "疟疾病史", "伤寒病史",
+        "冠心病史", "脑梗死后遗症", "慢性阻塞性肺疾病", "慢性肾功能不全", "恶性肿瘤术后",
+        "2020年阑尾切除术", "3年前右前臂骨折", "2019年输血1次", "海鲜过敏", "莫西沙星过敏",
+        "否认高血压、否认糖尿病、否认食物药物过敏史"
+    })
+    void pastHistoryExamplesReachTheAiInput(String history) {
+        AdminCurrentUser user = user();
+        when(sessionScope.require(user)).thenReturn(scope());
+        recordCache.putAll("s1", Collections.singletonList(record("A")));
+        com.fasterxml.jackson.databind.node.ArrayNode pages = objectMapper.createArrayNode();
+        pages.addObject().put("ARTICLE", "主诉").putArray("eles").addObject().put("TEXT", "咳嗽3天");
+        pages.addObject().put("ARTICLE", "既往史").putArray("eles").addObject().put("TEXT", history);
+        when(phisClient.detail(any(), eq("A"))).thenReturn(objectMapper.createObjectNode().put("xmlContent", pages.toString()));
+        com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig config = new com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig();
+        config.setModel("fake"); config.setBaseUrl("https://model.invalid");
+        when(configService.resolveByScope(eq("ORG001"), isNull())).thenReturn(config);
+        EmrQcAiClient.Result ai = new EmrQcAiClient.Result(); ai.setDimensions(fullDimensions()); ai.setFindings(Collections.emptyList());
+        when(aiClient.analyze(eq(config), any())).thenReturn(ai);
+        AiEmrQcRecord saved = new AiEmrQcRecord(); saved.setDimensionsJson("[]");
+        when(writer.saveWithAudit(any(), any())).thenReturn(saved);
+        service.analyze(user, "A", true, "req");
+        org.mockito.ArgumentCaptor<String> input = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(aiClient).analyze(eq(config), input.capture());
+        org.assertj.core.api.Assertions.assertThat(input.getValue()).contains(history);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
     void sessionExposesCurrentRuleVersionWithoutDependingOnSessionAvailability(boolean available) {
         AdminCurrentUser user = user();
@@ -481,7 +509,7 @@ class EmrQcServiceTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"emr-qc-rules-v6", "emr-qc-rules-v7", "emr-qc-rules-v10", "emr-qc-rules-v11", "emr-qc-rules-v12"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"emr-qc-rules-v6", "emr-qc-rules-v7", "emr-qc-rules-v10", "emr-qc-rules-v11", "emr-qc-rules-v12", "emr-qc-rules-v13"})
     void reuseRequiresCurrentRuleVersion(String oldVersion) {
         PhisEmrRecord record = record("A");
         AiEmrQcRecord projection = new AiEmrQcRecord();
@@ -855,7 +883,7 @@ class EmrQcServiceTest {
         verify(writer).saveWithAudit(draft.capture(), any());
         assertEquals(97, draft.getValue().getScore());
         assertEquals(9, objectMapper.valueToTree(fullDimensions()).size());
-        assertEquals("emr-qc-rules-v13", draft.getValue().getRuleVersion());
+        assertEquals("emr-qc-rules-v14", draft.getValue().getRuleVersion());
         verify(phisClient, org.mockito.Mockito.times(2)).detail(any(), eq("A"));
     }
 
@@ -1220,7 +1248,7 @@ class EmrQcServiceTest {
         org.junit.jupiter.api.Assertions.assertTrue(result.isProxyRefill());
         org.junit.jupiter.api.Assertions.assertNull(result.getModel());
         org.junit.jupiter.api.Assertions.assertNull(result.getAiScore());
-        assertEquals("emr-qc-rules-v13", result.getRuleVersion());
+        assertEquals("emr-qc-rules-v14", result.getRuleVersion());
         org.mockito.Mockito.verifyNoInteractions(configService, aiClient);
         verify(phisClient, org.mockito.Mockito.times(2)).detail(any(), eq("A"));
         verify(auditService).recordRequired(any(), eq(batch ? "batch_analyze" : "analyze"), eq("A"), isNull(), eq("proxy_refill"));
@@ -1367,6 +1395,40 @@ class EmrQcServiceTest {
         verify(auditService).record(any(), eq("analyze"), eq("A"), isNull(), eq("failed"));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void pastAndFixedAllergyEvidenceReachAiTogether(boolean batch, boolean preview) {
+        AdminCurrentUser user = user();
+        PhisEmrRecord record = record("A");
+        if (!batch) {
+            when(sessionScope.require(user)).thenReturn(scope());
+            recordCache.putAll("s1", Collections.singletonList(record));
+        }
+        com.fasterxml.jackson.databind.node.ArrayNode pages = objectMapper.createArrayNode();
+        pages.addObject().put("ARTICLE", "主诉").putArray("eles").addObject().put("TEXT", "咳嗽3天");
+        com.fasterxml.jackson.databind.node.ArrayNode fields = pages.addObject().put("ARTICLE", "既往史").putArray("eles");
+        fields.addObject().put("NAME", "内容").put("TEXT", "莫西沙星过敏；");
+        fields.addObject().put("NAME", "过敏史").put("TEXT", "否认食物过敏史");
+        ObjectNode data = objectMapper.createObjectNode().put("xmlContent", pages.toString());
+        if (preview) data.put("htmlContent", "<p class='tag-article'><b class='tag-article-title'>主诉：</b>咳嗽3天</p>"
+            + "<p class='tag-article'><b class='tag-article-title'>既往史：</b>莫西沙星过敏</p>"
+            + "<p class='tag-article'><b class='tag-article-title'>过敏史：</b>否认食物过敏史</p>");
+        when(phisClient.detail(any(), eq("A"))).thenReturn(data);
+        com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig config = new com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig();
+        config.setModel("fake"); config.setBaseUrl("https://model.invalid");
+        when(configService.resolveByScope(eq("ORG001"), isNull())).thenReturn(config);
+        EmrQcAiClient.Result ai = new EmrQcAiClient.Result(); ai.setDimensions(fullDimensions()); ai.setFindings(Collections.emptyList());
+        when(aiClient.analyze(eq(config), any())).thenReturn(ai);
+        AiEmrQcRecord saved = new AiEmrQcRecord(); saved.setDimensionsJson("[]");
+        when(writer.saveWithAudit(any(), any())).thenReturn(saved);
+        if (batch) service.analyzeForTask(new EmrQcContext(user, scope(), "ORG001", "req"), record, true);
+        else service.analyze(user, "A", true, "req");
+        org.mockito.ArgumentCaptor<String> input = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(aiClient).analyze(eq(config), input.capture());
+        String evidence = input.getValue().split("【病历章节】", 2)[0];
+        org.assertj.core.api.Assertions.assertThat(evidence).contains("莫西沙星过敏", "否认食物过敏史");
+    }
+
     @org.junit.jupiter.params.ParameterizedTest(name = "pastAllergy={0}, batch={1}")
     @org.junit.jupiter.params.provider.MethodSource("unlabelledPastHistoryAllergyCases")
     void rejectedPhisUnlabelledPastHistoryAllergyIsExtractedAndScoredInSingleAndBatch(
@@ -1433,7 +1495,7 @@ class EmrQcServiceTest {
         verify(writer).saveWithAudit(draft.capture(), any());
         assertEquals(100 - expectedDeduction, draft.getValue().getScore());
         assertEquals(expectedDeduction == 0 ? 0 : 1, draft.getValue().getFindings().size());
-        assertEquals("emr-qc-rules-v13", draft.getValue().getRuleVersion());
+        assertEquals("emr-qc-rules-v14", draft.getValue().getRuleVersion());
     }
 
     private static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> unlabelledPastHistoryAllergyCases() {

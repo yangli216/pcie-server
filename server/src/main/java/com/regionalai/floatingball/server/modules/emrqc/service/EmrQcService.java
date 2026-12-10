@@ -683,10 +683,13 @@ public class EmrQcService {
         loaded.chiefComplaintFindings = loaded.proxyRefill ? Collections.emptyList()
             : EmrQcChiefComplaintRules.evaluate(complaint, record, masker);
         loaded.hasPresentIllness = StringUtils.hasText(presentIllness);
-        String allergy = previewProjection.allergyHistory;
-        if (allergy == null) allergy = EmrQcAllergyRules.fromPastHistory(previewProjection.pastHistory);
-        if (allergy == null) allergy = EmrQcChiefComplaintRules.structuredField(objectMapper, xmlContent, "过敏史");
-        if (allergy == null) allergy = EmrQcAllergyRules.fromPastHistory(EmrQcChiefComplaintRules.structuredField(objectMapper, xmlContent, "既往史"));
+        String allergy = EmrQcAllergyRules.combineEvidence(previewProjection.allergyHistory,
+            EmrQcAllergyRules.fromPastHistory(previewProjection.pastHistory));
+        if (allergy == null) {
+            allergy = EmrQcAllergyRules.combineEvidence(
+                EmrQcChiefComplaintRules.structuredField(objectMapper, xmlContent, "过敏史"),
+                EmrQcAllergyRules.fromPastHistory(EmrQcChiefComplaintRules.structuredField(objectMapper, xmlContent, "既往史")));
+        }
         if (!loaded.proxyRefill) {
             loaded.allergyFieldFilled = EmrQcAllergyRules.filled(allergy);
             loaded.allergyInput = EmrQcAllergyRules.aiEvidence(allergy, record, masker);

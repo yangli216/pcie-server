@@ -59,6 +59,15 @@ class EmrQcAllergyRulesTest {
     }
 
     @Test
+    void combinesSameSourceEvidenceWithoutDroppingContradictionsOrConflatingUnknown() {
+        assertEquals(null, EmrQcAllergyRules.combineEvidence(null, null));
+        assertEquals("", EmrQcAllergyRules.combineEvidence("", null));
+        assertEquals("青霉素过敏", EmrQcAllergyRules.combineEvidence("", "青霉素过敏"));
+        assertEquals("青霉素过敏", EmrQcAllergyRules.combineEvidence("青霉素过敏", "青霉素过敏"));
+        assertEquals("青霉素过敏；否认青霉素过敏", EmrQcAllergyRules.combineEvidence("青霉素过敏", "否认青霉素过敏"));
+    }
+
+    @Test
     void dropsUnsupportedFieldFindingsAndRejectsStatusContradiction() {
         EmrQcAnalysisVO.Finding finding = new EmrQcAnalysisVO.Finding();
         finding.setRuleCode(EmrQcAllergyRules.MISSING);
