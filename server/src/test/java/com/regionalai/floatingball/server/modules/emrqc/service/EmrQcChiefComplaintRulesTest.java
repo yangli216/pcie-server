@@ -23,6 +23,17 @@ class EmrQcChiefComplaintRulesTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final SensitiveDataMasker masker = new SensitiveDataMasker();
 
+    @Test
+    void fieldLabelVariantsDoNotInflateBodyLength() {
+        String body = "外伤致右手食指皮肤裂伤伴出血10分钟";
+        for (String prefix : Arrays.asList("主诉:", "主诉：", " 主诉：", "\u00a0主诉 :")) {
+            assertThat(evaluate(prefix + body)).isEmpty();
+            assertThat(evaluate(prefix + body + "，。！")).extracting(EmrQcAnalysisVO.Finding::getIssue)
+                .containsExactly("主诉共21字，超过20字。");
+        }
+        assertThat(evaluate("主诉:" + body + "   ")).hasSize(1);
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "反复咳嗽20+天|1|0", "咳嗽+发热3天|1|0", "咳嗽＋发热3天|1|0",

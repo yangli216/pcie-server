@@ -43,14 +43,14 @@ final class EmrQcAllergyRules {
         return field + "；" + past;
     }
 
-    /** Extract explicit allergy statements embedded in past history when no colon-labelled field exists. */
+    /** Extract explicit allergy or skin-test statements; clinical interpretation remains with AI. */
     static String fromPastHistory(String pastHistory) {
         if (!StringUtils.hasText(pastHistory)) return null;
         Set<String> statements = new LinkedHashSet<String>();
         boolean foundEmptyLabel = false;
         for (String rawClause : pastHistory.split("[；;。\\r\\n]+")) {
             String clause = rawClause.trim();
-            if (!clause.contains("过敏")) continue;
+            if (!isAllergyEvidence(clause)) continue;
             String extracted = extractAllergyClause(clause);
             if (extracted == null) continue;
             if (extracted.isEmpty()) foundEmptyLabel = true;
@@ -64,7 +64,7 @@ final class EmrQcAllergyRules {
         String[] parts = clause.split("[，,]");
         int first = -1;
         for (int i = 0; i < parts.length; i++) {
-            if (parts[i].contains("过敏")) {
+            if (isAllergyEvidence(parts[i])) {
                 first = i;
                 break;
             }
@@ -74,13 +74,17 @@ final class EmrQcAllergyRules {
         for (int i = first; i < parts.length; i++) {
             String part = parts[i].trim();
             if (part.isEmpty()) continue;
-            if (!part.contains("过敏") && isUnrelatedPastHistoryItem(part)) continue;
+            if (!isAllergyEvidence(part) && isUnrelatedPastHistoryItem(part)) continue;
             kept.add(part);
         }
         String joined = String.join("，", kept).trim();
         Matcher generic = GENERIC_PREFIX.matcher(joined);
         if (generic.matches()) return generic.group(1).trim();
         return joined;
+    }
+
+    private static boolean isAllergyEvidence(String text) {
+        return text.contains("过敏") || text.contains("皮试");
     }
 
     private static boolean isUnrelatedPastHistoryItem(String part) {

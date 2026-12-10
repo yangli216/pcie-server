@@ -18,6 +18,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class EmrQcAllergyRulesTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
+    @Test
+    void preservesSkinTestAndAllergyStatementsWithoutInventingAllergy() {
+        assertEquals("头孢曲松皮试阳性，否认食物过敏", EmrQcAllergyRules.fromPastHistory("否认输血史；头孢曲松皮试阳性，否认食物过敏。"));
+        assertEquals("头孢曲松皮试阴性", EmrQcAllergyRules.fromPastHistory("否认输血史；头孢曲松皮试阴性。"));
+        assertEquals(null, EmrQcAllergyRules.fromPastHistory("否认输血史；否认手术史。"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"过敏史", "食品、药品过敏史", "药物及食物过敏史", "食物/药物过敏史"})
     void recognizesFixedFieldLabelsAndPreservesExplicitEmpty(String name) {

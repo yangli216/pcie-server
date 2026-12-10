@@ -33,6 +33,7 @@ final class EmrQcChiefComplaintRules {
         "^(?:主诉(?:中|内|的)?)?(?:(?:包含|含有|含|出现|存在|使用|带有|有)(?:了)?"
             + "(?:(?:非规范|不规范|特殊)?符号)?(?:半角|全角)?(?:加号|[+＋])"
             + "|(?:加号|[+＋])(?:号|符号)?[，,：:]?(?:不规范|不符合|不应|不能|禁止|不允许|多余))");
+    private static final Pattern CHIEF_FIELD_PREFIX = Pattern.compile("^[\\s\\u00a0]*主诉[\\s\\u00a0]*[：:]");
     // NUL denotes layout boundaries, distinct from a user-entered line break.
     private static final Pattern LABEL = Pattern.compile(
         "(?:^|[\\u0000；;])\\s*(主诉|现病史|既往史|个人史|家族史|婚育史|月经史|体格检查|查体|辅助检查|诊断|处理|治疗|诊疗措施|注意事项|"
@@ -189,7 +190,7 @@ final class EmrQcChiefComplaintRules {
         }
         // The field value may itself contain the PHIS label, even after the
         // separate article title was removed. Only the length rule excludes it.
-        String lengthText = complaint.startsWith("主诉：") ? complaint.substring("主诉：".length()) : complaint;
+        String lengthText = CHIEF_FIELD_PREFIX.matcher(complaint).replaceFirst("");
         int length = lengthText.codePointCount(0, lengthText.length());
         if (length > 20) findings.add(finding(LENGTH, excerpt, "主诉共" + length + "字，超过20字。", "请将主诉精简至20字以内，标点、数字和英文字母均计入字数。"));
         return findings;

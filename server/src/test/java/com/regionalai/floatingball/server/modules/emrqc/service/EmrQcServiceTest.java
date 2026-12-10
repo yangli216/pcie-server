@@ -509,7 +509,7 @@ class EmrQcServiceTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"emr-qc-rules-v6", "emr-qc-rules-v7", "emr-qc-rules-v10", "emr-qc-rules-v11", "emr-qc-rules-v12", "emr-qc-rules-v13"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"emr-qc-rules-v6", "emr-qc-rules-v7", "emr-qc-rules-v10", "emr-qc-rules-v11", "emr-qc-rules-v12", "emr-qc-rules-v13", "emr-qc-rules-v14"})
     void reuseRequiresCurrentRuleVersion(String oldVersion) {
         PhisEmrRecord record = record("A");
         AiEmrQcRecord projection = new AiEmrQcRecord();
@@ -883,7 +883,7 @@ class EmrQcServiceTest {
         verify(writer).saveWithAudit(draft.capture(), any());
         assertEquals(97, draft.getValue().getScore());
         assertEquals(9, objectMapper.valueToTree(fullDimensions()).size());
-        assertEquals("emr-qc-rules-v14", draft.getValue().getRuleVersion());
+        assertEquals("emr-qc-rules-v15", draft.getValue().getRuleVersion());
         verify(phisClient, org.mockito.Mockito.times(2)).detail(any(), eq("A"));
     }
 
@@ -1043,6 +1043,8 @@ class EmrQcServiceTest {
             {"主诉：外伤致右手食指皮肤裂伤伴出血10分钟，。", "外伤", false, 0},
             {"主诉：外伤致右手食指皮肤裂伤伴出血10分钟，。！", "外伤", false, 1},
             {"主诉：外伤致右手食指皮肤裂伤伴出血10分钟，。+", "外伤", false, 2},
+            {"主诉:外伤致右手食指皮肤裂伤伴出血10分钟", "外伤", false, 0},
+            {" 主诉：外伤致右手食指皮肤裂伤伴出血10分钟，。！", "外伤", false, 1},
             {"反复咳嗽20+天", "反复咳嗽20天", false, 1},
             {twenty + "。！？", "反复咳嗽", false, 1},
             {"阴道炎1周，要求配药", "外阴不适1周", true, 1},
@@ -1248,7 +1250,7 @@ class EmrQcServiceTest {
         org.junit.jupiter.api.Assertions.assertTrue(result.isProxyRefill());
         org.junit.jupiter.api.Assertions.assertNull(result.getModel());
         org.junit.jupiter.api.Assertions.assertNull(result.getAiScore());
-        assertEquals("emr-qc-rules-v14", result.getRuleVersion());
+        assertEquals("emr-qc-rules-v15", result.getRuleVersion());
         org.mockito.Mockito.verifyNoInteractions(configService, aiClient);
         verify(phisClient, org.mockito.Mockito.times(2)).detail(any(), eq("A"));
         verify(auditService).recordRequired(any(), eq(batch ? "batch_analyze" : "analyze"), eq("A"), isNull(), eq("proxy_refill"));
@@ -1495,7 +1497,7 @@ class EmrQcServiceTest {
         verify(writer).saveWithAudit(draft.capture(), any());
         assertEquals(100 - expectedDeduction, draft.getValue().getScore());
         assertEquals(expectedDeduction == 0 ? 0 : 1, draft.getValue().getFindings().size());
-        assertEquals("emr-qc-rules-v14", draft.getValue().getRuleVersion());
+        assertEquals("emr-qc-rules-v15", draft.getValue().getRuleVersion());
     }
 
     private static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> unlabelledPastHistoryAllergyCases() {
@@ -1506,6 +1508,7 @@ class EmrQcServiceTest {
             {"既往体健，否认高血压、糖尿病等慢性病史，否认药物及食物过敏史。", "既往史", "否认药物及食物过敏史", null, 0, 0},
             {"平素体健；青霉素过敏。", "既往史", "青霉素过敏", EmrQcAllergyRules.INCOMPLETE, 1, 1},
             {"平素体健；海鲜过敏。", "既往史", "海鲜过敏", EmrQcAllergyRules.INCOMPLETE, 1, 1},
+            {"否认输血史；头孢曲松皮试阳性，否认食物过敏。", "既往史", "头孢曲松皮试阳性，否认食物过敏", null, 0, 0},
             {"平素体健；否认输血史。", "既往史", null, EmrQcAllergyRules.MISSING, 5, 5},
             {"平素体健；否认输血史。", "既往史", null, EmrQcAllergyRules.MISSING, 1, 0},
             {"否认家族遗传病史；否认过敏史。", "家族史", null, EmrQcAllergyRules.INCOMPLETE, 1, 0},
