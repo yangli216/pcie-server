@@ -34,6 +34,15 @@ final class EmrQcAllergyRules {
         return label != null && STRUCTURED_LABEL.matcher(label).matches();
     }
 
+    /** Combine evidence from the same source without treating unknown as an empty field. */
+    static String combineEvidence(String field, String past) {
+        if (field == null) return past;
+        if (past == null) return field;
+        if (!StringUtils.hasText(field)) return StringUtils.hasText(past) ? past : field;
+        if (!StringUtils.hasText(past) || field.equals(past)) return field;
+        return field + "；" + past;
+    }
+
     /** Extract explicit allergy statements embedded in past history when no colon-labelled field exists. */
     static String fromPastHistory(String pastHistory) {
         if (!StringUtils.hasText(pastHistory)) return null;
