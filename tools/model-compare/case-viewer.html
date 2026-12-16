@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模型对比案例查看器</title>
+<style>
+  :root { --bg:#f1f5f9; --card:#fff; --line:#e2e8f0; --text:#1e293b; --muted:#64748b; --blue:#2563eb; --green:#059669; --warn:#d97706; --red:#dc2626; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.55 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; color:var(--text); background:var(--bg); }
+  header { background:#0f172a; color:#fff; padding:10px 18px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  header .meta { color:#94a3b8; font-size:12px; }
+  header label.btn, header button { background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; padding:5px 12px; cursor:pointer; font-size:13px; }
+  header input[type=file] { display:none; }
+  .layout { display:flex; height:calc(100vh - 48px); }
+  aside { width:260px; background:var(--card); border-right:1px solid var(--line); overflow:auto; flex:none; }
+  aside .case { padding:10px 12px; border-bottom:1px solid var(--line); cursor:pointer; }
+  aside .case:hover { background:#f8fafc; }
+  aside .case.active { background:#eff6ff; border-left:3px solid var(--blue); }
+  aside .case .t { font-weight:600; font-size:13px; }
+  aside .case .s { color:var(--muted); font-size:12px; }
+  main { flex:1; overflow:auto; padding:16px 20px; }
+  .tabs { display:flex; gap:6px; margin-bottom:12px; }
+  .tab { padding:5px 14px; border:1px solid var(--line); background:var(--card); border-radius:6px; cursor:pointer; font-size:13px; }
+  .tab.active { background:var(--blue); color:#fff; border-color:var(--blue); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin-bottom:12px; }
+  .card h3 { margin:0 0 8px; font-size:14px; }
+  .note { background:#fffbeb; border:1px solid #fcd34d; border-radius:6px; padding:8px 10px; white-space:pre-wrap; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .col-title { font-weight:700; margin-bottom:6px; }
+  .a { color:var(--blue); } .b { color:var(--green); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; vertical-align:top; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { background:#f8fafc; color:var(--muted); font-weight:600; width:90px; }
+  td.diff { background:#fffbeb; }
+  .chip { display:inline-block; font-size:11px; padding:1px 7px; border-radius:10px; background:#e2e8f0; color:#334155; margin:0 4px 2px 0; }
+  .chip.onlya { background:#fee2e2; color:#b91c1c; } .chip.onlyb { background:#dcfce7; color:#047857; } .chip.both { background:#e2e8f0; }
+  pre { margin:0; white-space:pre-wrap; word-break:break-all; background:#0f172a; color:#e2e8f0; padding:10px; border-radius:6px; max-height:420px; overflow:auto; font-size:12px; }
+  pre.light { background:#f8fafc; color:#0f172a; border:1px solid var(--line); }
+  details { margin:6px 0; } summary { cursor:pointer; color:var(--blue); }
+  .step { border:1px solid var(--line); border-radius:8px; margin-bottom:14px; background:var(--card); }
+  .step > .hd { padding:8px 12px; background:#f8fafc; border-bottom:1px solid var(--line); font-weight:600; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .step > .bd { padding:10px 12px; }
+  .copy { font-size:12px; margin-left:8px; cursor:pointer; color:var(--blue); background:none; border:none; }
+  .empty { color:var(--muted); font-style:italic; }
+  .hint { color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>模型对比案例查看器</h1>
+  <span class="meta" id="bundle-meta">未加载案例包</span>
+  <label class="btn">打开案例包 JSON<input id="file" type="file" accept=".json,application/json"></label>
+  <span class="meta">支持直接把 JSON 文件拖入页面</span>
+</header>
+<div class="layout">
+  <aside id="case-list"></aside>
+  <main id="main"><div class="card">请打开案例包 JSON 文件，或拖拽到本页面。</div></main>
+</div>
+<script>
+window.__EMBEDDED_BUNDLE__ = /*__BUNDLE__*/null;
+(() => {
+  const $ = id => document.getElementById(id);
+  const esc = v => String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  let bundle = null, current = 0, tab = 'overview';
+
+  const EMR_LABELS = ['主诉','现病史','既往史','个人史','家族史','体格检查','辅助检查','注意事项'];
+  const TYPE = { voice:'语音问诊', chronic:'慢病随访', text:'文字辅诊' };
+
+  function pretty(text) {
+    if (typeof text !== 'string') return JSON.stringify(text, null, 2);
+    const t = text.trim();
+    try { return JSON.stringify(JSON.parse(t), null, 2); } catch (_) {}
+    // NDJSON：逐行格式化
+    const lines = t.split(/\r?\n/);
+    if (lines.length > 1 && lines.every(l => !l.trim() || /^[\[{]/.test(l.trim()))) {
+      return lines.map(l => { try { return JSON.stringify(JSON.parse(l), null, 2); } catch (_) { return l; } }).join('\n');
+    }
+    return text;
+  }
+  function nameOf(it) {
+    if (it == null) return '';
+    if (typeof it === 'string') return it;
+    return it.name || it.itemName || it.testName || it.examName || it.drugName || it.diagnosisName || it.procedureName || it.catalogRef || '';
+  }
+  function copyBtn(text) {
+    const id = 'c' + Math.random().toString(36).slice(2);
+    window.__copy = window.__copy || {};
+    window.__copy[id] = text;
+    return `<button class="copy" data-copy="${id}">复制</button>`;
+  }
+  document.addEventListener('click', e => {
+    const id = e.target && e.target.dataset && e.target.dataset.copy;
+    if (id && window.__copy[id] !== undefined) {
+      navigator.clipboard.writeText(window.__copy[id]).then(() => { e.target.textContent = '已复制'; setTimeout(() => e.target.textContent = '复制', 1200); });
+    }
+  });
+
+  function load(data) {
+    if (!data || !Array.isArray(data.cases)) { alert('文件格式不正确：缺少 cases 数组'); return; }
+    bundle = data; current = 0; tab = 'overview';
+    $('bundle-meta').textContent = `共 ${data.cases.length} 个案例 · 导出时间 ${data.exportedAt || '--'} · 候选模型 ${(data.modelB && data.modelB.model) || '--'}`;
+    renderList(); renderCase();
+  }
+
+  function renderList() {
+    $('case-list').innerHTML = bundle.cases.map((c, i) => `
+      <div class="case${i === current ? ' active' : ''}" data-i="${i}">
+        <div class="t">#${i + 1} ${esc(TYPE[c.consultationType] || c.consultationType || '问诊')} ${esc([c.patient && c.patient.gender, c.patient && c.patient.age].filter(Boolean).join(' / '))}</div>
+        <div class="s">${esc(c.consultationDate || '')} · ${(c.steps || []).length} 步</div>
+        <div class="s">${esc((c.note || '').slice(0, 40))}</div>
+      </div>`).join('');
+    $('case-list').querySelectorAll('.case').forEach(el => el.addEventListener('click', () => { current = Number(el.dataset.i); renderList(); renderCase(); }));
+  }
+
+  function listCompare(a, b) {
+    const an = (a || []).map(nameOf).filter(Boolean), bn = (b || []).map(nameOf).filter(Boolean);
+    const bs = new Set(bn), as = new Set(an);
+    const mk = (arr, other, only) => arr.map(n => `<span class="chip ${other.has(n) ? 'both' : only}">${esc(n)}</span>`).join('') || '<span class="empty">无</span>';
+    return { a: mk(an, bs, 'onlya'), b: mk(bn, as, 'onlyb') };
+  }
+
+  function diagTable(a, b) {
+    const rows = (list, side) => (list || []).map(d => `
+      <div style="margin-bottom:6px;"><b>${esc(nameOf(d))}</b>
+        ${d.code ? `<span class="chip">编码 ${esc(d.code)}</span>` : '<span class="chip onlya">无编码</span>'}
+        ${d.confidence ? `<span class="chip">${esc(d.confidence)}</span>` : ''}
+        ${d.clinicalRole ? `<span class="chip">${esc(d.clinicalRole)}</span>` : ''}
+        ${d.suggestionType ? `<span class="chip">${esc(d.suggestionType)}</span>` : ''}
+        ${d.primary ? '<span class="chip">主诊断</span>' : ''}
+        ${d.rationale ? `<div class="hint">${esc(d.rationale)}</div>` : ''}
+      </div>`).join('') || '<span class="empty">无</span>';
+    return `<div class="grid2"><div><div class="col-title a">A · 生产模型（${(a || []).length} 项）</div>${rows(a)}</div>
+      <div><div class="col-title b">B · 候选模型（${(b || []).length} 项）</div>${rows(b)}</div></div>`;
+  }
+
+  function overview(c) {
+    const A = (c.clinical && c.clinical.a) || {}, B = (c.clinical && c.clinical.b) || {};
+    const modelA = new Set(Object.keys(A.modelEmr || {}));
+    const emrRows = EMR_LABELS.map(l => {
+      const av = (A.emr || {})[l] || '', bv = (B.emr || {})[l] || '';
+      const fromModel = modelA.has(l);
+      const diff = fromModel && av.trim() !== bv.trim();
+      return `<tr><th>${l}${fromModel ? '' : '<div class="hint">客户端/医生填写</div>'}</th>
+        <td class="${diff ? 'diff' : ''}">${av ? esc(av) : '<span class="empty">（空）</span>'}</td>
+        <td class="${diff ? 'diff' : ''}">${fromModel ? (bv ? esc(bv) : '<span class="empty">（空）</span>') : '<span class="empty">不比较</span>'}</td></tr>`;
+    }).join('');
+    const groups = (g) => (g || []).map(x => `<div style="margin-bottom:6px;"><b>${esc(x.label)}</b>（${(x.items || []).length} 项）` +
+      (x.items || []).map(i => `<div class="hint">· ${esc(i.question || '')}${i.negativeRecordText || i.recordText ? '　→ ' + esc(i.negativeRecordText || i.recordText) : ''}</div>`).join('') + '</div>').join('') || '<span class="empty">无</span>';
+    const orders = [['lab', '检验项目', 'labTests'], ['exam', '检查项目', 'examinations'], ['med', '药品', 'medicines'], ['proc', '处置', 'procedures']].map(([_, t, k]) => {
+      const r = listCompare(A[k], B[k]);
+      return `<tr><th>${t}</th><td>${r.a}</td><td>${r.b}</td></tr>`;
+    }).join('');
+    return `
+      ${c.note ? `<div class="card"><h3>问题说明</h3><div class="note">${esc(c.note)}</div></div>` : ''}
+      <div class="card"><h3>病历详情（A=生产模型原始输出，B=候选模型）</h3>
+        <table><tr><th></th><th class="a">A · 生产模型</th><th class="b">B · 候选模型</th></tr>${emrRows}</table></div>
+      <div class="card"><h3>诊断建议</h3>${diagTable(A.diagnoses, B.diagnoses)}</div>
+      <div class="card"><h3>AI 补充核查 / 鉴别排查建议</h3><div class="grid2"><div>${groups(A.suggestionGroups)}</div><div>${groups(B.suggestionGroups)}</div></div></div>
+      <div class="card"><h3>治疗方案（红=仅 A，绿=仅 B，灰=共有）</h3>
+        <table><tr><th></th><th class="a">A</th><th class="b">B</th></tr>${orders}</table></div>`;
+  }
+
+  function steps(c) {
+    return (c.steps || []).map((s, i) => {
+      const reqText = JSON.stringify(s.requestBody || {}, null, 2);
+      const m = s.antMeta || {};
+      const msgs = (s.messages || []).map(x => `<details><summary>${esc(x.role)}（${(x.content || '').length} 字）</summary><pre class="light">${esc(x.content || '')}</pre></details>`).join('');
+      return `<div class="step"><div class="hd">步骤 ${i + 1}：${esc(s.label)}
+          <span class="chip">生产模型 ${esc(s.production && s.production.model || '--')}</span>
+          <span class="chip">B 耗时 ${m.durationMs != null ? m.durationMs + 'ms' : '--'}</span>
+          ${m.ttftMs != null ? `<span class="chip">首字 ${m.ttftMs}ms</span>` : ''}
+          ${m.finishReason ? `<span class="chip">finish: ${esc(m.finishReason)}</span>` : ''}
+          ${m.usage ? `<span class="chip">tokens ${esc(JSON.stringify(m.usage))}</span>` : ''}
+          ${m.reqMsgId ? `<span class="chip">req_msg_id: ${esc(m.reqMsgId)}</span>` : ''}
+        </div>
+        <div class="bd">
+          <details open><summary>请求参数（与生产一致，未传的参数不传）</summary><pre class="light">${esc(JSON.stringify(s.params || {}, null, 2))}</pre></details>
+          <details><summary>提示词（脱敏后，${(s.messages || []).length} 条消息）</summary>${msgs}</details>
+          <details><summary>可复现请求体（OpenAI 格式，作为网关 request_body）${copyBtn(reqText)}</summary><pre class="light">${esc(reqText)}</pre></details>
+          <div class="grid2" style="margin-top:8px;">
+            <div><div class="col-title a">A · 生产模型输出${s.production && s.production.durationMs != null ? `（${s.production.durationMs}ms）` : ''}</div><pre>${esc(pretty(s.production && s.production.output || ''))}</pre></div>
+            <div><div class="col-title b">B · 候选模型输出</div><pre>${esc(pretty(s.antOutput || ''))}</pre></div>
+          </div>
+          ${m.thinking ? `<details><summary>B 思考内容</summary><pre class="light">${esc(m.thinking)}</pre></details>` : ''}
+        </div></div>`;
+    }).join('') || '<div class="card">该案例没有步骤数据。</div>';
+  }
+
+  function renderCase() {
+    if (!bundle) return;
+    const c = bundle.cases[current];
+    if (!c) { $('main').innerHTML = ''; return; }
+    $('main').innerHTML = `
+      <div class="tabs">
+        <div class="tab ${tab === 'overview' ? 'active' : ''}" data-t="overview">结果对比</div>
+        <div class="tab ${tab === 'steps' ? 'active' : ''}" data-t="steps">逐步骤（提示词 / 参数 / 原始输出）</div>
+        <div class="tab ${tab === 'about' ? 'active' : ''}" data-t="about">说明</div>
+      </div>` + (tab === 'overview' ? overview(c) : tab === 'steps' ? steps(c) : about());
+    $('main').querySelectorAll('.tab').forEach(el => el.addEventListener('click', () => { tab = el.dataset.t; renderCase(); }));
+  }
+
+  function about() {
+    const n = (bundle.notes || []).map(x => `<li>${esc(x)}</li>`).join('');
+    return `<div class="card"><h3>案例包说明</h3><ul>${n}</ul>
+      <p class="hint">候选模型接口：${esc((bundle.modelB && bundle.modelB.method) || '')}；网关：${esc((bundle.modelB && bundle.modelB.gateway) || '')}；模型：${esc((bundle.modelB && bundle.modelB.model) || '')}。请求体已脱敏，不含 AK/SK 与租户编码。</p></div>`;
+  }
+
+  $('file').addEventListener('change', e => {
+    const f = e.target.files[0]; if (!f) return;
+    f.text().then(t => load(JSON.parse(t))).catch(err => alert('解析失败：' + err.message));
+  });
+  document.addEventListener('dragover', e => e.preventDefault());
+  document.addEventListener('drop', e => {
+    e.preventDefault();
+    const f = e.dataTransfer.files[0]; if (!f) return;
+    f.text().then(t => load(JSON.parse(t))).catch(err => alert('解析失败：' + err.message));
+  });
+  if (window.__EMBEDDED_BUNDLE__) load(window.__EMBEDDED_BUNDLE__);
+})();
+</script>
+</body>
+</html>

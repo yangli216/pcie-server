@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>模型 A/B 验证</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main class="workspace">
+    <header class="topbar">
+      <div class="identity">
+        <span class="mark" aria-hidden="true"><i></i><i></i></span>
+        <strong>PCIE Server</strong>
+      </div>
+      <span id="environment" class="environment">正在连接本地后端…</span>
+    </header>
+
+    <section class="intro" aria-labelledby="title">
+      <h1 id="title">模型 A/B 验证</h1>
+      <p>用同一组合成输入比较现用模型与 DTMedicus-LLM 的响应。</p>
+    </section>
+
+    <form id="controls" class="controls">
+      <div class="selections">
+        <fieldset id="samples" disabled>
+          <legend>测试样例</legend>
+          <div class="segments" id="sample-options"></div>
+        </fieldset>
+        <fieldset id="modes" disabled>
+          <legend>响应模式</legend>
+          <div class="segments">
+            <label><input type="radio" name="mode" value="stream" checked><span>流式</span></label>
+            <label><input type="radio" name="mode" value="full"><span>非流式</span></label>
+          </div>
+        </fieldset>
+      </div>
+      <button id="run" type="submit" disabled>运行对比</button>
+    </form>
+
+    <details class="sample-preview">
+      <summary>查看两侧共用的输入<span id="parameters"></span></summary>
+      <div id="messages" class="messages"></div>
+    </details>
+
+    <section class="comparison" aria-label="模型对比结果">
+      <article class="model" id="baseline">
+        <header class="model-header">
+          <div class="model-name">
+            <span class="model-letter" aria-hidden="true">A</span>
+            <div><h2>现用模型</h2><p class="model-id">OpenAI 兼容接口</p></div>
+          </div>
+          <span class="status" role="status">待运行</span>
+        </header>
+        <dl class="metrics">
+          <div><dt class="first-label">首字耗时</dt><dd class="first">—</dd></div>
+          <div><dt>总耗时</dt><dd class="total">—</dd></div>
+        </dl>
+        <div class="output-shell">
+          <h3>模型输出</h3>
+          <p class="issue" hidden></p>
+          <pre class="output" tabindex="0" aria-label="现用模型输出">运行后显示回答。</pre>
+        </div>
+      </article>
+      <article class="model model--right" id="dtmedicus">
+        <header class="model-header">
+          <div class="model-name">
+            <span class="model-letter" aria-hidden="true">B</span>
+            <div><h2>DTMedicus-LLM</h2><p class="model-id">蚂蚁数科网关</p></div>
+          </div>
+          <span class="status" role="status">待运行</span>
+        </header>
+        <dl class="metrics">
+          <div><dt class="first-label">首字耗时</dt><dd class="first">—</dd></div>
+          <div><dt>总耗时</dt><dd class="total">—</dd></div>
+        </dl>
+        <div class="output-shell">
+          <h3>模型输出</h3>
+          <p class="issue" hidden></p>
+          <pre class="output" tabindex="0" aria-label="DTMedicus 模型输出">运行后显示回答。</pre>
+        </div>
+      </article>
+    </section>
+    <p class="footnote">耗时由本地后端测量。非流式的首包耗时对应完整回答到达时间。</p>
+  </main>
+</body>
+</html>

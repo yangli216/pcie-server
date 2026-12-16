@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self' https://stream-openapi.antdigital.com; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>DTMedicus 服务验证</title>
+  <style>
+    :root { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: #192941; background: #f2f6fb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1080px; margin: auto; padding: 28px 24px 40px; }
+    h1 { font-size: clamp(24px, 4vw, 34px); margin: 0 0 8px; }
+    h2 { font-size: 16px; margin: 0 0 14px; }
+    p { line-height: 1.55; }
+    .hint { color: #50627b; font-size: 13px; margin: 0 0 8px; }
+    code { overflow-wrap: anywhere; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; margin-top: 18px; align-items: start; }
+    section, form { background: white; border: 1px solid #d6e0ed; border-radius: 10px; padding: 16px; min-width: 0; }
+    fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+    .grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px 12px; }
+    label { display: block; color: #344761; font-size: 13px; }
+    input, select, textarea { width: 100%; margin-top: 4px; border: 1px solid #bac9dd; border-radius: 6px; padding: 7px 9px; background: white; color: #192941; font: inherit; }
+    textarea { resize: vertical; font-family: ui-monospace, monospace; }
+    details { margin-top: 12px; border-top: 1px solid #e0e7f1; padding-top: 8px; font-size: 13px; }
+    summary { cursor: pointer; font-weight: 650; margin-bottom: 8px; }
+    button { padding: 8px 13px; border: 1px solid #1549b3; border-radius: 7px; background: #174ebf; color: white; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+    button.secondary { background: white; color: #174ebf; border-color: #ccd9ec; }
+    button:disabled { opacity: .55; cursor: default; }
+    :focus-visible { outline: 2px solid #1956d6; outline-offset: 2px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .surround { margin-top: 11px; }
+    #status { color: #17477f; font-weight: 600; margin: 0 0 10px; }
+    #status[data-error="true"] { color: #9d3026; }
+    dl { display: grid; grid-template-columns: 86px minmax(0,1fr); column-gap: 10px; row-gap: 7px; margin: 0; font-size: 13px; }
+    dt { color: #50627b; }
+    dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    pre { padding: 9px; margin: 9px 0 0; background: #f5f8fd; border: 1px solid #dbe5f2; border-radius: 6px; min-height: 110px; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; }
+    #copy-status { color: #50627b; font-size: 12px; align-self: center; }
+    .transport { margin-bottom: 10px; }
+    .transport select, .transport label { width: 100%; }
+    [hidden] { display: none !important; }
+    .history { margin-top: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; border-bottom: 1px solid #e0e7f1; padding: 7px 5px; }
+    @media (max-width: 760px) { main { padding: 18px 14px; } .layout { grid-template-columns: 1fr; } }
+    @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>DTMedicus 服务验证</h1>
+  <p class="hint">目标网关 <code>https://stream-openapi.antdigital.com/gateway-stream.do</code></p>
+  <p class="hint" id="origin"></p>
+  <p class="hint" id="transport-hint"></p>
+  <div class="layout">
+    <form id="request" method="post" autocomplete="off">
+      <h2>请求参数</h2>
+      <fieldset id="fields">
+        <label class="transport" id="transport-field">连接方式
+          <select name="transport" id="transport">
+            <option value="proxy">本机代理</option>
+            <option value="direct">浏览器直连</option>
+          </select>
+        </label>
+        <div class="grid">
+          <label>AK<input name="ak" type="password" required autocomplete="off" maxlength="512"></label>
+          <label>SK<input name="sk" type="password" required autocomplete="off" maxlength="512"></label>
+          <label>产品实例 productInstanceId<input name="productInstanceId" required value="intellidoctor-skmedisaas-prod" maxlength="128"></label>
+          <label>租户编码 custom_code<input name="custom_code" maxlength="128" placeholder="供应商分配的编码"></label>
+          <label>响应模式<select name="stream"><option value="true">流式</option><option value="false">非流式</option></select></label>
+          <label>时间戳格式<select name="timeFormat"><option value="sdk-utc">UTC 字符串（SDK）</option><option value="epoch-ms">Unix 毫秒</option></select></label>
+        </div>
+        <details>
+          <summary>网关与模型参数</summary>
+          <div class="grid">
+            <label>接口编码 method<input name="method" required value="antdigital.intellidoctor.llm.sse.query" maxlength="128"></label>
+            <label>接口版本 version<input name="version" required value="1.0" maxlength="32"></label>
+            <label>产品码 _prod_code<input name="_prod_code" required value="SKINTELLIDOCTOR" maxlength="64"></label>
+            <label>SDK 标识 base_sdk_version<input name="base_sdk_version" value="TeaSDK-2.0" maxlength="64"></label>
+            <label>链路 ID trace_id<input name="trace_id" maxlength="128" placeholder="留空使用请求 ID"></label>
+            <label id="connect-field">代理连接超时（秒）<input name="connectSeconds" type="number" required min="1" max="60" value="15"></label>
+            <label><span id="timeout-label">读取超时（秒）</span><input name="readSeconds" type="number" required min="1" max="300" value="185"></label>
+            <label>模型 model<input name="model" required value="DTMedicus-LLM" maxlength="128"></label>
+            <label>思考模式 enable_thinking<select name="enable_thinking"><option value="false">关闭</option><option value="true">开启</option><option value="">省略</option></select></label>
+            <label>temperature<input name="temperature" type="number" min="0" max="2" step="any" value="0.2" placeholder="留空省略"></label>
+            <label>max_tokens<input name="max_tokens" type="number" min="1" max="2147483647" value="512" placeholder="留空省略"></label>
+            <label>top_p<input name="top_p" type="number" min="0" max="1" step="any" placeholder="留空省略"></label>
+          </div>
+        </details>
+        <label class="surround" id="sample-field" hidden>测试样例<select name="sample" id="sample"><option value="qa">问答</option></select></label>
+        <label class="surround">对话消息 messages（JSON）<textarea name="messages" rows="5" required spellcheck="false">[
+  {"role":"user","content":"测试电脑可借 7 天，到期前可续借一次，续借 3 天。最长可以借几天？"}
+]</textarea></label>
+      </fieldset>
+      <div class="actions">
+        <button id="send" type="submit">发送验证</button>
+        <button id="clear" class="secondary" type="button">清除 AK/SK</button>
+      </div>
+    </form>
+    <section aria-labelledby="result">
+      <h2 id="result">上游响应</h2>
+      <p id="status" role="status">等待请求。</p>
+      <dl>
+        <dt>请求 ID</dt><dd id="request-id">—</dd>
+        <dt>HTTP 状态</dt><dd id="http-status">—</dd>
+        <dt>网关结果码</dt><dd id="result-code">—</dd>
+        <dt id="first-label">首字耗时</dt><dd id="first">—</dd>
+        <dt>总耗时</dt><dd id="elapsed">—</dd>
+      </dl>
+      <pre id="answer" tabindex="0" aria-label="模型输出">收到正文后会在这里显示。</pre>
+      <div class="actions">
+        <button id="copy-id" class="secondary" type="button" disabled>复制请求 ID</button>
+        <button id="copy" class="secondary" type="button" disabled>复制联调信息</button>
+        <span id="copy-status" role="status"></span>
+      </div>
+      <details id="report-panel" hidden>
+        <summary>本次联调信息</summary>
+        <pre id="report" tabindex="0"></pre>
+      </details>
+    </section>
+  </div>
+  <section class="history" id="history" aria-labelledby="history-title" hidden>
+    <h2 id="history-title">两种方式的最近结果</h2>
+    <table>
+      <thead><tr><th scope="col">连接方式</th><th scope="col">上游 HTTP</th><th scope="col">结果</th><th scope="col">总耗时</th><th scope="col">请求 ID</th></tr></thead>
+      <tbody>
+        <tr id="last-proxy"><th scope="row">本机代理</th><td>—</td><td>待验证</td><td>—</td><td>—</td></tr>
+        <tr id="last-direct"><th scope="row">浏览器直连</th><td>—</td><td>待验证</td><td>—</td><td>—</td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+<script>
+'use strict';
+
+const GATEWAY = 'https://stream-openapi.antdigital.com/gateway-stream.do';
+const byId = id => document.getElementById(id);
+const form = byId('request');
+const output = byId('answer');
+const originLabel = location.protocol === 'file:' ? 'null（本地文件）' : location.origin;
+const hasProxy = location.protocol === 'http:' && location.hostname === '127.0.0.1';
+const modeLabel = { proxy: '本机代理', direct: '浏览器直连' };
+const samples = new Map();
+byId('origin').textContent = '浏览器来源 ' + originLabel;
+
+function showTransport() {
+  const direct = form.elements.transport.value === 'direct';
+  byId('connect-field').hidden = direct;
+  form.elements.connectSeconds.disabled = direct;
+  byId('timeout-label').textContent = direct ? '浏览器总超时（秒）' : '代理读取超时（秒）';
+  byId('transport-hint').textContent = direct
+    ? '凭据在当前页面用于签名，浏览器直接连接蚂蚁网关。'
+    : '凭据只提交给本机后端签名，再由后端连接蚂蚁网关。';
+}
+
+async function preparePage() {
+  byId('transport-field').hidden = byId('history').hidden = !hasProxy;
+  form.elements.transport.value = hasProxy && location.pathname !== '/dtmedicus-direct' ? 'proxy' : 'direct';
+  form.elements.transport.addEventListener('change', showTransport);
+  showTransport();
+  if (!hasProxy) return;
+  const originalMessages = form.elements.messages.value;
+  const originalLimit = form.elements.max_tokens.value;
+  try {
+    const response = await fetch('/api/status');
+    if (!response.ok) return;
+    const info = await response.json();
+    for (const sample of info.samples) samples.set(sample.id, sample);
+    form.elements.sample.replaceChildren(...info.samples.map(sample => new Option(sample.label, sample.id)));
+    form.elements.sample.addEventListener('change', () => {
+      form.elements.messages.value = JSON.stringify(samples.get(form.elements.sample.value).messages, null, 2);
+    });
+    byId('sample-field').hidden = false;
+    if (location.pathname !== '/dtmedicus-direct' && !byId('send').disabled) {
+      if (form.elements.messages.value === originalMessages) {
+        form.elements.messages.value = JSON.stringify(samples.get('qa').messages, null, 2);
+      }
+      if (form.elements.max_tokens.value === originalLimit) form.elements.max_tokens.value = info.maxTokens;
+    }
+  } catch {
+    // The built-in prompt still works when the sample catalogue is unavailable.
+  }
+}
+
+function status(text, error = false) {
+  byId('status').textContent = text;
+  byId('status').dataset.error = String(error);
+}
+
+function encode(value) {
+  return encodeURIComponent(value).replace(/[!'()*]/g, char =>
+    '%' + char.charCodeAt(0).toString(16).toUpperCase());
+}
+
+async function sign(fields, secret) {
+  const canonical = Object.keys(fields).sort().map(key => encode(key) + '=' + encode(fields[key])).join('&');
+  const bytes = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', bytes.encode(secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const signature = await crypto.subtle.sign('HMAC', key, bytes.encode(canonical));
+  return btoa(String.fromCharCode(...new Uint8Array(signature)));
+}
+
+function gatewayMessage(frame, requestId, result, redact) {
+  const envelope = JSON.parse(frame);
+  const entity = !envelope.response && typeof envelope.entity === 'string' ? JSON.parse(envelope.entity) : envelope;
+  const response = entity.response || entity;
+  if (response.req_msg_id != null && response.req_msg_id !== requestId) {
+    throw new Error('网关回包的请求 ID 与发送值不一致。');
+  }
+  const code = response.result_code ?? envelope.code;
+  if (typeof code !== 'string') throw new Error('网关回包缺少结果码。');
+  result.code = /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(code) ? redact(code) : '未知结果码';
+  byId('result-code').textContent = result.code;
+  if (code !== 'OK') throw new Error(result.code + ' · 网关请求失败。');
+  return typeof response.message === 'string' ? response.message : '';
+}
+
+async function readEvents(response, accept) {
+  if (!response.body || !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('Content-Type') || '')) {
+    throw new Error('上游响应格式与 SSE 不符。');
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let bytes = 0;
+  let complete = false;
+
+  function frame(event) {
+    const data = event.split(/\r?\n/).filter(line => line.startsWith('data:'))
+      .map(line => line.slice(5).replace(/^ /, '')).join('\n');
+    return data ? accept(data) : false;
+  }
+
+  try {
+    while (!complete) {
+      const { done, value } = await reader.read();
+      bytes += value?.byteLength || 0;
+      if (bytes > 4 * 1024 * 1024) throw new Error('响应超过展示上限。');
+      buffer += value ? decoder.decode(value, { stream: true }) : decoder.decode();
+      const events = buffer.split(/\r?\n\r?\n/);
+      buffer = events.pop();
+      for (const event of events) {
+        complete = frame(event);
+        if (complete) break;
+      }
+      if (done) {
+        if (buffer.trim() && !complete) complete = frame(buffer);
+        break;
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  if (!complete) throw new Error('上游响应提前结束。');
+}
+
+async function receiveDirect(response, payload, requestId, result, redact, start) {
+  let finish = '';
+  await readEvents(response, frame => {
+    const message = gatewayMessage(frame, requestId, result, redact);
+    if (!message.trim()) return false;
+    if (payload.stream && !message.startsWith('data:')) throw new Error('网关回包缺少内层 SSE 数据。');
+    const data = payload.stream ? message.slice(5).trim() : message;
+    if (data === '[DONE]') return true;
+    const json = JSON.parse(data);
+    if (!Array.isArray(json.choices)) throw new Error('模型回包缺少 choices。');
+    const choice = json.choices[0];
+    const text = payload.stream ? choice?.delta?.content : choice?.message?.content;
+    if (typeof text === 'string') {
+      if (result.first == null && text.trim()) result.first = Math.round(performance.now() - start);
+      output.append(document.createTextNode(text));
+    }
+    finish = choice?.finish_reason || finish;
+    return !payload.stream;
+  });
+  if (!output.textContent.trim()) throw new Error('上游未返回模型正文。');
+  if (finish && finish !== 'stop') throw new Error('模型提前结束，请检查输出限制。');
+}
+
+async function receiveProxy(request, result, signal) {
+  const response = await fetch('/api/dtmedicus', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Model-AB': '1' },
+    body: JSON.stringify(request), signal
+  });
+  result.id = response.headers.get('X-Model-Request-Id') || '';
+  byId('request-id').textContent = result.id || '—';
+  if (!response.ok) {
+    const failure = await response.json().catch(() => null);
+    throw new Error(failure?.error || '本机代理返回 HTTP ' + response.status + '。');
+  }
+  await readEvents(response, frame => {
+    const event = JSON.parse(frame);
+    if (Number.isFinite(event.firstMs)) result.first = event.firstMs;
+    if (event.type === 'delta') output.append(document.createTextNode(event.text));
+    if (event.type !== 'error' && event.type !== 'done') return false;
+    const info = event.diagnostics;
+    result.details = info;
+    result.http = info?.httpStatus ?? null;
+    result.code = info?.resultCode || '';
+    if (Number.isFinite(event.totalMs)) result.total = event.totalMs;
+    if (event.type === 'error' || event.jsonOk === false) throw new Error(event.error || event.jsonIssue);
+    result.jsonOk = event.jsonOk === true;
+    return true;
+  });
+}
+
+form.addEventListener('invalid', event => {
+  const group = event.target.closest('details');
+  if (group) group.open = true;
+}, true);
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const data = new FormData(form);
+  const field = name => String(data.get(name) || '').trim();
+  const ak = field('ak');
+  const sk = field('sk');
+  const direct = !hasProxy || field('transport') === 'direct';
+  if (!ak || !sk || (direct && !crypto.subtle)) {
+    status('请填写 AK/SK，并在支持 Web Crypto 的浏览器中打开本页。', true);
+    return;
+  }
+  let messages;
+  try {
+    messages = JSON.parse(field('messages'));
+    if (!Array.isArray(messages) || !messages.length || messages.some(message =>
+      !['system', 'user', 'assistant'].includes(message?.role) || typeof message.content !== 'string')) throw new Error();
+  } catch {
+    status('messages 须为非空 JSON 数组，每条消息需要 role 和文本 content。', true);
+    return;
+  }
+  const id = direct ? crypto.randomUUID().replace(/-/g, '') : '';
+  const now = new Date();
+  const payload = { model: field('model'), messages, stream: field('stream') === 'true' };
+  for (const key of ['temperature', 'max_tokens', 'top_p']) {
+    if (field(key) !== '') payload[key] = Number(field(key));
+  }
+  if (field('enable_thinking') !== '') payload.enable_thinking = field('enable_thinking') === 'true';
+  const gateway = {
+    req_msg_id: id, req_time: field('timeFormat') === 'epoch-ms' ? String(now.getTime()) : now.toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    trace_id: field('trace_id') || id, sign_type: 'HmacSHA1'
+  };
+  for (const key of ['method', 'version', '_prod_code', 'base_sdk_version', 'productInstanceId', 'custom_code']) {
+    if (field(key)) gateway[key] = field(key);
+  }
+  const redact = text => text.split(ak).join('[已隐藏]').split(sk).join('[已隐藏]');
+  const label = modeLabel[direct ? 'direct' : 'proxy'];
+  const result = { id, http: null, code: '', error: '', first: null, total: null };
+  const start = performance.now();
+  const controller = new AbortController();
+  const readSeconds = Number(field('readSeconds'));
+  const timer = direct ? setTimeout(() => controller.abort(), readSeconds * 1000) : null;
+  byId('fields').disabled = byId('send').disabled = byId('clear').disabled = true;
+  byId('copy').disabled = byId('copy-id').disabled = true;
+  byId('copy-status').textContent = '';
+  byId('report-panel').hidden = true;
+  byId('request-id').textContent = id || '—';
+  byId('first-label').textContent = payload.stream ? '首字耗时' : '首包耗时';
+  byId('http-status').textContent = byId('result-code').textContent = byId('elapsed').textContent = byId('first').textContent = '—';
+  output.textContent = '';
+  status(label + '请求中…');
+  const { messages: discarded, ...modelOptions } = payload;
+  try {
+    if (direct) {
+      const fields = { ...gateway, access_key: ak, request_body: JSON.stringify(payload) };
+      const signature = await sign(fields, sk);
+      const response = await fetch(GATEWAY, {
+        method: 'POST', mode: 'cors', credentials: 'omit', redirect: 'error',
+        headers: { 'Accept': 'text/event-stream', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: new URLSearchParams({ ...fields, sign: signature }), signal: controller.signal
+      });
+      result.http = response.status;
+      byId('http-status').textContent = String(response.status);
+      if (!response.ok) throw new Error('网关 HTTP ' + response.status + '。');
+      await receiveDirect(response, payload, id, result, redact, start);
+    } else {
+      const requestGateway = { ...gateway, ak, sk, timeFormat: field('timeFormat') };
+      delete requestGateway.req_msg_id;
+      delete requestGateway.req_time;
+      delete requestGateway.sign_type;
+      for (const key of ['base_sdk_version', 'custom_code', 'trace_id']) requestGateway[key] = field(key);
+      const { stream, ...settings } = modelOptions;
+      await receiveProxy({
+        sample: field('sample') || 'qa', stream, messages, gateway: requestGateway,
+        options: {
+          temperature: null, max_tokens: null, top_p: null, enable_thinking: null, ...settings,
+          connectSeconds: Number(field('connectSeconds')), readSeconds
+        }
+      }, result, controller.signal);
+    }
+    status(result.jsonOk ? '固定 JSON 校验通过。' : '已收到模型正文。');
+  } catch (error) {
+    if (controller.signal.aborted) result.error = '浏览器等待上游响应超时。';
+    else if (error instanceof TypeError) result.error = direct
+      ? '浏览器无法读取上游响应，请在开发者工具中区分 CORS 和网络错误。'
+      : '浏览器无法连接本机代理。';
+    else if (error instanceof SyntaxError) result.error = '上游回包无法解析为 JSON。';
+    else result.error = redact(error.message);
+    status(result.error, true);
+    if (!output.textContent) output.textContent = '本次没有收到模型正文。';
+  } finally {
+    clearTimeout(timer);
+    const elapsed = result.total ?? Math.round(performance.now() - start);
+    byId('http-status').textContent = result.http ?? '—';
+    byId('result-code').textContent = result.code || '—';
+    byId('first').textContent = result.first == null ? '—' : result.first + ' ms';
+    byId('elapsed').textContent = elapsed + ' ms';
+    const actualGateway = direct ? gateway : result.details?.gatewayFields || {};
+    byId('report').textContent = [
+      'DTMedicus · ' + label + (result.details?.demo ? '（模拟）' : ''),
+      'POST ' + GATEWAY, 'Origin: ' + originLabel,
+      ...Object.entries(actualGateway).map(([key, value]) => key + '=' + redact(value)),
+      '模型参数: ' + redact(JSON.stringify(modelOptions)),
+      'HTTP: ' + (result.http ?? '未读到上游状态'),
+      'result_code: ' + (result.code || '未读到'),
+      '耗时: ' + elapsed + ' ms',
+      ...(result.error ? [result.error] : [])
+    ].join('\n');
+    byId('report-panel').hidden = false;
+    byId('fields').disabled = byId('send').disabled = byId('clear').disabled = false;
+    byId('copy').disabled = false;
+    byId('copy-id').disabled = !result.id;
+    if (hasProxy) {
+      const cells = byId('last-' + (direct ? 'direct' : 'proxy')).querySelectorAll('td');
+      cells[0].textContent = result.http ?? '—';
+      cells[1].textContent = result.error || (result.jsonOk ? 'JSON 通过' : '收到正文');
+      cells[2].textContent = elapsed + ' ms';
+      cells[3].textContent = result.id || '—';
+    }
+  }
+});
+
+byId('clear').addEventListener('click', () => {
+  form.elements.ak.value = form.elements.sk.value = '';
+  form.elements.ak.focus();
+});
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    byId('copy-status').textContent = '已复制';
+  } catch {
+    byId('report-panel').open = true;
+    byId('copy-status').textContent = '请手动选择联调信息';
+  }
+}
+byId('copy').addEventListener('click', () => copy(byId('report').textContent));
+byId('copy-id').addEventListener('click', () => copy(byId('request-id').textContent));
+preparePage();
+</script>
+</body>
+</html>

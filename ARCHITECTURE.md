@@ -1,5 +1,11 @@
 # 全医慧助服务端（PCIE Server）架构说明
 
+## 蚂蚁数科大模型接入（2026-12-11）
+
+主模型聊天代理（`/v1/ai/chat` 流式/非流式、业务调试台、管理端连接测试）与门诊病历 AI 质控（`EmrQcAiClient`）支持新增服务商 `antdigital-llm`（蚂蚁数科 OpenAPI 网关 `antdigital.intellidoctor.llm.sse.query`，默认模型 `DTMedicus-LLM`）。`c_ai_config` 新增 `provider_config_encrypted`（Oracle `CLOB` / GaussDB `TEXT`）保存经服务端 AES 加密的服务商扩展配置 JSON（含 `accessKey`、`secretKey`、`customCode`、`productInstanceId`、`prodCode` 及 `productInstanceCamel`），管理端仅返回脱敏掩码，编辑留空保持原密钥。
+
+服务端通过独立 `AntDigitalLlmClient`（JDK 原生 `HmacSHA1` 签名，不引入 `fastjson` 或额外 SDK）完成表单签名、180s 读超时控制、统一出站安全门校验与双层 SSE 信封解包，对外保持标准 OpenAI Chat Completions 语义，桌面端无需改动。当主模型为 `antdigital-llm` 时，语音服务密钥不再隐式回退复用主模型密钥；原有 `openai-compatible` 配置与行为保持兼容。
+
 ## 主诉及过敏证据现场返修（2026-12-10）
 
 主诉长度仅剔除取值开头的字段标签，兼容全角和半角冒号及标签前的布局空白，不折叠正文空白；过敏史证据从既往史中保留明确皮试记录，具体医学语义仍由AI判断，不把皮试结果自动转换为确诊过敏。安全预览优先、结构化回退、身份脱敏与只读边界不变。规则版本 `emr-qc-rules-v15` 使旧结果重新质控；真实PHIS输入及模型现场验收须单列。
@@ -395,6 +401,8 @@ pcie-server/
 6. 管理端对症状模板新增、修改、删除、内置导入和 JSON 导入写入 `c_ai_symptom_template_change_log`，记录操作者、操作时间、操作类型、模板快照和字段级差异，供审计追踪
 
 ### 5.2 AI 代理链路
+
+开发联调可使用 [本地模型 A/B 验证工具](tools/model-ab/README.md)。它以独立 Java 进程绑定环回地址，使用合成样例比较现用 OpenAI 兼容上游和 DTMedicus 网关的流式、非流式行为。A/B 模式从配置文件读凭据，DTMedicus 单页支持通过同源环回请求临时提交凭据，由本地后端签名，并展示网关请求 ID。工具不进入 PCIE Server 构建产物。
 
 1. 客户端调用 `POST /v1/ai/chat`
 2. 服务端通过 `deviceToken` 找到设备所属机构/区域

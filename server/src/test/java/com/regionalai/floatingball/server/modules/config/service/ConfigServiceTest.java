@@ -373,6 +373,58 @@ class ConfigServiceTest {
     }
 
     @Test
+    void saveAndUpdateShouldEncryptAntDigitalConfigMaskViewAndIsolateAudioKey() {
+        AiConfigSaveRequest request = new AiConfigSaveRequest();
+        request.setNaConfig("蚂蚁数科大模型");
+        request.setProvider("antdigital-llm");
+        request.setApiBaseUrl("https://stream-openapi.antdigital.com/gateway-stream.do");
+        request.setModelName("DTMedicus-LLM");
+        request.setAntAccessKey("ak-demo-123456");
+        request.setAntSecretKey("sk-demo-abcdef");
+        request.setAntCustomCode("BXLYFNGB");
+        request.setAntProductInstanceId("intellidoctor-skmedisaas-prod");
+        request.setAntProdCode("SKINTELLIDOCTOR");
+        request.setAntProductInstanceCamel(Boolean.TRUE);
+
+        AiConfigView savedView = configService.save(request);
+
+        org.mockito.ArgumentCaptor<AiConfig> captor = org.mockito.ArgumentCaptor.forClass(AiConfig.class);
+        verify(aiConfigMapper).insert(captor.capture());
+        AiConfig saved = captor.getValue();
+        org.junit.jupiter.api.Assertions.assertNotNull(saved.getProviderConfigEncrypted());
+        org.junit.jupiter.api.Assertions.assertFalse(saved.getProviderConfigEncrypted().contains("sk-demo-abcdef"));
+        assertEquals(MaskingUtils.maskSecret("ak-demo-123456"), savedView.getAntAccessKeyMasked());
+        assertEquals(MaskingUtils.maskSecret("sk-demo-abcdef"), savedView.getAntSecretKeyMasked());
+        assertEquals("BXLYFNGB", savedView.getAntCustomCode());
+        assertEquals(Boolean.TRUE, savedView.getAntProductInstanceCamel());
+
+        // 编辑时 AK/SK 留空应保留原加密值，且主模型为蚂蚁数科时 audioApiKey 不回退主模型 apiKey
+        saved.setIdConfig("CFG-ANT");
+        saved.setApiKeyEncrypted(aesUtils.encrypt("legacy-openai-key"));
+        when(aiConfigMapper.selectById("CFG-ANT")).thenReturn(saved);
+        AiConfigSaveRequest updateReq = new AiConfigSaveRequest();
+        updateReq.setNaConfig("蚂蚁数科大模型-更新");
+        updateReq.setProvider("antdigital-llm");
+        updateReq.setApiBaseUrl("https://stream-openapi.antdigital.com/gateway-stream.do");
+        updateReq.setModelName("DTMedicus-LLM");
+        updateReq.setAntCustomCode("BXLYFNGB");
+        updateReq.setAntProductInstanceId("intellidoctor-skmedisaas-prod");
+        updateReq.setAntProductInstanceCamel(Boolean.FALSE);
+
+        AiConfigView updatedView = configService.update("CFG-ANT", updateReq);
+        assertEquals(MaskingUtils.maskSecret("ak-demo-123456"), updatedView.getAntAccessKeyMasked());
+        assertEquals(MaskingUtils.maskSecret("sk-demo-abcdef"), updatedView.getAntSecretKeyMasked());
+        assertEquals(Boolean.FALSE, updatedView.getAntProductInstanceCamel());
+
+        when(aiConfigMapper.selectList(any())).thenReturn(java.util.Collections.singletonList(saved));
+        com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig resolved = configService.resolveByScope(null, null);
+        org.junit.jupiter.api.Assertions.assertTrue(resolved.isAntDigitalLlm());
+        assertEquals("ak-demo-123456", resolved.getAntAccessKey());
+        assertEquals("sk-demo-abcdef", resolved.getAntSecretKey());
+        org.junit.jupiter.api.Assertions.assertNull(resolved.getAudioApiKey());
+    }
+
+    @Test
     void invalidateShouldSoftDeleteExistingConfig() {
         AiConfig existing = buildConfig("ORG001", "REG001", "https://llm.example.com", "key", "deepseek-chat");
         existing.setIdConfig("CFG001");

@@ -11,6 +11,12 @@ public class AiConfigView {
     private String provider;
     private String apiBaseUrl;
     private String apiKeyMasked;
+    private String antAccessKeyMasked;
+    private String antSecretKeyMasked;
+    private String antCustomCode;
+    private String antProductInstanceId;
+    private String antProdCode;
+    private Boolean antProductInstanceCamel;
     private String modelName;
     private String fastModelName;
     private Boolean enableThinking;

@@ -58,6 +58,8 @@ class OracleSchemaScriptTest {
         assertContains(initSql, "COMMENT ON COLUMN c_ai_device.last_seen_ip");
 
         assertContains(initSql, "fast_model_name          VARCHAR2(128)");
+        assertContains(initSql, "provider_config_encrypted CLOB");
+        assertContains(initSql, "COMMENT ON COLUMN c_ai_config.provider_config_encrypted");
         assertContains(initSql, "enable_thinking          CHAR(1) DEFAULT '0' NOT NULL");
         assertContains(initSql, "audio_api_key_encrypted  VARCHAR2(1000)");
         assertContains(initSql, "speech_realtime_url      VARCHAR2(500)");
@@ -198,6 +200,8 @@ class OracleSchemaScriptTest {
 
         assertContains(initSql, "cd_org               VARCHAR(64) NOT NULL");
         assertContains(initSql, "features_json            TEXT");
+        assertContains(initSql, "provider_config_encrypted TEXT");
+        assertContains(initSql, "COMMENT ON COLUMN c_ai_config.provider_config_encrypted");
         assertContains(initSql, "speech_realtime_url      VARCHAR(500)");
         assertContains(initSql, "'qwen-audio-3.0-asr-flash-streaming'");
         assertContains(initSql, "CREATE TABLE c_ai_schema_migration");

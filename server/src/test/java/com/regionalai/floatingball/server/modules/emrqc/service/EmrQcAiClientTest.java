@@ -250,6 +250,39 @@ class EmrQcAiClientTest {
         assertEquals(93, result.getDimensions().stream().mapToInt(EmrQcAnalysisVO.Dimension::getScore).sum());
     }
 
+    @Test
+    void analyzeSupportsAntDigitalLlmProvider() {
+        com.regionalai.floatingball.server.modules.ai.service.AntDigitalLlmClient antClient =
+            mock(com.regionalai.floatingball.server.modules.ai.service.AntDigitalLlmClient.class);
+        EmrQcAiClient emrClient = new EmrQcAiClient(objectMapper, mock(OutboundSecurityService.class), new EmrQcProperties(), antClient);
+
+        ObjectNode qcPayload = validPayload();
+        org.mockito.Mockito.when(antClient.chatOnce(
+            org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.anyMap(),
+            org.mockito.ArgumentMatchers.eq("AI病历质控")
+        )).thenReturn(new com.regionalai.floatingball.server.modules.ai.service.AntDigitalLlmClient.ChatOnceResult(
+            qcPayload.toString(), null, "raw"
+        ));
+
+        com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig config =
+            new com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig();
+        config.setProvider("antdigital-llm");
+        config.setBaseUrl("https://stream-openapi.antdigital.com/gateway-stream.do");
+        config.setModel("DTMedicus-LLM");
+        config.setAntAccessKey("ak");
+        config.setAntSecretKey("sk");
+        config.setAntCustomCode("BXLYFNGB");
+        config.setAntProductInstanceId("intellidoctor-skmedisaas-prod");
+        config.setAntProdCode("SKINTELLIDOCTOR");
+        config.setAntProductInstanceCamel(Boolean.TRUE);
+
+        EmrQcAiClient.Result result = emrClient.analyze(config, "主诉：咳嗽3天");
+
+        assertEquals(9, result.getDimensions().size());
+        assertEquals(1, result.getFindings().size());
+    }
+
     private ObjectNode validPayload() {
         ObjectNode root = objectMapper.createObjectNode();
         ArrayNode dimensions = root.putArray("dimensions");

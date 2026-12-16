@@ -31,6 +31,9 @@ public class AiConfig extends BaseEntity {
     @TableField("api_key_encrypted")
     private String apiKeyEncrypted;
 
+    @TableField("provider_config_encrypted")
+    private String providerConfigEncrypted;
+
     @TableField("model_name")
     private String modelName;
 

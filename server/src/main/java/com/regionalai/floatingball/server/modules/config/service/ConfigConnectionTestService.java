@@ -3,9 +3,11 @@ package com.regionalai.floatingball.server.modules.config.service;
 import com.regionalai.floatingball.server.common.exception.BusinessException;
 import com.regionalai.floatingball.server.common.util.AesUtils;
 import com.regionalai.floatingball.server.modules.ai.service.AiProxyService;
+import com.regionalai.floatingball.server.modules.ai.service.AntDigitalLlmClient;
 import com.regionalai.floatingball.server.modules.ai.websocket.RealtimeSpeechAvailabilityService;
 import com.regionalai.floatingball.server.modules.config.dto.AiConfigSaveRequest;
 import com.regionalai.floatingball.server.modules.config.dto.AiConfigTestResult;
+import com.regionalai.floatingball.server.modules.config.dto.ProviderConfigPayload;
 import com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig;
 import com.regionalai.floatingball.server.modules.config.entity.AiConfig;
 import com.regionalai.floatingball.server.modules.config.mapper.AiConfigMapper;
@@ -48,6 +50,12 @@ public class ConfigConnectionTestService {
         }
         String baseUrl = request.getApiBaseUrl();
         String modelName = request.getModelName();
+        if (AntDigitalLlmClient.isAntDigitalProvider(request.getProvider())) {
+            AntDigitalLlmClient.AntDigitalRequestConfig antConfig = resolveAntDigitalConfig(request);
+            String message = aiProxyService.testAntDigitalChatConnection(antConfig, modelName, Boolean.TRUE.equals(request.getEnableThinking()));
+            log.info("antdigital ai config connection test. baseUrl={}, model={}, success=true", baseUrl, modelName);
+            return new AiConfigTestResult(true, message, baseUrl, modelName);
+        }
         String apiKey = resolveApiKey(request);
         String message = aiProxyService.testChatConnection(baseUrl, apiKey, modelName, Boolean.TRUE.equals(request.getEnableThinking()));
         log.info("ai config connection test. baseUrl={}, model={}, success=true", baseUrl, modelName);
@@ -100,7 +108,8 @@ public class ConfigConnectionTestService {
         if (StringUtils.hasText(request.getAudioApiKey())) {
             return request.getAudioApiKey().trim();
         }
-        if (StringUtils.hasText(request.getApiKey())) {
+        boolean antDigital = AntDigitalLlmClient.isAntDigitalProvider(request.getProvider());
+        if (!antDigital && StringUtils.hasText(request.getApiKey())) {
             return request.getApiKey().trim();
         }
         AiConfig existing = resolveExisting(request);
@@ -109,12 +118,48 @@ public class ConfigConnectionTestService {
             if (StringUtils.hasText(audioApiKey)) {
                 return audioApiKey;
             }
-            String apiKey = aesUtils.decrypt(existing.getApiKeyEncrypted());
-            if (StringUtils.hasText(apiKey)) {
-                return apiKey;
+            if (!antDigital && !AntDigitalLlmClient.isAntDigitalProvider(existing.getProvider())) {
+                String apiKey = aesUtils.decrypt(existing.getApiKeyEncrypted());
+                if (StringUtils.hasText(apiKey)) {
+                    return apiKey;
+                }
             }
         }
         throw new BusinessException("请先填写语音服务密钥");
+    }
+
+    private AntDigitalLlmClient.AntDigitalRequestConfig resolveAntDigitalConfig(AiConfigSaveRequest request) {
+        AiConfig existing = resolveExisting(request);
+        ProviderConfigPayload merged = existing == null
+            ? new ProviderConfigPayload()
+            : ProviderConfigPayload.decrypt(aesUtils, existing.getProviderConfigEncrypted());
+        if (StringUtils.hasText(request.getAntAccessKey())) {
+            merged.setAccessKey(request.getAntAccessKey().trim());
+        }
+        if (StringUtils.hasText(request.getAntSecretKey())) {
+            merged.setSecretKey(request.getAntSecretKey().trim());
+        }
+        if (StringUtils.hasText(request.getAntCustomCode())) {
+            merged.setCustomCode(request.getAntCustomCode().trim());
+        }
+        if (StringUtils.hasText(request.getAntProductInstanceId())) {
+            merged.setProductInstanceId(request.getAntProductInstanceId().trim());
+        }
+        if (StringUtils.hasText(request.getAntProdCode())) {
+            merged.setProdCode(request.getAntProdCode().trim());
+        }
+        if (request.getAntProductInstanceCamel() != null) {
+            merged.setProductInstanceCamel(request.getAntProductInstanceCamel());
+        }
+        return new AntDigitalLlmClient.AntDigitalRequestConfig(
+            request.getApiBaseUrl(),
+            merged.getAccessKey(),
+            merged.getSecretKey(),
+            merged.getCustomCode(),
+            merged.resolvedProductInstanceId(),
+            merged.resolvedProdCode(),
+            merged.resolvedProductInstanceCamel()
+        );
     }
 
     private AiConfig resolveExisting(AiConfigSaveRequest request) {

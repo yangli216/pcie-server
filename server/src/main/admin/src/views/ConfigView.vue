@@ -31,7 +31,11 @@
           <status-pill :tone="statusTone(statusMeta(row.sdStatus).type)" :label="statusMeta(row.sdStatus).label" />
         </template>
       </el-table-column>
-      <el-table-column label="接口密钥" min-width="140"><template slot-scope="{ row }"><code-tag :value="row.apiKeyMasked" /></template></el-table-column>
+      <el-table-column label="接口密钥" min-width="140">
+        <template slot-scope="{ row }">
+          <code-tag :value="isAntDigitalRow(row) ? (row.antAccessKeyMasked || row.apiKeyMasked) : row.apiKeyMasked" />
+        </template>
+      </el-table-column>
       <el-table-column label="语音密钥" min-width="140"><template slot-scope="{ row }"><code-tag :value="row.audioApiKeyMasked" placeholder="复用主密钥" /></template></el-table-column>
       <el-table-column label="功能开关" min-width="220">
         <template slot-scope="{ row }">
@@ -71,7 +75,21 @@
                 <el-input v-model.trim="form.naConfig" maxlength="128" placeholder="输入便于识别的配置名称…" />
               </el-form-item>
               <el-form-item label="提供商">
-                <el-input v-model.trim="form.provider" maxlength="32" placeholder="例如 openai-compatible" />
+                <el-select
+                  v-model="form.provider"
+                  filterable
+                  allow-create
+                  default-first-option
+                  placeholder="选择或输入服务提供商…"
+                  @change="handleMainProviderChange"
+                >
+                  <el-option
+                    v-for="item in mainProviderOptions"
+                    :key="item.value"
+                    :label="item.label"
+                    :value="item.value"
+                  />
+                </el-select>
               </el-form-item>
               <el-form-item label="状态" prop="sdStatus">
                 <segmented-switch v-model="form.sdStatus" :options="statusOptions" />
@@ -82,14 +100,52 @@
           <section class="config-section">
             <h3>主模型配置</h3>
             <div class="form-grid">
-              <el-form-item label="服务地址" prop="apiBaseUrl" class="form-span-2">
-                <el-input v-model.trim="form.apiBaseUrl" maxlength="500" placeholder="https://api.example.com/v1" />
+              <el-form-item :label="isAntDigitalProvider ? '流式网关地址' : '服务地址'" prop="apiBaseUrl" class="form-span-2">
+                <el-input
+                  v-model.trim="form.apiBaseUrl"
+                  maxlength="500"
+                  :placeholder="isAntDigitalProvider ? 'https://stream-openapi.antdigital.com/gateway-stream.do' : 'https://api.example.com/v1'"
+                />
               </el-form-item>
-              <el-form-item label="接口密钥">
+              <template v-if="isAntDigitalProvider">
+                <el-form-item label="Access Key (AK)">
+                  <el-input
+                    v-model.trim="form.antAccessKey"
+                    maxlength="256"
+                    :placeholder="dialogMode === 'edit' && form.antAccessKeyMasked ? `已保存（${form.antAccessKeyMasked}），留空保持不变…` : '输入蚂蚁数科 AK…'"
+                  />
+                </el-form-item>
+                <el-form-item label="Secret Key (SK)">
+                  <el-input
+                    v-model.trim="form.antSecretKey"
+                    show-password
+                    maxlength="512"
+                    :placeholder="dialogMode === 'edit' && form.antSecretKeyMasked ? `已保存（${form.antSecretKeyMasked}），留空保持不变…` : '输入蚂蚁数科 SK…'"
+                  />
+                </el-form-item>
+                <el-form-item label="租户编码 (custom_code)">
+                  <el-input v-model.trim="form.antCustomCode" maxlength="128" placeholder="输入蚂蚁数科租户编码…" />
+                </el-form-item>
+                <el-form-item label="产品实例 ID">
+                  <el-input v-model.trim="form.antProductInstanceId" maxlength="128" placeholder="intellidoctor-skmedisaas-prod" />
+                </el-form-item>
+                <el-form-item label="产品码 (_prod_code)">
+                  <el-input v-model.trim="form.antProdCode" maxlength="64" placeholder="SKINTELLIDOCTOR" />
+                </el-form-item>
+                <el-form-item label="实例参数驼峰传输">
+                  <el-switch v-model="form.antProductInstanceCamel" />
+                  <p class="form-hint">开启传 `productInstanceId`，关闭传 `product_instance_id`。</p>
+                </el-form-item>
+              </template>
+              <el-form-item v-else label="接口密钥">
                 <el-input v-model.trim="form.apiKey" show-password maxlength="1000" />
               </el-form-item>
               <el-form-item label="模型名称" prop="modelName">
-                <el-input v-model.trim="form.modelName" maxlength="128" placeholder="例如 gpt-4o-mini" />
+                <el-input
+                  v-model.trim="form.modelName"
+                  maxlength="128"
+                  :placeholder="isAntDigitalProvider ? 'DTMedicus-LLM' : '例如 gpt-4o-mini'"
+                />
               </el-form-item>
               <el-form-item label="chatFast 模型名称">
                 <el-input v-model.trim="form.fastModelName" maxlength="128" placeholder="留空则回退主模型…" />
@@ -103,6 +159,9 @@
             <div class="test-connection-row">
               <el-button type="primary" plain :loading="testingConnection" @click="testConnection">
                 {{ testingConnection ? '测试中…' : '测试连接' }}
+              </el-button>
+              <el-button v-if="isAntDigitalProvider" plain @click="applyAntDigitalDefaults(true)">
+                填入蚂蚁默认值
               </el-button>
               <span v-if="testResult" :class="['test-connection-result', testResult.success ? 'success' : 'error']">
                 {{ testResult.message }}
@@ -319,6 +378,16 @@ const DEFAULT_DASHSCOPE_REALTIME_MODEL = 'qwen-audio-3.0-asr-flash-streaming'
 const LEGACY_DASHSCOPE_REALTIME_MODEL = 'paraformer-realtime-v2'
 const DEFAULT_FUNASR_REALTIME_MODEL = 'funasr-2pass'
 const DEFAULT_DASHSCOPE_BASE_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+const DEFAULT_MAIN_PROVIDER = 'openai-compatible'
+const ANTDIGITAL_MAIN_PROVIDER = 'antdigital-llm'
+const DEFAULT_ANTDIGITAL_GATEWAY_URL = 'https://stream-openapi.antdigital.com/gateway-stream.do'
+const DEFAULT_ANTDIGITAL_MODEL = 'DTMedicus-LLM'
+const DEFAULT_ANTDIGITAL_INSTANCE_ID = 'intellidoctor-skmedisaas-prod'
+const DEFAULT_ANTDIGITAL_PROD_CODE = 'SKINTELLIDOCTOR'
+const MAIN_PROVIDER_OPTIONS = [
+  { value: DEFAULT_MAIN_PROVIDER, label: 'OpenAI 兼容接口 (openai-compatible)' },
+  { value: ANTDIGITAL_MAIN_PROVIDER, label: '蚂蚁数科大模型 (antdigital-llm)' }
+]
 const DEFAULT_SPEECH_PROVIDER = 'openai-compatible'
 const ALIYUN_SPEECH_PROVIDER = 'aliyun-dashscope'
 const FUNASR_SPEECH_PROVIDER = 'funasr-websocket'
@@ -377,9 +446,17 @@ function createDefaultForm() {
     idConfig: '',
     cdConfig: '',
     naConfig: '',
-    provider: '',
+    provider: DEFAULT_MAIN_PROVIDER,
     apiBaseUrl: '',
     apiKey: '',
+    antAccessKey: '',
+    antSecretKey: '',
+    antAccessKeyMasked: '',
+    antSecretKeyMasked: '',
+    antCustomCode: '',
+    antProductInstanceId: DEFAULT_ANTDIGITAL_INSTANCE_ID,
+    antProdCode: DEFAULT_ANTDIGITAL_PROD_CODE,
+    antProductInstanceCamel: true,
     modelName: '',
     fastModelName: '',
     enableThinking: false,
@@ -435,6 +512,7 @@ export default {
       testResult: null,
       realtimeSpeechTestResult: null,
       batchSpeechTestResult: null,
+      mainProviderOptions: MAIN_PROVIDER_OPTIONS,
       speechProviderOptions: SPEECH_PROVIDER_OPTIONS,
       statusOptions: configStatusOptions,
       form: createDefaultForm(),
@@ -449,6 +527,9 @@ export default {
     dialogTitle() {
       return this.dialogMode === 'create' ? '新增配置' : '编辑配置'
     },
+    isAntDigitalProvider() {
+      return String(this.form.provider || '').trim().toLowerCase() === ANTDIGITAL_MAIN_PROVIDER
+    },
     speechProviderHint() {
       const provider = normalizeSpeechProvider(this.form.speechProvider)
       const option = SPEECH_PROVIDER_OPTIONS.find(item => item.value === provider)
@@ -456,6 +537,9 @@ export default {
     },
     speechApiKeyHint() {
       const provider = normalizeSpeechProvider(this.form.speechProvider)
+      if (this.isAntDigitalProvider) {
+        return '主模型为蚂蚁数科时，语音服务必须单独配置密钥，不复用主模型凭据。'
+      }
       if (provider === ALIYUN_SPEECH_PROVIDER) {
         return '用于 DashScope 实时识别和整段转写；留空则复用主模型密钥。'
       }
@@ -591,6 +675,56 @@ export default {
     isEnabled(row) {
       return row && row.sdStatus === '1'
     },
+    isAntDigitalRow(row) {
+      return Boolean(row && String(row.provider || '').trim().toLowerCase() === ANTDIGITAL_MAIN_PROVIDER)
+    },
+    applyAntDigitalDefaults(notify) {
+      this.form.apiBaseUrl = DEFAULT_ANTDIGITAL_GATEWAY_URL
+      this.form.modelName = DEFAULT_ANTDIGITAL_MODEL
+      this.form.fastModelName = ''
+      this.form.antProductInstanceId = DEFAULT_ANTDIGITAL_INSTANCE_ID
+      this.form.antProdCode = DEFAULT_ANTDIGITAL_PROD_CODE
+      this.form.antProductInstanceCamel = true
+      this.testResult = null
+      if (notify) {
+        this.$message.success('已填入蚂蚁数科默认网关地址、模型名称与实例参数')
+      }
+    },
+    handleMainProviderChange(value) {
+      const normalized = String(value || '').trim().toLowerCase()
+      if (normalized === ANTDIGITAL_MAIN_PROVIDER) {
+        const changed = []
+        if (!this.form.apiBaseUrl || !/gateway-stream\.do$/i.test(this.form.apiBaseUrl)) {
+          this.form.apiBaseUrl = DEFAULT_ANTDIGITAL_GATEWAY_URL
+          changed.push('流式网关地址')
+        }
+        if (!this.form.modelName || this.form.modelName !== DEFAULT_ANTDIGITAL_MODEL) {
+          this.form.modelName = DEFAULT_ANTDIGITAL_MODEL
+          changed.push('模型名称')
+        }
+        if (this.form.fastModelName && this.form.fastModelName !== DEFAULT_ANTDIGITAL_MODEL) {
+          this.form.fastModelName = ''
+          changed.push('已清空旧 chatFast 模型')
+        }
+        if (!this.form.antProductInstanceId) {
+          this.form.antProductInstanceId = DEFAULT_ANTDIGITAL_INSTANCE_ID
+        }
+        if (!this.form.antProdCode) {
+          this.form.antProdCode = DEFAULT_ANTDIGITAL_PROD_CODE
+        }
+        if (changed.length > 0) {
+          this.$message.info(`已自动调整蚂蚁数科默认配置：${changed.join('、')}`)
+        }
+      } else if (normalized === DEFAULT_MAIN_PROVIDER) {
+        if (this.form.apiBaseUrl === DEFAULT_ANTDIGITAL_GATEWAY_URL) {
+          this.form.apiBaseUrl = ''
+        }
+        if (this.form.modelName === DEFAULT_ANTDIGITAL_MODEL) {
+          this.form.modelName = ''
+        }
+      }
+      this.testResult = null
+    },
     resolveScope(row) {
       return resolveScopeLabel(row, this.orgMap, this.regionMap)
     },
@@ -640,9 +774,17 @@ export default {
         idConfig: row.idConfig,
         cdConfig: row.cdConfig || '',
         naConfig: row.naConfig || '',
-        provider: row.provider || '',
+        provider: row.provider || DEFAULT_MAIN_PROVIDER,
         apiBaseUrl: row.apiBaseUrl || '',
         apiKey: '',
+        antAccessKey: '',
+        antSecretKey: '',
+        antAccessKeyMasked: row.antAccessKeyMasked || '',
+        antSecretKeyMasked: row.antSecretKeyMasked || '',
+        antCustomCode: row.antCustomCode || '',
+        antProductInstanceId: row.antProductInstanceId || DEFAULT_ANTDIGITAL_INSTANCE_ID,
+        antProdCode: row.antProdCode || DEFAULT_ANTDIGITAL_PROD_CODE,
+        antProductInstanceCamel: row.antProductInstanceCamel !== false,
         modelName: row.modelName || '',
         fastModelName: row.fastModelName || '',
         enableThinking: Boolean(row.enableThinking),
@@ -723,9 +865,17 @@ export default {
       try {
         const payload = {
           idConfig: this.form.idConfig || undefined,
+          provider: this.form.provider,
           apiBaseUrl: this.form.apiBaseUrl,
           apiKey: this.form.apiKey,
-          modelName: this.form.modelName
+          antAccessKey: this.form.antAccessKey,
+          antSecretKey: this.form.antSecretKey,
+          antCustomCode: this.form.antCustomCode,
+          antProductInstanceId: this.form.antProductInstanceId,
+          antProdCode: this.form.antProdCode,
+          antProductInstanceCamel: this.form.antProductInstanceCamel,
+          modelName: this.form.modelName,
+          enableThinking: this.form.enableThinking
         }
         const result = await http.post('/admin/api/configs/test', payload)
         this.testResult = {
@@ -748,6 +898,7 @@ export default {
         : DEFAULT_AUDIO_MODEL)
       return {
         idConfig: this.form.idConfig || undefined,
+        provider: this.form.provider,
         apiBaseUrl: this.form.apiBaseUrl,
         apiKey: this.form.apiKey,
         audioBaseUrl: this.form.audioBaseUrl,
@@ -817,6 +968,12 @@ export default {
             provider: this.form.provider,
             apiBaseUrl: this.form.apiBaseUrl,
             apiKey: this.form.apiKey,
+            antAccessKey: this.form.antAccessKey,
+            antSecretKey: this.form.antSecretKey,
+            antCustomCode: this.form.antCustomCode,
+            antProductInstanceId: this.form.antProductInstanceId,
+            antProdCode: this.form.antProdCode,
+            antProductInstanceCamel: this.form.antProductInstanceCamel,
             modelName: this.form.modelName,
             fastModelName: this.form.fastModelName,
             enableThinking: this.form.enableThinking,
@@ -881,6 +1038,12 @@ export default {
         provider: row.provider || '',
         apiBaseUrl: row.apiBaseUrl || '',
         apiKey: '',
+        antAccessKey: '',
+        antSecretKey: '',
+        antCustomCode: row.antCustomCode || '',
+        antProductInstanceId: row.antProductInstanceId || '',
+        antProdCode: row.antProdCode || '',
+        antProductInstanceCamel: row.antProductInstanceCamel !== false,
         modelName: row.modelName || '',
         fastModelName: row.fastModelName || '',
         enableThinking: Boolean(row.enableThinking),

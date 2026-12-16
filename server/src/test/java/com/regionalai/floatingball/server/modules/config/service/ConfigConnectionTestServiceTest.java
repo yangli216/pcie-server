@@ -109,4 +109,50 @@ class ConfigConnectionTestServiceTest {
 
         assertEquals("该模型仅支持实时 WebSocket，请将它填写到“实时识别模型”；批量转写模型请使用 qwen3-asr-flash", ex.getMessage());
     }
+
+    @Test
+    void mainModelTestShouldSupportAntDigitalWithSavedCredentialsFallback() {
+        com.regionalai.floatingball.server.modules.config.dto.ProviderConfigPayload payload =
+            new com.regionalai.floatingball.server.modules.config.dto.ProviderConfigPayload();
+        payload.setAccessKey("saved-ak");
+        payload.setSecretKey("saved-sk");
+        payload.setCustomCode("BXLYFNGB");
+        payload.setProductInstanceId("intellidoctor-skmedisaas-prod");
+        payload.setProdCode("SKINTELLIDOCTOR");
+        payload.setProductInstanceCamel(Boolean.TRUE);
+
+        AiConfig existing = new AiConfig();
+        existing.setProvider("antdigital-llm");
+        existing.setProviderConfigEncrypted(payload.encrypt(aesUtils));
+        when(aiConfigMapper.selectById("CFG-ANT")).thenReturn(existing);
+        when(aiProxyService.testAntDigitalChatConnection(
+            org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.eq("DTMedicus-LLM"),
+            org.mockito.ArgumentMatchers.eq(false)
+        )).thenReturn("测试成功");
+
+        AiConfigSaveRequest request = new AiConfigSaveRequest();
+        request.setIdConfig("CFG-ANT");
+        request.setProvider("antdigital-llm");
+        request.setApiBaseUrl("https://stream-openapi.antdigital.com/gateway-stream.do");
+        request.setModelName("DTMedicus-LLM");
+
+        AiConfigTestResult result = service.testMainModel(request);
+
+        assertEquals("测试成功", result.getMessage());
+        assertEquals("DTMedicus-LLM", result.getModelName());
+    }
+
+    @Test
+    void batchSpeechTestShouldNotFallbackToMainApiKeyWhenMainProviderIsAntDigital() {
+        AiConfigSaveRequest request = new AiConfigSaveRequest();
+        request.setProvider("antdigital-llm");
+        request.setApiKey("should-not-reuse");
+        request.setSpeechProvider("aliyun-dashscope");
+        request.setAudioBaseUrl("https://dashscope.aliyuncs.com/compatible-mode/v1");
+        request.setAudioModel("qwen3-asr-flash");
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.testBatchSpeech(request));
+        assertEquals("请先填写语音服务密钥", ex.getMessage());
+    }
 }

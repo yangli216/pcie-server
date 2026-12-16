@@ -143,6 +143,7 @@ CREATE TABLE c_ai_config (
     provider                 VARCHAR2(32),
     api_base_url             VARCHAR2(500),
     api_key_encrypted        VARCHAR2(1000),
+    provider_config_encrypted CLOB,
     model_name               VARCHAR2(128),
     fast_model_name          VARCHAR2(128),
     enable_thinking          CHAR(1) DEFAULT '0' NOT NULL,
@@ -179,6 +180,7 @@ COMMENT ON COLUMN c_ai_config.na_config IS '配置名称';
 COMMENT ON COLUMN c_ai_config.provider IS '服务提供商';
 COMMENT ON COLUMN c_ai_config.api_base_url IS '模型接口基础地址';
 COMMENT ON COLUMN c_ai_config.api_key_encrypted IS '加密后的接口密钥';
+COMMENT ON COLUMN c_ai_config.provider_config_encrypted IS '加密后的服务商扩展配置JSON';
 COMMENT ON COLUMN c_ai_config.model_name IS '模型名称';
 COMMENT ON COLUMN c_ai_config.fast_model_name IS 'chatFast 独立模型名称';
 COMMENT ON COLUMN c_ai_config.enable_thinking IS '是否启用思考模式';

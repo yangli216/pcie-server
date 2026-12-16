@@ -11,6 +11,7 @@ import com.regionalai.floatingball.server.modules.audit.service.AuditService;
 import com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig;
 import com.regionalai.floatingball.server.modules.config.service.ConfigService;
 import com.regionalai.floatingball.server.modules.device.entity.AiDevice;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,6 +62,7 @@ public class AiProxyService {
     private final ObjectMapper objectMapper;
     private final OutboundSecurityService outboundSecurityService;
     private final Executor aiStreamExecutor;
+    private final AntDigitalLlmClient antDigitalLlmClient;
 
     public AiProxyService(ConfigService configService,
                           AuditService auditService,
@@ -68,12 +70,32 @@ public class AiProxyService {
                           ObjectMapper objectMapper,
                           OutboundSecurityService outboundSecurityService,
                           @Qualifier("aiStreamExecutor") Executor aiStreamExecutor) {
+        this(
+            configService,
+            auditService,
+            restTemplate,
+            objectMapper,
+            outboundSecurityService,
+            aiStreamExecutor,
+            new AntDigitalLlmClient(objectMapper, outboundSecurityService, restTemplate)
+        );
+    }
+
+    @Autowired
+    public AiProxyService(ConfigService configService,
+                          AuditService auditService,
+                          RestTemplate restTemplate,
+                          ObjectMapper objectMapper,
+                          OutboundSecurityService outboundSecurityService,
+                          @Qualifier("aiStreamExecutor") Executor aiStreamExecutor,
+                          AntDigitalLlmClient antDigitalLlmClient) {
         this.configService = configService;
         this.auditService = auditService;
         this.restTemplate = restTemplate;
         this.objectMapper = objectMapper;
         this.outboundSecurityService = outboundSecurityService;
         this.aiStreamExecutor = aiStreamExecutor;
+        this.antDigitalLlmClient = antDigitalLlmClient;
     }
 
     public String chat(AiDevice device, ChatRequest request) {
@@ -83,11 +105,26 @@ public class AiProxyService {
 
     public void validateChatConfig(AiDevice device, ChatRequest request) {
         UpstreamChatConfig upstreamConfig = resolveChatConfig(device, request);
+        if (upstreamConfig.isAntDigital()) {
+            antDigitalLlmClient.validateGatewayUrl(upstreamConfig.getAntDigitalConfig(), "ai-chat");
+            return;
+        }
         outboundSecurityService.validateHttpUrl(upstreamConfig.getBaseUrl() + "/chat/completions", "ai-chat");
     }
 
     public String testChatConnection(String baseUrl, String apiKey, String model, boolean enableThinking) {
         UpstreamChatConfig upstreamConfig = new UpstreamChatConfig("manual-test", trimRightSlash(baseUrl), apiKey, model, enableThinking);
+        Map<String, Object> userMessage = new LinkedHashMap<String, Object>();
+        userMessage.put("role", "user");
+        userMessage.put("content", "您好，这是一条连通性测试消息，请只回复“测试成功”。");
+        return chatOnce(upstreamConfig, Collections.<Map<String, Object>>singletonList(userMessage));
+    }
+
+    public String testAntDigitalChatConnection(AntDigitalLlmClient.AntDigitalRequestConfig antConfig,
+                                               String model,
+                                               boolean enableThinking) {
+        antDigitalLlmClient.validateConfig(antConfig);
+        UpstreamChatConfig upstreamConfig = UpstreamChatConfig.forAntDigital(antConfig, model, enableThinking);
         Map<String, Object> userMessage = new LinkedHashMap<String, Object>();
         userMessage.put("role", "user");
         userMessage.put("content", "您好，这是一条连通性测试消息，请只回复“测试成功”。");
@@ -233,61 +270,78 @@ public class AiProxyService {
         OutboundCall outboundCall = null;
 
         try {
-            log.info("ai chat request. model={}, baseUrl={}, stream=false", upstreamConfig.getModel(), upstreamConfig.getBaseUrl());
+            log.info("ai chat request. provider={}, model={}, baseUrl={}, stream=false",
+                upstreamConfig.getProvider(), upstreamConfig.getModel(), upstreamConfig.getBaseUrl());
 
             StringBuilder responseTextBuilder = new StringBuilder();
             String[] rawLogHolder = new String[1];
-            outboundCall = outboundSecurityService.acquireHttp(upstreamConfig.getBaseUrl() + "/chat/completions", "ai-chat");
-            final OutboundCall activeOutboundCall = outboundCall;
+            if (upstreamConfig.isAntDigital()) {
+                AntDigitalLlmClient.ChatOnceResult antResult = antDigitalLlmClient.chatOnce(
+                    upstreamConfig.getAntDigitalConfig(), payload, "ai-chat");
+                String text = antResult.getContent();
+                if (!StringUtils.hasText(text) && antResult.getCompletionNode() != null) {
+                    text = antResult.getCompletionNode().toString();
+                }
+                if (!StringUtils.hasText(text)) {
+                    throw new BusinessException("AI 响应为空");
+                }
+                responseTextBuilder.append(text);
+                rawLogHolder[0] = antResult.getCompletionNode() != null
+                    ? antResult.getCompletionNode().toString()
+                    : antResult.getRawBody();
+            } else {
+                outboundCall = outboundSecurityService.acquireHttp(upstreamConfig.getBaseUrl() + "/chat/completions", "ai-chat");
+                final OutboundCall activeOutboundCall = outboundCall;
 
-            restTemplate.execute(
-                activeOutboundCall.getUrl(),
-                HttpMethod.POST,
-                requestCallback -> {
-                    requestCallback.getHeaders().setContentType(MediaType.APPLICATION_JSON);
-                    requestCallback.getHeaders().setBearerAuth(upstreamConfig.getApiKey());
-                    objectMapper.writeValue(requestCallback.getBody(), payload);
-                },
-                response -> {
-                    String rawBody = readFully(response.getBody());
-                    if (rawBody == null || rawBody.trim().isEmpty()) {
-                        throw new BusinessException("AI 响应为空");
-                    }
-                    rawLogHolder[0] = rawBody;
+                restTemplate.execute(
+                    activeOutboundCall.getUrl(),
+                    HttpMethod.POST,
+                    requestCallback -> {
+                        requestCallback.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+                        requestCallback.getHeaders().setBearerAuth(upstreamConfig.getApiKey());
+                        objectMapper.writeValue(requestCallback.getBody(), payload);
+                    },
+                    response -> {
+                        String rawBody = readFully(response.getBody());
+                        if (rawBody == null || rawBody.trim().isEmpty()) {
+                            throw new BusinessException("AI 响应为空");
+                        }
+                        rawLogHolder[0] = rawBody;
 
-                    MediaType ct = response.getHeaders().getContentType();
-                    boolean declaredSse = ct != null && MediaType.TEXT_EVENT_STREAM.includes(ct);
-                    boolean hasDataPrefix = rawBody.contains("data:");
+                        MediaType ct = response.getHeaders().getContentType();
+                        boolean declaredSse = ct != null && MediaType.TEXT_EVENT_STREAM.includes(ct);
+                        boolean hasDataPrefix = rawBody.contains("data:");
 
-                    if (declaredSse && hasDataPrefix) {
-                        for (String line : rawBody.split("\n")) {
-                            String trimmed = line.trim();
-                            if (trimmed.startsWith("data:")) {
-                                String data = trimmed.substring(5).trim();
-                                if ("[DONE]".equals(data)) {
-                                    break;
-                                }
-                                String content = extractSseContent(data);
-                                if (content != null) {
-                                    responseTextBuilder.append(content);
+                        if (declaredSse && hasDataPrefix) {
+                            for (String line : rawBody.split("\n")) {
+                                String trimmed = line.trim();
+                                if (trimmed.startsWith("data:")) {
+                                    String data = trimmed.substring(5).trim();
+                                    if ("[DONE]".equals(data)) {
+                                        break;
+                                    }
+                                    String content = extractSseContent(data);
+                                    if (content != null) {
+                                        responseTextBuilder.append(content);
+                                    }
                                 }
                             }
+                        } else {
+                            try {
+                                JsonNode jsonNode = objectMapper.readTree(rawBody);
+                                JsonNode contentNode = jsonNode.path("choices").path(0).path("message").path("content");
+                                String text = contentNode.isMissingNode() ? jsonNode.toString() : contentNode.asText();
+                                responseTextBuilder.append(text);
+                                rawLogHolder[0] = jsonNode.toString();
+                            } catch (IOException e) {
+                                throw new RuntimeException("AI 响应 JSON 解析失败: " + e.getMessage(), e);
+                            }
                         }
-                    } else {
-                        try {
-                            JsonNode jsonNode = objectMapper.readTree(rawBody);
-                            JsonNode contentNode = jsonNode.path("choices").path(0).path("message").path("content");
-                            String text = contentNode.isMissingNode() ? jsonNode.toString() : contentNode.asText();
-                            responseTextBuilder.append(text);
-                            rawLogHolder[0] = jsonNode.toString();
-                        } catch (IOException e) {
-                            throw new RuntimeException("AI 响应 JSON 解析失败: " + e.getMessage(), e);
-                        }
+                        return null;
                     }
-                    return null;
-                }
-            );
-            activeOutboundCall.success();
+                );
+                activeOutboundCall.success();
+            }
 
             String responseText = responseTextBuilder.toString();
             String rawLog = rawLogHolder[0] != null ? rawLogHolder[0] : responseText;
@@ -354,7 +408,7 @@ public class AiProxyService {
 
     public SseEmitter chatStream(AiDevice device, ChatRequest request) {
         UpstreamChatConfig upstreamConfig = resolveChatConfig(device, request);
-        SseEmitter emitter = new SseEmitter(120000L);
+        SseEmitter emitter = new SseEmitter(upstreamConfig.isAntDigital() ? 185000L : 120000L);
         AiCallTiming timing = AiCallTiming.start();
         try {
             aiStreamExecutor.execute(() -> streamChat(device, request, upstreamConfig, emitter, timing));
@@ -392,6 +446,20 @@ public class AiProxyService {
         StringBuilder responseTextBuilder = new StringBuilder();
         OutboundCall outboundCall = null;
         try {
+            if (upstreamConfig.isAntDigital()) {
+                StreamForwardResult result = streamAntDigitalChat(upstreamConfig, payload, emitter, responseTextBuilder, timing);
+                log.info("ai chat stream completed. provider={}, model={}, responseLength={}, firstTokenMs={}, durationMs={}",
+                    upstreamConfig.getProvider(), upstreamConfig.getModel(), result.responseText.length(), timing.getFirstTokenMs(), timing.durationMs());
+                auditService.saveSystemLog(
+                    device,
+                    "ai_proxy",
+                    "ai",
+                    resolveChatAuditAction(request, "chat_stream"),
+                    buildChatLogPayload(request, upstreamConfig, payload, result.responseText, result.errorMessage, null, "chat_stream", timing),
+                    !StringUtils.hasText(result.errorMessage)
+                );
+                return;
+            }
             outboundCall = outboundSecurityService.acquireHttp(upstreamConfig.getBaseUrl() + "/chat/completions", "ai-chat-stream");
             final OutboundCall activeOutboundCall = outboundCall;
             restTemplate.execute(
@@ -517,6 +585,63 @@ public class AiProxyService {
         }
         emitter.complete();
         return new StreamForwardResult(responseTextBuilder.toString(), errorMessage);
+    }
+
+    private StreamForwardResult streamAntDigitalChat(UpstreamChatConfig upstreamConfig,
+                                                     Map<String, Object> payload,
+                                                     SseEmitter emitter,
+                                                     StringBuilder responseTextBuilder,
+                                                     AiCallTiming timing) {
+        final boolean[] receivedDone = new boolean[]{false};
+        final String[] errorMessage = new String[]{null};
+        antDigitalLlmClient.chatStream(
+            upstreamConfig.getAntDigitalConfig(),
+            payload,
+            "ai-chat-stream",
+            sseLine -> {
+                if (receivedDone[0] || !StringUtils.hasText(sseLine)) {
+                    return;
+                }
+                String trimmed = sseLine.trim();
+                String data = trimmed.startsWith("data:") ? trimmed.substring(5).trim() : trimmed;
+                if (data.isEmpty()) {
+                    return;
+                }
+                if (!"[DONE]".equals(data)) {
+                    timing.markFirstToken();
+                }
+                try {
+                    emitter.send(SseEmitter.event().data(data));
+                } catch (IOException ex) {
+                    throw new RuntimeException("发送流式响应失败: " + ex.getMessage(), ex);
+                }
+                String content = extractSseContent(data);
+                if (content != null) {
+                    responseTextBuilder.append(content);
+                }
+                String currentErrorMessage = extractSseErrorMessage(data);
+                if (StringUtils.hasText(currentErrorMessage)) {
+                    errorMessage[0] = currentErrorMessage;
+                }
+                if ("[DONE]".equals(data)) {
+                    receivedDone[0] = true;
+                }
+            }
+        );
+
+        if (!receivedDone[0]) {
+            if (responseTextBuilder.length() > 0) {
+                try {
+                    emitter.send(SseEmitter.event().data("[DONE]"));
+                } catch (IOException ex) {
+                    throw new RuntimeException("发送流式结束帧失败: " + ex.getMessage(), ex);
+                }
+            } else {
+                throw new BusinessException("AI 流式响应未正常结束");
+            }
+        }
+        emitter.complete();
+        return new StreamForwardResult(responseTextBuilder.toString(), errorMessage[0]);
     }
 
     private void sendErrorFrame(SseEmitter emitter, String message) {
@@ -1208,11 +1333,19 @@ public class AiProxyService {
         ResolvedAiConfig resolved = configService.resolveByDevice(device);
         String profile = request == null ? null : request.getConfigProfile();
         if ("fast".equalsIgnoreCase(profile)) {
+            String fastModel = StringUtils.hasText(resolved.getFastModel()) ? resolved.getFastModel() : resolved.getModel();
+            if (resolved.isAntDigitalLlm()) {
+                return UpstreamChatConfig.forAntDigital(
+                    resolved.toAntDigitalRequestConfig(),
+                    fastModel,
+                    Boolean.TRUE.equals(resolved.getEnableThinking())
+                );
+            }
             return new UpstreamChatConfig(
                 resolved.getProvider(),
                 resolved.getBaseUrl(),
                 resolved.getApiKey(),
-                StringUtils.hasText(resolved.getFastModel()) ? resolved.getFastModel() : resolved.getModel(),
+                fastModel,
                 Boolean.TRUE.equals(resolved.getEnableThinking())
             );
         }
@@ -1220,11 +1353,28 @@ public class AiProxyService {
             if (!Boolean.TRUE.equals(resolved.getReviewerEnabled())) {
                 throw new BusinessException("当前设备未开启独立审查 AI");
             }
+            boolean hasIndependentReviewer = StringUtils.hasText(resolved.getReviewerBaseUrl())
+                || StringUtils.hasText(resolved.getReviewerApiKey());
+            String reviewerModel = StringUtils.hasText(resolved.getReviewerModel()) ? resolved.getReviewerModel() : resolved.getModel();
+            if (!hasIndependentReviewer && resolved.isAntDigitalLlm()) {
+                return UpstreamChatConfig.forAntDigital(
+                    resolved.toAntDigitalRequestConfig(),
+                    reviewerModel,
+                    Boolean.TRUE.equals(resolved.getEnableThinking())
+                );
+            }
             return new UpstreamChatConfig(
-                resolved.getProvider(),
+                hasIndependentReviewer ? "openai-compatible" : resolved.getProvider(),
                 StringUtils.hasText(resolved.getReviewerBaseUrl()) ? resolved.getReviewerBaseUrl() : resolved.getBaseUrl(),
                 StringUtils.hasText(resolved.getReviewerApiKey()) ? resolved.getReviewerApiKey() : resolved.getApiKey(),
-                StringUtils.hasText(resolved.getReviewerModel()) ? resolved.getReviewerModel() : resolved.getModel(),
+                reviewerModel,
+                Boolean.TRUE.equals(resolved.getEnableThinking())
+            );
+        }
+        if (resolved.isAntDigitalLlm()) {
+            return UpstreamChatConfig.forAntDigital(
+                resolved.toAntDigitalRequestConfig(),
+                resolved.getModel(),
                 Boolean.TRUE.equals(resolved.getEnableThinking())
             );
         }
@@ -1244,6 +1394,7 @@ public class AiProxyService {
         private final String apiKey;
         private final String model;
         private final boolean enableThinking;
+        private final AntDigitalLlmClient.AntDigitalRequestConfig antDigitalConfig;
 
         private UpstreamChatConfig(String provider, String baseUrl, String apiKey, String model, boolean enableThinking) {
             if (!StringUtils.hasText(baseUrl)) {
@@ -1260,6 +1411,38 @@ public class AiProxyService {
             this.apiKey = apiKey;
             this.model = model;
             this.enableThinking = enableThinking;
+            this.antDigitalConfig = null;
+        }
+
+        private UpstreamChatConfig(AntDigitalLlmClient.AntDigitalRequestConfig antDigitalConfig,
+                                   String model,
+                                   boolean enableThinking) {
+            if (antDigitalConfig == null || !StringUtils.hasText(antDigitalConfig.getGatewayUrl())) {
+                throw new BusinessException("未配置蚂蚁数科流式网关地址");
+            }
+            if (!StringUtils.hasText(model)) {
+                throw new BusinessException("未配置 AI 模型");
+            }
+            this.provider = AntDigitalLlmClient.PROVIDER_ID;
+            this.baseUrl = antDigitalConfig.getGatewayUrl().trim();
+            this.apiKey = null;
+            this.model = model;
+            this.enableThinking = enableThinking;
+            this.antDigitalConfig = antDigitalConfig;
+        }
+
+        private static UpstreamChatConfig forAntDigital(AntDigitalLlmClient.AntDigitalRequestConfig antDigitalConfig,
+                                                        String model,
+                                                        boolean enableThinking) {
+            return new UpstreamChatConfig(antDigitalConfig, model, enableThinking);
+        }
+
+        public boolean isAntDigital() {
+            return antDigitalConfig != null && AntDigitalLlmClient.isAntDigitalProvider(provider);
+        }
+
+        public AntDigitalLlmClient.AntDigitalRequestConfig getAntDigitalConfig() {
+            return antDigitalConfig;
         }
 
         public String getBaseUrl() {

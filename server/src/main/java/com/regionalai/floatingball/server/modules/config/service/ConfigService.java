@@ -9,9 +9,11 @@ import com.regionalai.floatingball.server.common.api.PageRequest;
 import com.regionalai.floatingball.server.common.exception.BusinessException;
 import com.regionalai.floatingball.server.common.util.AesUtils;
 import com.regionalai.floatingball.server.common.util.MaskingUtils;
+import com.regionalai.floatingball.server.modules.ai.service.AntDigitalLlmClient;
 import com.regionalai.floatingball.server.modules.config.dto.AiConfigSaveRequest;
 import com.regionalai.floatingball.server.modules.config.dto.AiConfigView;
 import com.regionalai.floatingball.server.modules.config.dto.BootstrapVO;
+import com.regionalai.floatingball.server.modules.config.dto.ProviderConfigPayload;
 import com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig;
 import com.regionalai.floatingball.server.modules.config.entity.AiConfig;
 import com.regionalai.floatingball.server.modules.config.mapper.AiConfigMapper;
@@ -128,7 +130,7 @@ public class ConfigService {
     }
 
     public AiConfigView save(AiConfigSaveRequest request) {
-        validateSaveRequest(request);
+        validateSaveRequest(request, null);
         AiConfig config = new AiConfig();
         mergeSaveRequest(config, request, null);
         config.setFgActive("1");
@@ -145,7 +147,7 @@ public class ConfigService {
         if (existing == null) {
             throw new BusinessException("配置不存在");
         }
-        validateSaveRequest(request);
+        validateSaveRequest(request, existing);
         mergeSaveRequest(existing, request, existing);
         aiConfigMapper.updateById(existing);
         log.info("ai config updated. configId={}, naConfig={}", idConfig, existing.getNaConfig());
@@ -214,9 +216,51 @@ public class ConfigService {
         } else if (existing != null) {
             target.setPmphaiAppSecretEncrypted(existing.getPmphaiAppSecretEncrypted());
         }
+        ProviderConfigPayload providerPayload = mergeProviderConfig(request, existing);
+        if (AntDigitalLlmClient.isAntDigitalProvider(request.getProvider()) || providerPayload.hasAntDigitalFields()) {
+            target.setProviderConfigEncrypted(providerPayload.encrypt(aesUtils));
+        } else if (existing != null) {
+            target.setProviderConfigEncrypted(existing.getProviderConfigEncrypted());
+        }
     }
 
-    private void validateSaveRequest(AiConfigSaveRequest request) {
+    private ProviderConfigPayload mergeProviderConfig(AiConfigSaveRequest request, AiConfig existing) {
+        ProviderConfigPayload merged = existing == null
+            ? new ProviderConfigPayload()
+            : ProviderConfigPayload.decrypt(aesUtils, existing.getProviderConfigEncrypted());
+        if (StringUtils.hasText(request.getAntAccessKey())) {
+            merged.setAccessKey(request.getAntAccessKey().trim());
+        }
+        if (StringUtils.hasText(request.getAntSecretKey())) {
+            merged.setSecretKey(request.getAntSecretKey().trim());
+        }
+        if (request.getAntCustomCode() != null) {
+            merged.setCustomCode(request.getAntCustomCode().trim());
+        }
+        if (request.getAntProductInstanceId() != null) {
+            merged.setProductInstanceId(request.getAntProductInstanceId().trim());
+        }
+        if (request.getAntProdCode() != null) {
+            merged.setProdCode(request.getAntProdCode().trim());
+        }
+        if (request.getAntProductInstanceCamel() != null) {
+            merged.setProductInstanceCamel(request.getAntProductInstanceCamel());
+        }
+        if (AntDigitalLlmClient.isAntDigitalProvider(request.getProvider())) {
+            if (!StringUtils.hasText(merged.getProductInstanceId())) {
+                merged.setProductInstanceId(AntDigitalLlmClient.DEFAULT_PRODUCT_INSTANCE_ID);
+            }
+            if (!StringUtils.hasText(merged.getProdCode())) {
+                merged.setProdCode(AntDigitalLlmClient.DEFAULT_PROD_CODE);
+            }
+            if (merged.getProductInstanceCamel() == null) {
+                merged.setProductInstanceCamel(Boolean.TRUE);
+            }
+        }
+        return merged;
+    }
+
+    private void validateSaveRequest(AiConfigSaveRequest request, AiConfig existing) {
         if (request == null) {
             throw new BusinessException("请求体不能为空");
         }
@@ -228,6 +272,21 @@ public class ConfigService {
         }
         if (!StringUtils.hasText(request.getModelName())) {
             throw new BusinessException("模型名称不能为空");
+        }
+        if (AntDigitalLlmClient.isAntDigitalProvider(request.getProvider())) {
+            ProviderConfigPayload merged = mergeProviderConfig(request, existing);
+            if (!StringUtils.hasText(merged.getAccessKey())) {
+                throw new BusinessException("蚂蚁数科 Access Key (AK) 不能为空");
+            }
+            if (!StringUtils.hasText(merged.getSecretKey())) {
+                throw new BusinessException("蚂蚁数科 Secret Key (SK) 不能为空");
+            }
+            if (!StringUtils.hasText(merged.getCustomCode())) {
+                throw new BusinessException("蚂蚁数科租户编码 (custom_code) 不能为空");
+            }
+            if (!StringUtils.hasText(merged.getProductInstanceId())) {
+                throw new BusinessException("蚂蚁数科产品实例 ID 不能为空");
+            }
         }
         if (StringUtils.hasText(request.getFeaturesJson())) {
             try {
@@ -298,7 +357,15 @@ public class ConfigService {
         String apiKey = aesUtils.decrypt(config.getApiKeyEncrypted());
         String audioApiKey = aesUtils.decrypt(config.getAudioApiKeyEncrypted());
         resolved.setApiKey(apiKey);
-        resolved.setAudioApiKey(StringUtils.hasText(audioApiKey) ? audioApiKey : apiKey);
+        boolean antDigital = AntDigitalLlmClient.isAntDigitalProvider(config.getProvider());
+        resolved.setAudioApiKey(StringUtils.hasText(audioApiKey) ? audioApiKey : (antDigital ? null : apiKey));
+        ProviderConfigPayload providerPayload = ProviderConfigPayload.decrypt(aesUtils, config.getProviderConfigEncrypted());
+        resolved.setAntAccessKey(providerPayload.getAccessKey());
+        resolved.setAntSecretKey(providerPayload.getSecretKey());
+        resolved.setAntCustomCode(providerPayload.getCustomCode());
+        resolved.setAntProductInstanceId(providerPayload.resolvedProductInstanceId());
+        resolved.setAntProdCode(providerPayload.resolvedProdCode());
+        resolved.setAntProductInstanceCamel(providerPayload.resolvedProductInstanceCamel());
         resolved.setModel(config.getModelName());
         resolved.setFastModel(StringUtils.hasText(config.getFastModelName()) ? config.getFastModelName() : config.getModelName());
         resolved.setEnableThinking("1".equals(config.getEnableThinking()));
@@ -343,6 +410,13 @@ public class ConfigService {
         view.setProvider(config.getProvider());
         view.setApiBaseUrl(config.getApiBaseUrl());
         view.setApiKeyMasked(MaskingUtils.maskSecret(aesUtils.decrypt(config.getApiKeyEncrypted())));
+        ProviderConfigPayload providerPayload = ProviderConfigPayload.decrypt(aesUtils, config.getProviderConfigEncrypted());
+        view.setAntAccessKeyMasked(MaskingUtils.maskSecret(providerPayload.getAccessKey()));
+        view.setAntSecretKeyMasked(MaskingUtils.maskSecret(providerPayload.getSecretKey()));
+        view.setAntCustomCode(providerPayload.getCustomCode());
+        view.setAntProductInstanceId(providerPayload.getProductInstanceId());
+        view.setAntProdCode(providerPayload.getProdCode());
+        view.setAntProductInstanceCamel(providerPayload.resolvedProductInstanceCamel());
         view.setModelName(config.getModelName());
         view.setFastModelName(config.getFastModelName());
         view.setEnableThinking("1".equals(config.getEnableThinking()));

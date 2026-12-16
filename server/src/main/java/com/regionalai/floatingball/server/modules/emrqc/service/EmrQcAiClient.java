@@ -2,13 +2,16 @@ package com.regionalai.floatingball.server.modules.emrqc.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.regionalai.floatingball.server.common.exception.BusinessException;
 import com.regionalai.floatingball.server.common.exception.ServiceUnavailableException;
 import com.regionalai.floatingball.server.common.outbound.OutboundSecurityService;
+import com.regionalai.floatingball.server.modules.ai.service.AntDigitalLlmClient;
 import com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig;
 import com.regionalai.floatingball.server.modules.emrqc.config.EmrQcProperties;
 import com.regionalai.floatingball.server.modules.emrqc.dto.EmrQcAnalysisVO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -37,10 +40,19 @@ public class EmrQcAiClient {
     private final ObjectMapper objectMapper;
     private final OutboundSecurityService outboundSecurityService;
     private final RestTemplate restTemplate;
+    private final AntDigitalLlmClient antDigitalLlmClient;
 
     public EmrQcAiClient(ObjectMapper objectMapper,
                          OutboundSecurityService outboundSecurityService,
                          EmrQcProperties properties) {
+        this(objectMapper, outboundSecurityService, properties, null);
+    }
+
+    @Autowired
+    public EmrQcAiClient(ObjectMapper objectMapper,
+                         OutboundSecurityService outboundSecurityService,
+                         EmrQcProperties properties,
+                         AntDigitalLlmClient antDigitalLlmClient) {
         this.objectMapper = objectMapper;
         this.outboundSecurityService = outboundSecurityService;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
@@ -48,20 +60,29 @@ public class EmrQcAiClient {
         factory.setConnectTimeout(Math.min(timeout, 30000));
         factory.setReadTimeout(timeout);
         this.restTemplate = new RestTemplate(factory);
+        this.antDigitalLlmClient = antDigitalLlmClient != null
+            ? antDigitalLlmClient
+            : new AntDigitalLlmClient(objectMapper, outboundSecurityService, Math.min(timeout, 30000), timeout);
     }
 
     public Result analyze(ResolvedAiConfig config, String maskedText) {
-        if (config == null || !StringUtils.hasText(config.getBaseUrl())
-            || !StringUtils.hasText(config.getApiKey()) || !StringUtils.hasText(config.getModel())) {
+        if (config == null || !StringUtils.hasText(config.getBaseUrl()) || !StringUtils.hasText(config.getModel())) {
             throw new ServiceUnavailableException("EMR-QC-UNAVAILABLE", "未找到可用的 AI 质控配置，请联系管理员");
         }
-        String endpoint = config.getBaseUrl().replaceAll("/+$", "") + "/chat/completions";
         Map<String, Object> payload = new HashMap<String, Object>();
         payload.put("model", config.getModel());
         payload.put("messages", messages(maskedText));
         payload.put("stream", Boolean.FALSE);
         payload.put("temperature", 0.2);
         payload.put("enable_thinking", Boolean.FALSE);
+
+        if (config.isAntDigitalLlm()) {
+            return analyzeWithAntDigital(config, payload, maskedText);
+        }
+        if (!StringUtils.hasText(config.getApiKey())) {
+            throw new ServiceUnavailableException("EMR-QC-UNAVAILABLE", "未找到可用的 AI 质控配置，请联系管理员");
+        }
+        String endpoint = config.getBaseUrl().replaceAll("/+$", "") + "/chat/completions";
         OutboundSecurityService.OutboundCall call =
             outboundSecurityService.acquireHttp(endpoint, "AI病历质控");
 
@@ -81,13 +102,7 @@ public class EmrQcAiClient {
             }
             JsonNode body = objectMapper.readTree(response.getBody());
             String content = extractContent(body);
-            Result result = parseResult(content);
-            for (EmrQcAnalysisVO.Finding finding : result.getFindings()) {
-                if (StringUtils.hasText(finding.getExcerpt())
-                    && (maskedText == null || !maskedText.contains(finding.getExcerpt()))) {
-                    finding.setExcerpt(null);
-                }
-            }
+            Result result = buildValidatedResult(content, maskedText);
             log.info("emr qc ai succeeded. model={}, durationMs={}", config.getModel(), System.currentTimeMillis() - startedAt);
             return result;
         } catch (ServiceUnavailableException ex) {
@@ -102,6 +117,50 @@ public class EmrQcAiClient {
             log.warn("emr qc ai response parsing failed. model={}", config.getModel(), ex);
             throw new ServiceUnavailableException("EMR-QC-UNAVAILABLE", "AI 质控服务返回内容无法解析，请稍后重试");
         }
+    }
+
+    private Result analyzeWithAntDigital(ResolvedAiConfig config, Map<String, Object> payload, String maskedText) {
+        AntDigitalLlmClient.AntDigitalRequestConfig antConfig = config.toAntDigitalRequestConfig();
+        if (!StringUtils.hasText(antConfig.getAccessKey())
+            || !StringUtils.hasText(antConfig.getSecretKey())
+            || !StringUtils.hasText(antConfig.getCustomCode())
+            || !StringUtils.hasText(antConfig.getProductInstanceId())) {
+            throw new ServiceUnavailableException("EMR-QC-UNAVAILABLE", "未找到可用的 AI 质控配置，请联系管理员");
+        }
+        long startedAt = System.currentTimeMillis();
+        try {
+            AntDigitalLlmClient.ChatOnceResult antResult = antDigitalLlmClient.chatOnce(antConfig, payload, "AI病历质控");
+            String content = antResult.getContent();
+            if (!StringUtils.hasText(content) && antResult.getCompletionNode() != null) {
+                content = extractContent(antResult.getCompletionNode());
+            }
+            if (!StringUtils.hasText(content)) {
+                throw new ServiceUnavailableException("EMR-QC-UNAVAILABLE", "AI 质控服务返回内容为空，请稍后重试");
+            }
+            Result result = buildValidatedResult(content, maskedText);
+            log.info("emr qc ai succeeded. provider={}, model={}, durationMs={}",
+                AntDigitalLlmClient.PROVIDER_ID, config.getModel(), System.currentTimeMillis() - startedAt);
+            return result;
+        } catch (ServiceUnavailableException ex) {
+            throw ex;
+        } catch (BusinessException ex) {
+            log.warn("emr qc antdigital ai call failed. model={}, error={}", config.getModel(), ex.getMessage());
+            throw new ServiceUnavailableException("EMR-QC-UNAVAILABLE", ex.getMessage());
+        } catch (Exception ex) {
+            log.warn("emr qc antdigital ai response parsing failed. model={}", config.getModel(), ex);
+            throw new ServiceUnavailableException("EMR-QC-UNAVAILABLE", "AI 质控服务返回内容无法解析，请稍后重试");
+        }
+    }
+
+    private Result buildValidatedResult(String content, String maskedText) throws Exception {
+        Result result = parseResult(content);
+        for (EmrQcAnalysisVO.Finding finding : result.getFindings()) {
+            if (StringUtils.hasText(finding.getExcerpt())
+                && (maskedText == null || !maskedText.contains(finding.getExcerpt()))) {
+                finding.setExcerpt(null);
+            }
+        }
+        return result;
     }
 
     private List<Map<String, Object>> messages(String maskedText) {

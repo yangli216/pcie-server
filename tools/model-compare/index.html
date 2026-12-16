@@ -1,0 +1,1838 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PCIE 语音/慢病整单模型 A/B 对比工作台</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --bg: #f0f4f9;
+      --surface: #ffffff;
+      --border: #dfe6ef;
+      --text: #162235;
+      --muted: #5d6c82;
+      --primary: #0f766e;
+      --primary-hover: #0d625c;
+      --primary-soft: #e6f5f3;
+      --blue: #2563eb;
+      --blue-soft: #eff6ff;
+      --warn: #b45309;
+      --warn-soft: #fffbeb;
+      --danger: #b91c1c;
+      --danger-soft: #fef2f2;
+      --ok: #15803d;
+      --ok-soft: #ecfdf3;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-size: 13px; }
+    .app-header {
+      position: sticky; top: 0; z-index: 30;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 18px; background: #142234; color: #eef4fb;
+      border-bottom: 1px solid #24374f;
+    }
+    .app-brand { display: flex; align-items: center; gap: 10px; }
+    .app-brand h1 { margin: 0; font-size: 15px; font-weight: 600; }
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .badge.ok { background: var(--ok-soft); color: var(--ok); }
+    .badge.warn { background: var(--warn-soft); color: var(--warn); }
+    .badge.danger { background: var(--danger-soft); color: var(--danger); }
+    .badge.blue { background: var(--blue-soft); color: var(--blue); }
+    .badge.teal { background: var(--primary-soft); color: var(--primary); }
+    .badge.gray { background: #edf2f7; color: #475569; }
+    .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .header-actions input {
+      width: 245px; padding: 6px 10px; border-radius: 6px; border: 1px solid #354c68;
+      background: #1c2f46; color: #f4f8fc; font-size: 12px;
+    }
+    button {
+      appearance: none; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--primary);
+      background: var(--primary); color: #fff; font: inherit; font-size: 12px; font-weight: 500;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    }
+    button:hover { background: var(--primary-hover); }
+    button.blue-btn { background: var(--blue); border-color: var(--blue); }
+    button.blue-btn:hover { background: #1d4ed8; }
+    button.secondary { background: #fff; color: var(--text); border-color: #c7d2e0; }
+    button.secondary:hover { background: #f5f8fc; }
+    button.ghost-dark { background: rgba(255,255,255,.1); color: #f0f6fc; border-color: rgba(255,255,255,.22); }
+    button.ghost-dark:hover { background: rgba(255,255,255,.18); }
+    button.small { padding: 4px 9px; font-size: 12px; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    input, select, textarea {
+      width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid #c7d2e0;
+      font: inherit; font-size: 13px; color: var(--text); background: #fff;
+    }
+    input:focus, select:focus, textarea:focus { outline: 2px solid rgba(37, 99, 235, .2); border-color: var(--blue); }
+    textarea { resize: vertical; line-height: 1.5; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+
+    .config-drawer {
+      background: #fff; border-bottom: 1px solid var(--border); padding: 14px 18px;
+      box-shadow: 0 4px 14px rgba(15, 28, 46, .06);
+    }
+    .config-grid { display: grid; grid-template-columns: repeat(4, minmax(170px, 1fr)); gap: 10px 12px; }
+    .config-grid .span-2 { grid-column: span 2; }
+    .field label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+    .switch-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid #edf2f7; }
+    .check-inline { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; color: var(--text); }
+    .check-inline input { width: auto; margin: 0; }
+
+    .workspace { display: grid; grid-template-columns: 310px 1fr; gap: 14px; padding: 14px 18px 28px; min-height: calc(100vh - 54px); align-items: start; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .panel-head { padding: 11px 14px; border-bottom: 1px solid #edf2f7; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .panel-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+    .panel-body { padding: 12px 14px; }
+
+    .filter-stack { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+    .filter-row { display: flex; gap: 6px; }
+    .run-list { display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 255px); overflow-y: auto; }
+    .run-item {
+      width: 100%; text-align: left; display: block; padding: 9px 10px; border-radius: 8px;
+      border: 1px solid #e5ebf3; background: #fbfcfe; color: var(--text); cursor: pointer;
+    }
+    .run-item:hover { border-color: #93c5fd; background: #f5f9ff; }
+    .run-item.active { border-color: var(--blue); background: var(--blue-soft); }
+    .run-item__top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 3px; }
+    .run-item__name { font-weight: 600; font-size: 13px; }
+    .run-item__meta { font-size: 11px; color: var(--muted); line-height: 1.45; }
+    .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding-top: 8px; border-top: 1px solid #edf2f7; font-size: 12px; color: var(--muted); }
+
+    .main-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+    /* 仿临床客户端蓝色患者头部条 */
+    .patient-banner {
+      background: linear-gradient(90deg, #2b6be6 0%, #3b82f6 100%);
+      color: #fff; border-radius: 10px; padding: 12px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      box-shadow: 0 3px 10px rgba(37, 99, 235, .18);
+    }
+    .patient-banner__info { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .patient-banner__name { font-size: 16px; font-weight: 700; }
+    .patient-banner__pill { background: rgba(255,255,255,.2); padding: 2px 9px; border-radius: 999px; font-size: 11px; }
+    .patient-banner__sub { font-size: 12px; opacity: .92; }
+    .patient-banner__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .patient-banner__actions button { background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.35); color: #fff; }
+    .patient-banner__actions button:hover { background: rgba(255,255,255,.28); }
+
+    .mode-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px;
+    }
+    .view-tabs { display: inline-flex; background: #edf2f7; padding: 3px; border-radius: 7px; gap: 2px; }
+    .view-tab { border: 0; background: transparent; color: var(--muted); padding: 5px 12px; border-radius: 5px; font-size: 12px; }
+    .view-tab:hover { background: rgba(255,255,255,.65); color: var(--text); }
+    .view-tab.active { background: #fff; color: var(--blue); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+
+    /* 整单对比：左右两列并排，每列内部垂直临床排版 */
+    .ab-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+    .model-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .model-col__header {
+      background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .model-col__header.col-a { border-top: 3px solid var(--blue); }
+    .model-col__header.col-b { border-top: 3px solid var(--primary); }
+    .model-col__title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .model-col__title { font-size: 14px; font-weight: 700; }
+    .model-col__stats { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); }
+    .model-col__stats strong { color: var(--text); }
+
+    /* 临床垂直卡片 */
+    .clinical-card {
+      background: #fff; border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    }
+    .clinical-card__head {
+      padding: 10px 14px; background: #f8fafd; border-bottom: 1px solid #edf2f7;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .clinical-card__title { font-size: 13px; font-weight: 700; color: #1e293b; display: flex; align-items: center; gap: 6px; }
+    .clinical-card__body { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+
+    /* 病历字段垂直展示 */
+    .emr-field {
+      padding: 7px 10px; border-radius: 7px; border: 1px solid transparent; background: #fafcff;
+      line-height: 1.65; font-size: 13px;
+    }
+    .emr-field.diff { background: #fffbeb; border-color: #fcd34d; }
+    .emr-field__label { font-weight: 700; color: #1e293b; margin-right: 4px; }
+    .emr-field__val { white-space: pre-wrap; word-break: break-word; color: #263447; }
+    .emr-field__val.empty { color: #94a3b8; font-style: italic; }
+
+    /* 诊断建议卡片（仿截图风格） */
+    .diag-item {
+      border: 1px solid #dbe6f4; border-radius: 8px; padding: 9px 12px; background: #fbfdff;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .diag-item.only-a { border-color: #fca5a5; background: #fff7f7; }
+    .diag-item.only-b { border-color: #86efac; background: #f4fdf7; }
+    .diag-item__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .diag-item__name { font-weight: 700; font-size: 13px; color: #0f172a; }
+    .diag-item__meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+    .diag-item__reason { font-size: 12px; color: #475569; line-height: 1.5; }
+
+    /* 治疗方案子分区（药品 / 检验 / 检查 / 处置） */
+    .order-group { display: flex; flex-direction: column; gap: 7px; }
+    .order-group + .order-group { padding-top: 10px; border-top: 1px dashed #e2e8f0; }
+    .order-group__head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700; color: #334155; }
+    .order-card {
+      border: 1px solid #e5ebf3; border-radius: 8px; padding: 8px 11px; background: #fff;
+      display: flex; flex-direction: column; gap: 3px;
+    }
+    .order-card.only-a { border-color: #fca5a5; background: #fff7f7; }
+    .order-card.only-b { border-color: #86efac; background: #f4fdf7; }
+    .order-card__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .order-card__name { font-weight: 700; font-size: 13px; color: #0f172a; line-height: 1.4; }
+    .order-card__sub { font-size: 12px; color: #475569; line-height: 1.55; margin-top: 2px; }
+    .order-card__kv { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; font-size: 12px; color: #475569; line-height: 1.5; }
+    .order-card__kv strong { color: #334155; font-weight: 600; }
+
+    .progress-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .step-pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; background: #eef3f8; color: #475569; }
+    .step-pill.running { background: var(--blue-soft); color: var(--blue); font-weight: 600; }
+    .step-pill.done { background: var(--ok-soft); color: var(--ok); }
+    .step-pill.fail { background: var(--danger-soft); color: var(--danger); }
+
+    .node-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+    .node-chip {
+      padding: 6px 10px; border-radius: 8px; border: 1px solid #d5dfe9; background: #fff; color: var(--text);
+      text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
+    }
+    .node-chip.active { border-color: var(--blue); background: var(--blue-soft); color: #1e40af; }
+    .node-chip__title { font-weight: 600; font-size: 12px; display: flex; align-items: center; gap: 5px; }
+    .node-chip__code { font-size: 11px; color: var(--muted); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #cbd5e1; display: inline-block; }
+    .dot.logged { background: #16a34a; }
+
+    .diff-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px; line-height: 1.55; background: #0f172a; color: #e2e8f0;
+      border-radius: 8px; padding: 10px 0; overflow: auto; max-height: 540px;
+    }
+    .diff-line { padding: 1px 12px; white-space: pre-wrap; word-break: break-all; }
+    .diff-line.add { background: rgba(22, 163, 74, .22); color: #bbf7d0; }
+    .diff-line.del { background: rgba(220, 38, 38, .24); color: #fecaca; }
+    .diff-line.same { color: #cbd5e1; }
+
+    .raw-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .raw-pre {
+      margin: 0; padding: 12px; border-radius: 8px; background: #111b2b; color: #dde8fa;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px;
+      line-height: 1.55; white-space: pre-wrap; word-break: break-word; max-height: 460px; overflow: auto;
+    }
+    .empty-state { padding: 36px 20px; text-align: center; color: var(--muted); }
+    .status-banner { padding: 8px 12px; border-radius: 7px; font-size: 12px; }
+    .status-banner.info { background: var(--blue-soft); color: var(--blue); }
+    .status-banner.error { background: var(--danger-soft); color: var(--danger); }
+
+    .modal-mask {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, .5); z-index: 50;
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-card { width: 440px; max-width: 100%; background: #fff; border-radius: 10px; padding: 18px 20px; box-shadow: 0 12px 30px rgba(15, 23, 42, .2); }
+    .modal-card h3 { margin: 0 0 12px; font-size: 16px; }
+    .modal-stack { display: flex; flex-direction: column; gap: 10px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .hidden { display: none !important; }
+    details summary { cursor: pointer; color: var(--blue); font-weight: 500; font-size: 12px; }
+    .prompt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+    @media (max-width: 1120px) {
+      .workspace { grid-template-columns: 1fr; }
+      .ab-columns, .config-grid, .raw-cols, .prompt-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-brand">
+      <h1>PCIE 语音/慢病整单 A/B 对比工作台</h1>
+      <span id="conn-badge" class="badge warn">未登录数据源</span>
+    </div>
+    <div class="header-actions">
+      <input id="source-url" value="http://192.168.204.122:8080" placeholder="萧山正式环境地址">
+      <button id="btn-open-login" class="ghost-dark" type="button">登录数据源</button>
+      <button id="btn-toggle-ant" class="ghost-dark" type="button">蚂蚁模型配置</button>
+    </div>
+  </header>
+
+  <section id="ant-config-drawer" class="config-drawer">
+    <div class="config-grid">
+      <div class="field span-2">
+        <label for="ant-gateway">蚂蚁流式网关地址</label>
+        <input id="ant-gateway" value="https://stream-openapi.antdigital.com/gateway-stream.do" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="ant-model">候选模型名称 (model)</label>
+        <input id="ant-model" value="DTMedicus-LLM" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="ant-custom-code">租户编码 (custom_code)</label>
+        <input id="ant-custom-code" value="" placeholder="填写租户编码" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="ant-ak">Access Key (AK)</label>
+        <input id="ant-ak" placeholder="仅保存在当前页面内存…" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="ant-sk">Secret Key (SK)</label>
+        <input id="ant-sk" type="password" placeholder="仅保存在当前页面内存…" autocomplete="new-password" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="ant-instance-id">产品实例 ID</label>
+        <input id="ant-instance-id" value="intellidoctor-skmedisaas-prod" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="ant-prod-code">产品码 (_prod_code)</label>
+        <input id="ant-prod-code" value="SKINTELLIDOCTOR" autocomplete="off">
+      </div>
+    </div>
+    <div class="switch-row">
+      <label class="check-inline">
+        <input id="ant-camel" type="checkbox" checked>
+        <span>实例参数按驼峰传 <code>productInstanceId</code></span>
+      </label>
+      <label class="check-inline">
+        <input id="ant-stream" type="checkbox" checked>
+        <span>流式回放（可测首字耗时 TTFT）</span>
+      </label>
+      <label class="check-inline">
+        <input id="ant-thinking" type="checkbox">
+        <span>开启思考模式</span>
+      </label>
+      <label class="check-inline">
+        <input id="mask-pii" type="checkbox" checked>
+        <span>发送外部模型前自动脱敏姓名/身份证/手机号（推荐）</span>
+      </label>
+      <label class="check-inline">
+        <input id="remember-session" type="checkbox" checked>
+        <span>记住登录态与蚂蚁配置（含 AK/SK，明文存于本浏览器 localStorage，仅限可信设备）</span>
+      </label>
+      <button id="btn-clear-saved" class="secondary small" type="button">清除已保存</button>
+      <button id="btn-close-ant" class="secondary small" type="button" style="margin-left:auto;">收起配置</button>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <aside class="panel">
+      <div class="panel-head">
+        <h2>生产就诊记录</h2>
+        <span id="list-total" style="font-size:12px;color:var(--muted);">共 0 条</span>
+      </div>
+      <div class="panel-body">
+        <div class="filter-stack">
+          <div class="filter-row">
+            <input id="search-keyword" placeholder="患者/医生/机构/问诊ID…">
+            <button id="btn-search" type="button">查询</button>
+          </div>
+          <div class="filter-row">
+            <select id="search-type">
+              <option value="">全部场景</option>
+              <option value="voice">语音问诊</option>
+              <option value="chronic">慢病随访</option>
+              <option value="text">文字辅诊</option>
+            </select>
+            <select id="search-status">
+              <option value="">全部状态</option>
+              <option value="completed">已完成</option>
+              <option value="generated">已生成</option>
+              <option value="abandoned">已放弃</option>
+            </select>
+          </div>
+        </div>
+        <div id="list-banner" class="status-banner info" style="margin-bottom:8px;">请先点击右上角「登录数据源」连接萧山正式环境。</div>
+        <div id="run-list" class="run-list"></div>
+        <div class="pager">
+          <button id="btn-prev" class="secondary small" type="button" disabled>上一页</button>
+          <span id="page-info">第 1 页</span>
+          <button id="btn-next" class="secondary small" type="button" disabled>下一页</button>
+        </div>
+      </div>
+    </aside>
+
+    <section class="main-stack">
+      <div id="empty-workbench" class="panel empty-state">
+        登录数据源并在左侧选择一条语音问诊或慢病记录，即可在双列垂直临床视图中直观对比原模型与蚂蚁 <code>DTMedicus-LLM</code>。
+      </div>
+
+      <div id="workbench-content" class="main-stack hidden">
+        <div class="patient-banner">
+          <div class="patient-banner__info" id="patient-banner-info"></div>
+          <div class="patient-banner__actions">
+            <button id="btn-toggle-speech" class="small" type="button">原始语音文本</button>
+            <button id="btn-toggle-final" class="small" type="button">医生最终定稿</button>
+          </div>
+        </div>
+
+        <div id="speech-panel" class="panel hidden">
+          <div class="panel-head"><h2>原始语音转写文本</h2></div>
+          <div class="panel-body"><pre id="speech-text" class="raw-pre" style="max-height:180px;"></pre></div>
+        </div>
+
+        <div id="final-panel" class="panel hidden">
+          <div class="panel-head"><h2>医生最终回写定稿（真值参考）</h2></div>
+          <div class="panel-body" id="final-clinical-view"></div>
+        </div>
+
+        <div class="mode-bar">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button id="btn-replay-full" class="blue-btn" type="button">一键全链路回放蚂蚁模型 B</button>
+            <button id="btn-add-case" class="secondary small" type="button" title="把当前案例的提示词、参数、A/B 输出加入案例包">加入案例包</button>
+            <span id="bundle-count" style="font-size:12px;color:var(--muted);">案例包 0 个</span>
+            <button id="btn-export-json" class="secondary small" type="button">导出 JSON</button>
+            <button id="btn-export-html" class="secondary small" type="button">导出独立网页</button>
+            <button id="btn-clear-bundle" class="secondary small" type="button">清空案例包</button>
+            <span id="full-replay-status" style="font-size:12px;color:var(--muted);"></span>
+          </div>
+          <div class="view-tabs" role="tablist">
+            <button type="button" class="view-tab active" data-mode="clinical">整单垂直临床对比</button>
+            <button type="button" class="view-tab" data-mode="node">单节点精细调试 / Diff</button>
+          </div>
+        </div>
+
+        <div id="full-error" class="status-banner error hidden"></div>
+        <div id="full-progress" class="progress-bar hidden"></div>
+
+        <!-- 模式 1：整单垂直临床视图（左列模型 A，右列模型 B，列内垂直堆叠病历详情 -> 诊断建议 -> 治疗方案） -->
+        <div id="mode-clinical" class="ab-columns">
+          <div class="model-col">
+            <div class="model-col__header col-a">
+              <div class="model-col__title-row">
+                <span class="model-col__title">模型 A（原生产模型 · 日志还原）</span>
+                <span id="col-a-badge" class="badge blue">首版快照</span>
+              </div>
+              <div id="col-a-stats" class="model-col__stats">加载中…</div>
+            </div>
+            <div id="col-a-body" class="model-col"></div>
+          </div>
+
+          <div class="model-col">
+            <div class="model-col__header col-b">
+              <div class="model-col__title-row">
+                <span class="model-col__title">模型 B（蚂蚁 DTMedicus-LLM）</span>
+                <span id="col-b-badge" class="badge warn">待回放</span>
+              </div>
+              <div id="col-b-stats" class="model-col__stats">点击上方「一键全链路回放蚂蚁模型 B」生成完整临床视图</div>
+            </div>
+            <div id="col-b-body" class="model-col"></div>
+          </div>
+        </div>
+
+        <!-- 模式 2：单节点精细调试 / 行级 Diff -->
+        <div id="mode-node" class="main-stack hidden">
+          <div class="panel">
+            <div class="panel-head"><h2>单节点选择（绿点 = 日志已还原）</h2></div>
+            <div class="panel-body">
+              <div id="node-strip" class="node-strip"></div>
+              <details style="margin-top:10px;">
+                <summary>查看 / 编辑该节点 System Prompt 与 User Prompt</summary>
+                <div class="prompt-grid">
+                  <div class="field"><label>System Prompt</label><textarea id="edit-system-prompt" rows="6"></textarea></div>
+                  <div class="field"><label>User Prompt</label><textarea id="edit-user-prompt" rows="6"></textarea></div>
+                </div>
+              </details>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:12px;">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button id="btn-run-single-b" type="button">回放该节点（蚂蚁 B）</button>
+                  <button id="btn-rerun-single-a" class="secondary" type="button">源环境重跑该节点（A）</button>
+                </div>
+                <div class="view-tabs">
+                  <button type="button" class="view-tab active" data-node-view="diff">行级 Diff</button>
+                  <button type="button" class="view-tab" data-node-view="raw">原文并排</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-body">
+              <div id="single-node-output"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="login-modal" class="modal-mask hidden">
+    <div class="modal-card">
+      <h3>登录数据源（萧山正式环境）</h3>
+      <div class="modal-stack">
+        <div id="login-error" class="status-banner error hidden"></div>
+        <div class="field">
+          <label for="login-mode">认证方式</label>
+          <select id="login-mode">
+            <option value="auto">自动探测（推荐）</option>
+            <option value="bbp">BBP 统一账号登录</option>
+            <option value="local">本地管理员账号登录</option>
+            <option value="token">直接粘贴已有 Bearer Token</option>
+          </select>
+        </div>
+        <div id="login-cred-fields" class="modal-stack">
+          <div class="field"><label>账号</label><input id="login-username" placeholder="管理员账号…" autocomplete="username"></div>
+          <div class="field"><label>密码</label><input id="login-password" type="password" placeholder="管理员密码…" autocomplete="current-password"></div>
+          <div class="field"><label>租户 ID（BBP 未固定时选填）</label><input id="login-tenant" placeholder="如 xswjj，可留空"></div>
+        </div>
+        <div id="login-token-field" class="field hidden">
+          <label>Bearer Token</label>
+          <textarea id="login-token-input" rows="3" placeholder="粘贴 adminToken（不含 Bearer 前缀也可）…"></textarea>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-cancel-login" class="secondary" type="button">取消</button>
+        <button id="btn-submit-login" type="button">登录并加载列表</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const EMR_FIELDS = [
+        { keys: ['chiefComplaint', 'chief_complaint'], label: '主诉' },
+        { keys: ['historyOfPresentIllness', 'presentIllness', 'present_illness'], label: '现病史' },
+        { keys: ['pastMedicalHistory', 'pastHistory', 'past_history'], label: '既往史' },
+        { keys: ['personalHistory', 'personal_history'], label: '个人史' },
+        { keys: ['familyHistory', 'family_history'], label: '家族史' },
+        { keys: ['physicalExam', 'physical_exam'], label: '体格检查' },
+        { keys: ['auxiliaryExam', 'auxiliary_exam'], label: '辅助检查' },
+        { keys: ['precautions', 'healthEducation', 'notes', 'followUp', 'advice'], label: '注意事项' }
+      ];
+
+      const CONSULTATION_TYPE_LABELS = {
+        voice: '语音问诊',
+        chronic: '慢病随访',
+        text: '文字辅诊',
+        inpatient: '住院病历'
+      };
+
+      const state = {
+        token: '',
+        current: 1,
+        size: 15,
+        total: 0,
+        runs: [],
+        selectedId: '',
+        detail: null,
+        timeline: [],
+        contextData: null,
+        mainMode: 'clinical',
+        nodeView: 'diff',
+        activeNodeCode: '',
+        clinicalA: null,
+        clinicalB: null,
+        metaA: {},
+        metaB: {},
+        nodeResultsA: {},
+        nodeResultsB: {}
+      };
+
+      const $ = id => document.getElementById(id);
+
+      function escapeHtml(v) {
+        return String(v == null ? '' : v)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      function tryParseJson(text) {
+        if (text && typeof text === 'object') return { valid: true, parsed: text };
+        if (typeof text !== 'string') return { valid: false, parsed: null };
+        let trimmed = text.trim();
+        if (!trimmed) return { valid: false, parsed: null };
+        const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+        if (fenced) trimmed = fenced[1].trim();
+        try { return { valid: true, parsed: JSON.parse(trimmed) }; } catch (_) { return { valid: false, parsed: null }; }
+      }
+
+      async function apiPost(path, payload) {
+        const res = await fetch(path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json().catch(() => ({ message: '响应解析失败' }));
+        if (!res.ok || (data.code && data.code !== '0' && data.code !== 'OK' && data.code !== 200)) {
+          throw new Error(data.message || `HTTP ${res.status}`);
+        }
+        return data.data !== undefined ? data.data : data;
+      }
+
+      function getSourceUrl() { return $('source-url').value.trim().replace(/\/+$/, ''); }
+      function getAntConfig() {
+        return {
+          gatewayUrl: $('ant-gateway').value.trim(),
+          model: $('ant-model').value.trim() || 'DTMedicus-LLM',
+          accessKey: $('ant-ak').value.trim(),
+          secretKey: $('ant-sk').value,
+          customCode: $('ant-custom-code').value.trim(),
+          productInstanceId: $('ant-instance-id').value.trim(),
+          prodCode: $('ant-prod-code').value.trim(),
+          productInstanceCamel: $('ant-camel').checked
+        };
+      }
+
+      function emptyClinical() {
+        return { emr: {}, suggestions: [], diagnoses: [], medicines: [], labTests: [], examinations: [], procedures: [], extra: {} };
+      }
+
+      function isSuggestionItem(item) {
+        return Boolean(item && typeof item === 'object'
+          && (item.question || item.negativeRecordText || item.recordText)
+          && !item.diagnosis && !item.diagnosisName && !item.icdCode && !item.clinicalRole);
+      }
+
+      function parseJsonOrNdjson(rawPayload) {
+        const single = tryParseJson(rawPayload);
+        if (single.valid && single.parsed !== null) {
+          return [single.parsed];
+        }
+        if (typeof rawPayload !== 'string') return [];
+        const items = [];
+        // 去掉 think 推理块与 Markdown 围栏，再按括号配平提取所有顶层 JSON（兼容单行 NDJSON、多行缩进 JSON、夹杂说明文字）
+        const cleaned = rawPayload
+          .replace(/<think>[\s\S]*?<\/think>/gi, '')
+          .replace(/```(?:json|ndjson)?/gi, '');
+        let i = 0;
+        while (i < cleaned.length) {
+          const ch = cleaned[i];
+          if (ch !== '{' && ch !== '[') { i += 1; continue; }
+          let depth = 0, inStr = false, esc = false, end = -1;
+          for (let j = i; j < cleaned.length; j += 1) {
+            const c = cleaned[j];
+            if (inStr) {
+              if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false;
+              continue;
+            }
+            if (c === '"') inStr = true;
+            else if (c === '{' || c === '[') depth += 1;
+            else if (c === '}' || c === ']') { depth -= 1; if (depth === 0) { end = j; break; } }
+          }
+          if (end < 0) break;
+          try {
+            items.push(JSON.parse(cleaned.slice(i, end + 1)));
+            i = end + 1;
+          } catch (_) {
+            i += 1;
+          }
+        }
+        return items;
+      }
+
+      // 兜底：模型输出不是合法 JSON 时，按字段名直接从文本抓取病历字段
+      function fallbackEmrFromText(target, text) {
+        if (typeof text !== 'string' || !text) return;
+        EMR_FIELDS.forEach(def => {
+          if (target.emr[def.label]) return;
+          for (const k of def.keys) {
+            const m = new RegExp('"' + k + '"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"').exec(text);
+            if (m && m[1].trim()) {
+              try { target.emr[def.label] = JSON.parse('"' + m[1] + '"').trim(); } catch (_) { target.emr[def.label] = m[1].trim(); }
+              return;
+            }
+          }
+        });
+      }
+
+      function mergeOrderListWithDetails(existingList, incomingList, catalogMap) {
+        if (!Array.isArray(incomingList) || !incomingList.length) return existingList;
+        const enrichedIncoming = incomingList.map(raw => {
+          if (!raw || typeof raw !== 'object') return raw;
+          const copy = { ...raw };
+          if (copy.catalogRef && !copy.name && !copy.itemName && catalogMap && catalogMap[copy.catalogRef]) {
+            copy.name = catalogMap[copy.catalogRef];
+          }
+          return copy;
+        });
+        if (!Array.isArray(existingList) || !existingList.length) {
+          return enrichedIncoming;
+        }
+        const byName = new Map();
+        const byRef = new Map();
+        enrichedIncoming.forEach(item => {
+          const n = normalizeMatchName(itemKey(item));
+          if (n) byName.set(n, item);
+          if (item && item.catalogRef) byRef.set(String(item.catalogRef).trim(), item);
+        });
+        return existingList.map(orig => {
+          const origObj = typeof orig === 'string' ? { name: orig } : { ...orig };
+          const match = (origObj.catalogRef && byRef.get(String(origObj.catalogRef).trim()))
+            || byName.get(normalizeMatchName(itemKey(origObj)));
+          if (!match || typeof match !== 'object') return origObj;
+          return {
+            ...match,
+            ...origObj,
+            name: origObj.name || origObj.itemName || match.name || match.itemName,
+            goal: origObj.goal || match.goal,
+            purpose: origObj.purpose || match.purpose,
+            reason: origObj.reason || match.reason,
+            goalGroup: origObj.goalGroup || match.goalGroup,
+            necessity: origObj.necessity || match.necessity,
+            catalogRef: origObj.catalogRef || match.catalogRef
+          };
+        });
+      }
+
+      function pickField(obj, keys) {
+        if (!obj || typeof obj !== 'object') return '';
+        const sources = [obj, obj.record, obj.medicalRecord, obj.emr, obj.data].filter(x => x && typeof x === 'object');
+        for (const src of sources) {
+          for (const k of keys) {
+            const val = src[k];
+            if (val !== undefined && val !== null && String(val).trim() !== '' && String(val).trim() !== 'null') {
+              return typeof val === 'string' ? val.trim() : JSON.stringify(val);
+            }
+          }
+        }
+        return '';
+      }
+
+      function pickArray(obj, keys) {
+        if (!obj || typeof obj !== 'object') return [];
+        const sources = [obj, obj.treatment, obj.treatmentPlan, obj.recommendations, obj.orders, obj.data].filter(x => x && typeof x === 'object');
+        for (const src of sources) {
+          for (const k of keys) {
+            if (Array.isArray(src[k]) && src[k].length > 0) return src[k];
+          }
+        }
+        return [];
+      }
+
+      function mergeClinicalData(target, rawPayload, nodeHint, options = {}) {
+        const docs = parseJsonOrNdjson(rawPayload);
+        const stepLabel = options.stepLabel || '';
+        const suggestionsBefore = target.suggestions;
+        if (stepLabel) {
+          const probe = emptyClinical();
+          mergeClinicalData(probe, rawPayload, nodeHint, { catalogMap: options.catalogMap });
+          target.modelEmr = target.modelEmr || {};
+          Object.keys(probe.emr).forEach(k => { target.modelEmr[k] = true; });
+        }
+        if (!docs.length) { fallbackEmrFromText(target, rawPayload); return target; }
+        const preserveExistingLists = Boolean(options.preserveExistingLists);
+        const catalogMap = options.catalogMap || {};
+
+        const assignList = (key, list) => {
+          if (!Array.isArray(list) || !list.length) return;
+          if (key === 'diagnoses' && list.every(isSuggestionItem)) {
+            target.suggestions = list;
+            return;
+          }
+          if (preserveExistingLists && Array.isArray(target[key]) && target[key].length > 0) {
+            target[key] = mergeOrderListWithDetails(target[key], list, catalogMap);
+            return;
+          }
+          target[key] = mergeOrderListWithDetails([], list, catalogMap);
+        };
+
+        const applySingleDoc = parsed => {
+          if (!parsed) return;
+          if (Array.isArray(parsed)) {
+            if (parsed.length && parsed.every(isSuggestionItem)) {
+              target.suggestions = parsed;
+              return;
+            }
+            const hint = String(nodeHint || '').toLowerCase();
+            if (hint.includes('diag')) assignList('diagnoses', parsed);
+            else if (hint.includes('lab')) assignList('labTests', parsed);
+            else if (hint.includes('exam')) assignList('examinations', parsed);
+            else if (hint.includes('proc')) assignList('procedures', parsed);
+            else if (hint.includes('treat') || hint.includes('med') || hint.includes('drug')) assignList('medicines', parsed);
+            return;
+          }
+
+          if (typeof parsed !== 'object') return;
+
+          // 处理 NDJSON 事件格式：{"event":"record_core|history_context|record_extra|record_suggestions|diagnoses|explicit_orders","data":...}
+          if (typeof parsed.event === 'string' && parsed.data !== undefined) {
+            const ev = parsed.event.trim().toLowerCase();
+            if (ev === 'record_core' || ev === 'history_context' || ev === 'record_extra' || ev === 'record_details') {
+              applySingleDoc(parsed.data);
+            } else if (ev === 'record_suggestions' && Array.isArray(parsed.data)) {
+              target.suggestions = parsed.data;
+            } else if (ev === 'diagnoses' && Array.isArray(parsed.data)) {
+              assignList('diagnoses', parsed.data);
+            } else if (ev === 'explicit_orders' && Array.isArray(parsed.data)) {
+              const meds = [], labs = [], exams = [], procs = [];
+              parsed.data.forEach(item => {
+                if (!item || typeof item !== 'object') return;
+                const t = String(item.type || '').toLowerCase();
+                if (t === 'medicine' || t === 'drug') meds.push(item);
+                else if (t === 'labtest' || t === 'lab_test' || t === 'lab') labs.push(item);
+                else if (t === 'examination' || t === 'exam') exams.push(item);
+                else if (t === 'procedure') procs.push(item);
+              });
+              if (meds.length) assignList('medicines', meds);
+              if (labs.length) assignList('labTests', labs);
+              if (exams.length) assignList('examinations', exams);
+              if (procs.length) assignList('procedures', procs);
+            }
+            return;
+          }
+
+          EMR_FIELDS.forEach(def => {
+            const val = pickField(parsed, def.keys);
+            if (val && (!preserveExistingLists || !target.emr[def.label])) target.emr[def.label] = val;
+          });
+
+          const suggestions = pickArray(parsed, ['record_suggestions', 'recordSuggestions', 'suggestions', 'checkItems', 'questions']);
+          if (suggestions.length && suggestions.some(isSuggestionItem)) {
+            target.suggestions = suggestions;
+          }
+
+          assignList('diagnoses', pickArray(parsed, ['diagnoses', 'diagnosisList', 'diagnosis', 'diagnosisHints']));
+          assignList('medicines', pickArray(parsed, ['medicines', 'medications', 'drugs', 'prescriptions', 'drugRecommendations']));
+          assignList('labTests', pickArray(parsed, ['labTests', 'lab_tests', 'laboratoryTests', 'labs', 'tests']));
+          assignList('examinations', pickArray(parsed, ['examinations', 'exams', 'imagingExams', 'checks']));
+          assignList('procedures', pickArray(parsed, ['procedures', 'treatments', 'disposals']));
+
+          const genericItems = pickArray(parsed, ['items', 'list', 'recommendations']);
+          if (genericItems.length) {
+            if (genericItems.every(isSuggestionItem)) {
+              target.suggestions = genericItems;
+            } else {
+              const hint = String(nodeHint || '').toLowerCase();
+              if (hint.includes('diag')) assignList('diagnoses', genericItems);
+              else if (hint.includes('lab')) assignList('labTests', genericItems);
+              else if (hint.includes('exam')) assignList('examinations', genericItems);
+              else if (hint.includes('proc')) assignList('procedures', genericItems);
+              else if (hint.includes('treat') || hint.includes('med')) assignList('medicines', genericItems);
+            }
+          }
+        };
+
+        docs.forEach(applySingleDoc);
+        fallbackEmrFromText(target, rawPayload);
+        if (stepLabel && target.suggestions !== suggestionsBefore && Array.isArray(target.suggestions) && target.suggestions.length) {
+          target.suggestionGroups = target.suggestionGroups || [];
+          target.suggestionGroups.push({ label: stepLabel, items: target.suggestions });
+          target.suggestions = suggestionsBefore;
+        }
+        return target;
+      }
+
+      function itemKey(item) {
+        if (item == null) return '';
+        if (typeof item === 'string') return item.trim();
+        const candidate = item.name || item.itemName || item.testName || item.examName
+          || item.drugName || item.medicineName || item.diagnosisName || item.procedureName
+          || item.test || item.exam || item.examination || item.procedure || item.drug || item.medicine
+          || item.diagnosis || item.title || item.label || item.goal || item.catalogRef || '';
+        return String(candidate).trim();
+      }
+
+      function normalizeMatchName(name) {
+        return String(name || '').replace(/[（(][^）)]*[）)]/g, '').replace(/\s+/g, '').toLowerCase();
+      }
+
+      function formatPriorityBadge(item) {
+        if (!item || typeof item !== 'object') return { badge: '', detail: '' };
+        if (item.necessity === 'core') return { badge: '<span class="badge blue">优先</span>', detail: '' };
+        if (item.necessity === 'supplementary') return { badge: '<span class="badge gray">可选</span>', detail: '' };
+        const raw = String(item.priority || item.importance || '').trim();
+        if (!raw) return { badge: '', detail: '' };
+        if (raw.length <= 6) {
+          const tone = /高|优先|核心|必选/i.test(raw) ? 'blue' : (/中/i.test(raw) ? 'warn' : 'gray');
+          return { badge: `<span class="badge ${tone}">${escapeHtml(raw)}</span>`, detail: '' };
+        }
+        const shortMatch = raw.match(/^(高|中|低|中-低|低-中|优先|可选|核心|必选)/);
+        const shortLabel = shortMatch ? shortMatch[1] : raw.slice(0, 4);
+        const tone = /高|优先|核心|必选/i.test(shortLabel) ? 'blue' : (/中/i.test(shortLabel) ? 'warn' : 'gray');
+        return { badge: `<span class="badge ${tone}">${escapeHtml(shortLabel)}</span>`, detail: raw };
+      }
+
+      function renderDiagnosisCards(items, otherItems, side) {
+        if (!items || !items.length) {
+          return '<div style="color:#94a3b8;font-size:12px;">暂无诊断建议</div>';
+        }
+        const otherSet = new Set((otherItems || []).map(itemKey).filter(Boolean));
+        return items.map((item, idx) => {
+          const name = itemKey(item) || (typeof item === 'object' ? JSON.stringify(item) : String(item));
+          const inOther = otherItems && otherItems.length ? otherSet.has(name) : true;
+          const diffClass = !otherItems || !otherItems.length ? '' : (inOther ? '' : (side === 'a' ? ' only-a' : ' only-b'));
+          const diffBadge = !otherItems || !otherItems.length ? '' : (inOther
+            ? '<span class="badge gray">共有</span>'
+            : (side === 'a' ? '<span class="badge danger">仅 A 有</span>' : '<span class="badge ok">仅 B 新增</span>'));
+          const code = item && (item.code || item.icdCode || item.icd10) ? `<span class="badge gray">编码 ${escapeHtml(item.code || item.icdCode || item.icd10)}</span>` : '';
+          const conf = item && (item.confidence || item.probability || item.level) ? `<span class="badge warn">${escapeHtml(item.confidence || item.probability || item.level)}</span>` : '';
+          const primary = (idx === 0 || (item && (item.isPrimary || item.primary))) ? '<span class="badge blue">主诊断</span>' : '';
+          const reason = item && (item.reason || item.basis || item.rationale || item.description) ? `<div class="diag-item__reason">${escapeHtml(item.reason || item.basis || item.rationale || item.description)}</div>` : '';
+          return `
+            <div class="diag-item${diffClass}">
+              <div class="diag-item__top">
+                <span class="diag-item__name">${escapeHtml(name)}</span>
+                <div class="diag-item__meta">${conf}${code}${primary}${diffBadge}</div>
+              </div>
+              ${reason}
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderOrderGroup(title, items, otherItems, side) {
+        const list = Array.isArray(items) ? items : [];
+        const otherSet = new Set((otherItems || []).map(x => normalizeMatchName(itemKey(x))).filter(Boolean));
+        const bodyHtml = !list.length
+          ? '<div style="color:#94a3b8;font-size:12px;">无推荐项</div>'
+          : list.map(item => {
+              const name = itemKey(item) || '未命名项目';
+              const inOther = otherItems && otherItems.length ? otherSet.has(normalizeMatchName(name)) : true;
+              const diffClass = !otherItems || !otherItems.length ? '' : (inOther ? '' : (side === 'a' ? ' only-a' : ' only-b'));
+              const diffBadge = !otherItems || !otherItems.length ? '' : (inOther
+                ? '<span class="badge gray">共有</span>'
+                : (side === 'a' ? '<span class="badge danger">仅 A 有</span>' : '<span class="badge ok">仅 B 新增</span>'));
+
+              const prio = formatPriorityBadge(item);
+              const catalogBadge = item && item.catalogRef && item.catalogRef !== name
+                ? `<span class="badge gray">${escapeHtml(item.catalogRef)}</span>` : '';
+              const groupBadge = item && item.goalGroup
+                ? `<span class="badge teal">${escapeHtml(item.goalGroup)}</span>` : '';
+              const spec = item && (item.spec || item.specification)
+                ? `<span style="font-weight:400;color:#64748b;font-size:12px;margin-left:4px;">${escapeHtml(item.spec || item.specification)}</span>` : '';
+
+              const kvLines = [];
+              if (item && typeof item === 'object') {
+                const medUsage = [item.dosage || item.dose, item.frequency, item.route || item.usage, item.duration || item.days].filter(Boolean);
+                if (medUsage.length) kvLines.push(`<div><strong>用法：</strong>${escapeHtml(medUsage.join(' · '))}</div>`);
+                if (item.purpose || (item.goal && item.goal !== name)) {
+                  kvLines.push(`<div><strong>目的：</strong>${escapeHtml(item.purpose || item.goal)}</div>`);
+                }
+                if (item.reason) kvLines.push(`<div><strong>理由：</strong>${escapeHtml(item.reason)}</div>`);
+                if (item.indication) kvLines.push(`<div><strong>指征：</strong>${escapeHtml(item.indication)}</div>`);
+                if (item.interpretation) kvLines.push(`<div><strong>解读：</strong>${escapeHtml(item.interpretation)}</div>`);
+                if (prio.detail) kvLines.push(`<div><strong>优先级说明：</strong>${escapeHtml(prio.detail)}</div>`);
+                if (item.description && item.description !== item.reason && item.description !== item.purpose) {
+                  kvLines.push(`<div><strong>说明：</strong>${escapeHtml(item.description)}</div>`);
+                }
+              }
+
+              return `
+                <div class="order-card${diffClass}">
+                  <div class="order-card__top">
+                    <span class="order-card__name">${escapeHtml(name)}${spec}</span>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap;">${groupBadge}${catalogBadge}${prio.badge}${diffBadge}</div>
+                  </div>
+                  ${kvLines.length ? `<div class="order-card__kv">${kvLines.join('')}</div>` : ''}
+                </div>
+              `;
+            }).join('');
+        return `
+          <div class="order-group">
+            <div class="order-group__head">
+              <span>${escapeHtml(title)}</span>
+              <span style="font-weight:400;color:var(--muted);">推荐 ${list.length} 项</span>
+            </div>
+            ${bodyHtml}
+          </div>
+        `;
+      }
+
+      function renderVerticalClinicalColumn(data, otherData, side) {
+        if (!data) {
+          return '<div class="clinical-card"><div class="empty-state">尚未生成数据</div></div>';
+        }
+        const otherEmr = (otherData && otherData.emr) || {};
+        const aData = side === 'a' ? data : otherData;
+        const aModelEmr = (aData && aData.modelEmr) || {};
+        const aEmr = (aData && aData.emr) || {};
+        let inheritedCount = 0;
+        const emrRows = EMR_FIELDS.map(def => {
+          let val = data.emr[def.label] || '';
+          const otherVal = otherEmr[def.label] || '';
+          const clientFilled = Boolean(aData) && aEmr[def.label] && !aModelEmr[def.label];
+          let note = '';
+          if (clientFilled) {
+            if (side === 'b') { val = aEmr[def.label]; inheritedCount += 1; }
+            note = '<span class="badge gray" style="margin-left:4px;">客户端/医生填写，非模型输出</span>';
+          }
+          const isDiff = !clientFilled && otherData && val.trim() !== otherVal.trim();
+          return `
+            <div class="emr-field${isDiff ? ' diff' : ''}">
+              <span class="emr-field__label">${escapeHtml(def.label)}：</span>
+              <span class="emr-field__val${val ? '' : ' empty'}"${clientFilled && side === 'b' ? ' style="color:#64748b;"' : ''}>${escapeHtml(val || '（空）')}</span>
+              ${note}${isDiff ? ' <span class="badge warn" style="margin-left:4px;">有差异</span>' : ''}
+            </div>
+          `;
+        }).join('');
+
+        const renderSuggestionItems = items => items.map(s => {
+          const q = s.question || '';
+          const txt = s.negativeRecordText || s.recordText || '';
+          const prio = s.priority === 'critical' ? '<span class="badge danger">重点</span>' : '<span class="badge gray">核查</span>';
+          return `<div class="order-card" style="padding:6px 9px;">
+            <div class="order-card__top"><span style="font-weight:600;font-size:12px;">${escapeHtml(q || txt)}</span>${prio}</div>
+            ${q && txt ? `<div class="order-card__sub">建议表述：${escapeHtml(txt)}</div>` : ''}
+          </div>`;
+        }).join('');
+        const otherGroups = (otherData && otherData.suggestionGroups) || [];
+        const suggestionGroups = (Array.isArray(data.suggestionGroups) && data.suggestionGroups.length)
+          ? data.suggestionGroups
+          : ((Array.isArray(data.suggestions) && data.suggestions.length) ? [{ label: 'AI 补充核查建议', items: data.suggestions }] : []);
+        const suggestionsHtml = suggestionGroups.map(g => {
+          const hasCounterpart = otherGroups.some(o => o.label === g.label);
+          const diffNote = otherData && otherGroups.length + (otherData.suggestions || []).length >= 0 && !hasCounterpart && data.suggestionGroups
+            ? `<span class="badge warn" style="margin-left:6px;">仅 ${side === 'a' ? 'A' : 'B'} 提示；${side === 'a' ? 'B' : 'A'} 判定无需提醒</span>`
+            : '';
+          return `<div style="margin-top:6px;padding-top:8px;border-top:1px dashed #e2e8f0;">
+            <div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:6px;">${escapeHtml(g.label)}（${g.items.length} 项）${diffNote}</div>
+            <div style="display:flex;flex-direction:column;gap:5px;">${renderSuggestionItems(g.items)}</div>
+          </div>`;
+        }).join('');
+
+        return `
+          <div class="clinical-card">
+            <div class="clinical-card__head">
+              <span class="clinical-card__title">1. 病历详情</span>
+              <span class="badge gray">${Object.keys(data.emr).length + inheritedCount} 项已填${inheritedCount ? `（含沿用 ${inheritedCount} 项）` : ''}</span>
+            </div>
+            <div class="clinical-card__body">${emrRows}${suggestionsHtml}</div>
+          </div>
+
+          <div class="clinical-card">
+            <div class="clinical-card__head">
+              <span class="clinical-card__title">2. 诊断建议</span>
+              <span class="badge blue">共 ${data.diagnoses.length} 项</span>
+            </div>
+            <div class="clinical-card__body">${renderDiagnosisCards(data.diagnoses, otherData && otherData.diagnoses, side)}</div>
+          </div>
+
+          <div class="clinical-card">
+            <div class="clinical-card__head">
+              <span class="clinical-card__title">3. 治疗方案（药品 / 检验 / 检查 / 处置）</span>
+              <span class="badge teal">药 ${data.medicines.length} · 检 ${data.labTests.length} · 查 ${data.examinations.length} · 处 ${data.procedures.length}</span>
+            </div>
+            <div class="clinical-card__body">
+              ${renderOrderGroup('药品', data.medicines, otherData && otherData.medicines, side)}
+              ${renderOrderGroup('检验项目', data.labTests, otherData && otherData.labTests, side)}
+              ${renderOrderGroup('检查项目', data.examinations, otherData && otherData.examinations, side)}
+              ${renderOrderGroup('处置项目', data.procedures, otherData && otherData.procedures, side)}
+            </div>
+          </div>
+        `;
+      }
+
+      function renderRawB() {
+        let el = $('raw-b');
+        if (!el) {
+          el = document.createElement('details');
+          el.id = 'raw-b';
+          el.style.cssText = 'margin:8px 0;font-size:12px;';
+          $('full-progress').insertAdjacentElement('afterend', el);
+        }
+        const list = state.rawB || [];
+        el.style.display = list.length ? '' : 'none';
+        el.innerHTML = `<summary style="cursor:pointer;color:var(--muted);">模型 B 各步骤原始输出（排查用，${list.length} 步）</summary>` + list.map((r, i) =>
+          `<div style="margin:6px 0;"><b>步骤 ${i + 1}：${escapeHtml(r.label)}</b>（${(r.content || '').length} 字符）<pre style="white-space:pre-wrap;word-break:break-all;max-height:260px;overflow:auto;background:#f6f8fa;padding:8px;border-radius:6px;">${escapeHtml(r.content || '(空)')}</pre></div>`).join('');
+      }
+
+      function renderClinicalColumns() {
+        $('col-a-body').innerHTML = renderVerticalClinicalColumn(state.clinicalA, state.clinicalB, 'a');
+        $('col-b-body').innerHTML = state.clinicalB
+          ? renderVerticalClinicalColumn(state.clinicalB, state.clinicalA, 'b')
+          : '<div class="clinical-card"><div class="empty-state">点击上方「一键全链路回放蚂蚁模型 B」，将在本列按「病历详情 → 诊断建议 → 治疗方案」垂直生成完整临床结果。</div></div>';
+
+        const mA = state.metaA || {};
+        $('col-a-stats').innerHTML = [
+          `<span>模型：<strong>${escapeHtml(mA.model || '生产原模型')}</strong></span>`,
+          mA.totalDurationMs ? `<span>原累计耗时：<strong>${mA.totalDurationMs} ms</strong></span>` : '',
+          mA.callCount ? `<span>AI 调用：<strong>${mA.callCount} 次</strong></span>` : ''
+        ].filter(Boolean).join('') || '来自生产首版快照';
+
+        const mB = state.metaB || {};
+        if (state.clinicalB) {
+          $('col-b-badge').textContent = mB.running ? '回放中…' : '回放完成';
+          $('col-b-badge').className = mB.running ? 'badge blue' : 'badge ok';
+          $('col-b-stats').innerHTML = [
+            `<span>模型：<strong>${escapeHtml(mB.model || 'DTMedicus-LLM')}</strong></span>`,
+            mB.totalDurationMs != null ? `<span>累计耗时：<strong>${mB.totalDurationMs} ms</strong></span>` : '',
+            mB.callCount ? `<span>已完成：<strong>${mB.callCount} 步</strong></span>` : ''
+          ].filter(Boolean).join('');
+        } else {
+          $('col-b-badge').textContent = '待回放';
+          $('col-b-badge').className = 'badge warn';
+          $('col-b-stats').innerHTML = '点击上方「一键全链路回放蚂蚁模型 B」生成完整临床视图';
+        }
+      }
+
+      // 本地持久化：刷新页面后自动恢复数据源地址、登录 token、蚂蚁配置
+      const STORE_KEY = 'pcie-model-compare:v1';
+      const PERSIST_IDS = ['source-url', 'ant-gateway', 'ant-model', 'ant-custom-code', 'ant-ak', 'ant-sk', 'ant-instance-id', 'ant-prod-code'];
+      const PERSIST_CHECKS = ['ant-camel', 'ant-stream', 'ant-thinking', 'mask-pii', 'remember-session'];
+      function persistSession() {
+        try {
+          if (!$('remember-session').checked) { localStorage.removeItem(STORE_KEY); return; }
+          const data = { token: state.token || '', fields: {}, checks: {} };
+          PERSIST_IDS.forEach(id => { data.fields[id] = $(id).value; });
+          PERSIST_CHECKS.forEach(id => { data.checks[id] = $(id).checked; });
+          localStorage.setItem(STORE_KEY, JSON.stringify(data));
+        } catch (_) { /* 隐私模式等场景忽略 */ }
+      }
+      function restoreSession() {
+        try {
+          const data = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+          if (!data) return false;
+          Object.keys(data.fields || {}).forEach(id => { if ($(id) && data.fields[id] !== undefined) $(id).value = data.fields[id]; });
+          Object.keys(data.checks || {}).forEach(id => { if ($(id)) $(id).checked = Boolean(data.checks[id]); });
+          if (data.token) {
+            state.token = data.token;
+            $('conn-badge').textContent = '已连接（已恢复登录态）';
+            $('conn-badge').className = 'badge ok';
+            return true;
+          }
+        } catch (_) { /* ignore */ }
+        return false;
+      }
+      PERSIST_IDS.concat(PERSIST_CHECKS).forEach(id => {
+        $(id).addEventListener('input', persistSession);
+        $(id).addEventListener('change', persistSession);
+      });
+      $('btn-clear-saved').addEventListener('click', () => {
+        localStorage.removeItem(STORE_KEY);
+        $('ant-ak').value = '';
+        $('ant-sk').value = '';
+        state.token = '';
+        $('conn-badge').textContent = '未登录数据源';
+        $('conn-badge').className = 'badge warn';
+      });
+      const hadSavedToken = restoreSession();
+
+      // ===== 案例包：多案例导出（JSON / 独立网页），供蚂蚁研发排查 =====
+      const BUNDLE_KEY = 'pcie-model-compare:bundle:v1';
+      let bundleCases = [];
+      try { bundleCases = JSON.parse(localStorage.getItem(BUNDLE_KEY) || '[]'); } catch (_) { bundleCases = []; }
+      function saveBundle() {
+        try { localStorage.setItem(BUNDLE_KEY, JSON.stringify(bundleCases)); } catch (e) { alert('案例包超出浏览器存储上限，请先导出后清空：' + e.message); }
+        $('bundle-count').textContent = `案例包 ${bundleCases.length} 个`;
+      }
+      function sanitizeText(text, names) {
+        let t = String(text);
+        (names || []).filter(Boolean).forEach(n => { t = t.split(n).join('[患者姓名]'); });
+        return t
+          .replace(/(?<![0-9A-Za-z])\d{17}[\dXx](?![0-9A-Za-z])/g, '[身份证号]')
+          .replace(/(?<!\d)1[3-9]\d{9}(?!\d)/g, '[手机号]');
+      }
+      function sanitizeDeep(value, names) {
+        if (typeof value === 'string') return sanitizeText(value, names);
+        if (Array.isArray(value)) return value.map(v => sanitizeDeep(v, names));
+        if (value && typeof value === 'object') {
+          const out = {};
+          Object.keys(value).forEach(k => { out[k] = sanitizeDeep(value[k], names); });
+          return out;
+        }
+        return value;
+      }
+      function pickClinical(c) {
+        if (!c) return null;
+        return JSON.parse(JSON.stringify({
+          emr: c.emr, modelEmr: c.modelEmr || {}, diagnoses: c.diagnoses, suggestionGroups: c.suggestionGroups || [],
+          medicines: c.medicines, labTests: c.labTests, examinations: c.examinations, procedures: c.procedures
+        }));
+      }
+      function buildCase(note) {
+        const cap = state.capture;
+        const run = state.runs.find(r => (r.idLog || r.idRun) === state.selectedId) || {};
+        const names = [state.detail.patientName, run.patientName].filter(Boolean);
+        const steps = cap.steps.map(s => {
+          const requestBody = { model: cap.antModel, messages: s.messages };
+          ['stream', 'temperature', 'max_tokens', 'top_p', 'top_k', 'seed', 'stop', 'response_format', 'enable_thinking'].forEach(k => {
+            if (s.params && s.params[k] !== undefined) requestBody[k] = s.params[k];
+          });
+          return { ...s, requestBody };
+        });
+        const raw = {
+          caseId: String(state.selectedId),
+          consultationType: state.detail.consultationType || run.consultationType || '',
+          consultationDate: String(run.consultationTime || '').slice(0, 10),
+          patient: { gender: run.patientGender || '', age: run.patientAge || '' },
+          note: note || '',
+          capturedAt: new Date().toISOString(),
+          replayOptions: cap.options,
+          steps,
+          clinical: { a: pickClinical(state.clinicalA), b: pickClinical(state.clinicalB) }
+        };
+        return sanitizeDeep(raw, names);
+      }
+      $('btn-add-case').addEventListener('click', () => {
+        if (!state.capture || !state.capture.steps.length || state.capture.idLog !== state.selectedId) {
+          alert('请先对当前案例执行「一键全链路回放蚂蚁模型 B」，再加入案例包。');
+          return;
+        }
+        const note = window.prompt('请简要描述该案例想让蚂蚁排查的问题（可留空）：', '');
+        if (note === null) return;
+        const item = buildCase(note);
+        const idx = bundleCases.findIndex(c => c.caseId === item.caseId);
+        if (idx >= 0) bundleCases[idx] = item; else bundleCases.push(item);
+        saveBundle();
+      });
+      function buildBundle() {
+        return {
+          schema: 'pcie-model-compare-bundle/1',
+          exportedAt: new Date().toISOString(),
+          modelA: '生产环境当前模型（以日志中记录的原始输出为准）',
+          modelB: {
+            method: 'antdigital.intellidoctor.llm.sse.query',
+            gateway: getAntConfig().gatewayUrl,
+            model: getAntConfig().model
+          },
+          notes: [
+            '案例来自生产问诊日志，患者姓名/身份证号/手机号已脱敏；请求体不含 AK/SK 与租户编码。',
+            '每一步的提示词与请求参数与生产一致：生产请求未传的参数（如 temperature）回放时同样不传。',
+            '回放按“单步独立”进行：第 2 步及之后使用的是生产环境当时的输入（来自生产模型第 1 步输出），不是候选模型自己上一步的输出。',
+            '“客户端/医生填写”的病历字段（个人史/家族史/体格检查模板等）不是模型输出，不参与对比。',
+            'steps[].requestBody 可直接作为网关 request_body 复现；steps[].antMeta.reqMsgId 可用于在蚂蚁侧检索链路日志。'
+          ],
+          cases: bundleCases
+        };
+      }
+      function download(name, mime, text) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([text], { type: mime }));
+        a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      }
+      const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+      $('btn-export-json').addEventListener('click', () => {
+        if (!bundleCases.length) { alert('案例包为空，请先加入案例。'); return; }
+        download(`model-compare-cases-${stamp()}.json`, 'application/json', JSON.stringify(buildBundle(), null, 2));
+      });
+      $('btn-export-html').addEventListener('click', async () => {
+        if (!bundleCases.length) { alert('案例包为空，请先加入案例。'); return; }
+        try {
+          const tpl = await (await fetch('/case-viewer.html', { cache: 'no-store' })).text();
+          const json = JSON.stringify(buildBundle()).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+          download(`model-compare-cases-${stamp()}.html`, 'text/html', tpl.replace('/*__BUNDLE__*/null', () => json));
+        } catch (e) { alert('导出失败：' + e.message); }
+      });
+      $('btn-clear-bundle').addEventListener('click', () => {
+        if (bundleCases.length && !confirm(`确认清空案例包（${bundleCases.length} 个案例）？`)) return;
+        bundleCases = []; saveBundle();
+      });
+      $('bundle-count').textContent = `案例包 ${bundleCases.length} 个`;
+
+      // 登录与列表加载
+      $('login-mode').addEventListener('change', () => {
+        const isToken = $('login-mode').value === 'token';
+        $('login-cred-fields').classList.toggle('hidden', isToken);
+        $('login-token-field').classList.toggle('hidden', !isToken);
+      });
+      $('btn-open-login').addEventListener('click', () => { $('login-error').classList.add('hidden'); $('login-modal').classList.remove('hidden'); });
+      $('btn-cancel-login').addEventListener('click', () => $('login-modal').classList.add('hidden'));
+      $('btn-toggle-ant').addEventListener('click', () => $('ant-config-drawer').classList.toggle('hidden'));
+      $('btn-close-ant').addEventListener('click', () => $('ant-config-drawer').classList.add('hidden'));
+
+      $('btn-submit-login').addEventListener('click', async () => {
+        const errEl = $('login-error');
+        errEl.classList.add('hidden');
+        const mode = $('login-mode').value;
+        const baseUrl = getSourceUrl();
+        try {
+          if (mode === 'token') {
+            const t = $('login-token-input').value.trim().replace(/^Bearer\s+/i, '');
+            if (!t) throw new Error('请粘贴 Token');
+            state.token = t;
+            $('conn-badge').textContent = '已连接（Token）';
+            $('conn-badge').className = 'badge ok';
+            $('login-modal').classList.add('hidden');
+            state.current = 1;
+            await loadConsultations();
+            return;
+          }
+          let authMode = mode;
+          if (mode === 'auto') {
+            const caps = await apiPost('/api/source/capabilities', { baseUrl });
+            authMode = caps && caps.mode === 'bbp' ? 'bbp' : 'local';
+          }
+          const username = $('login-username').value.trim();
+          const password = $('login-password').value;
+          const tenantId = $('login-tenant').value.trim();
+          if (!username || !password) throw new Error('请填写账号和密码');
+          $('btn-submit-login').disabled = true;
+          $('btn-submit-login').textContent = '登录中…';
+          const loginRes = await apiPost('/api/source/login', { baseUrl, authMode, username, password, tenantId });
+          state.token = loginRes.token || loginRes.accessToken || '';
+          if (!state.token) throw new Error('登录未返回 token');
+          $('conn-badge').textContent = `已连接（${authMode.toUpperCase()}）`;
+          $('conn-badge').className = 'badge ok';
+          $('login-modal').classList.add('hidden');
+          state.current = 1;
+          await loadConsultations();
+        } catch (err) {
+          errEl.textContent = err.message || '登录失败';
+          errEl.classList.remove('hidden');
+        } finally {
+          $('btn-submit-login').disabled = false;
+          $('btn-submit-login').textContent = '登录并加载列表';
+        }
+      });
+
+      async function loadConsultations() {
+        const banner = $('list-banner');
+        banner.className = 'status-banner info';
+        banner.textContent = '正在加载生产就诊记录…';
+        banner.classList.remove('hidden');
+        try {
+          const page = await apiPost('/api/source/consultations', {
+            baseUrl: getSourceUrl(),
+            token: state.token,
+            current: state.current,
+            size: state.size,
+            keyword: $('search-keyword').value.trim(),
+            consultationType: $('search-type').value,
+            status: $('search-status').value
+          });
+          persistSession();
+          state.runs = page.records || [];
+          state.total = page.total || 0;
+          $('list-total').textContent = `共 ${state.total} 条`;
+          banner.classList.add('hidden');
+          renderRunList();
+        } catch (err) {
+          banner.className = 'status-banner error';
+          banner.textContent = '加载失败：' + (err.message || '未知错误') + (state.token ? '（若登录态已过期，请重新登录数据源）' : '');
+        }
+      }
+
+      function renderRunList() {
+        const listEl = $('run-list');
+        if (!state.runs.length) {
+          listEl.innerHTML = '<div class="empty-state" style="padding:20px 8px;">暂无匹配记录</div>';
+        } else {
+          listEl.innerHTML = state.runs.map(run => {
+            const id = run.idLog || run.idRun;
+            const active = id === state.selectedId ? ' active' : '';
+            const typeLabel = CONSULTATION_TYPE_LABELS[run.consultationType] || run.consultationType || '问诊';
+            const info = [run.patientGender, run.patientAge].filter(Boolean).join(' / ') || '--';
+            const time = String(run.consultationTime || run.startedAt || '').replace('T', ' ').slice(0, 19);
+            return `
+              <button type="button" class="run-item${active}" data-id="${escapeHtml(id)}">
+                <div class="run-item__top">
+                  <span class="run-item__name">${escapeHtml(run.patientName || run.patientId || '未命名')}</span>
+                  <span class="badge ${run.consultationType === 'chronic' ? 'teal' : 'blue'}">${escapeHtml(typeLabel)}</span>
+                </div>
+                <div class="run-item__meta">${escapeHtml(info)} · ${escapeHtml(run.naDoctor || run.doctorName || '--')}</div>
+                <div class="run-item__meta">${escapeHtml(run.naOrg || run.orgName || '')} ${escapeHtml(time)}</div>
+              </button>
+            `;
+          }).join('');
+          listEl.querySelectorAll('.run-item').forEach(btn => {
+            btn.addEventListener('click', () => selectRun(btn.dataset.id));
+          });
+        }
+        const maxPage = Math.max(1, Math.ceil(state.total / state.size));
+        $('page-info').textContent = `第 ${state.current} / ${maxPage} 页`;
+        $('btn-prev').disabled = state.current <= 1;
+        $('btn-next').disabled = state.current >= maxPage;
+      }
+
+      $('btn-search').addEventListener('click', () => { state.current = 1; loadConsultations(); });
+      $('search-type').addEventListener('change', () => { state.current = 1; loadConsultations(); });
+      $('search-status').addEventListener('change', () => { state.current = 1; loadConsultations(); });
+      $('search-keyword').addEventListener('keyup', e => { if (e.key === 'Enter') { state.current = 1; loadConsultations(); } });
+      $('btn-prev').addEventListener('click', () => { if (state.current > 1) { state.current -= 1; loadConsultations(); } });
+      $('btn-next').addEventListener('click', () => { state.current += 1; loadConsultations(); });
+
+      function extractTimelineAiCalls(timeline) {
+        if (!Array.isArray(timeline)) return [];
+        return timeline.filter(item => {
+          const d = item && item.details ? item.details : {};
+          return item.module === 'ai'
+            || item.eventType === 'ai_proxy'
+            || d.response
+            || d.responseText
+            || (d.requestBody && Array.isArray(d.requestBody.messages))
+            || d.messages
+            || (d.request && d.request.messages);
+        }).map((item, idx) => {
+          const d = item.details || {};
+          const reqBody = d.requestBody && typeof d.requestBody === 'object' ? d.requestBody : null;
+          const messages = (reqBody && Array.isArray(reqBody.messages))
+            ? reqBody.messages
+            : (Array.isArray(d.messages)
+              ? d.messages
+              : (d.request && Array.isArray(d.request.messages) ? d.request.messages : null));
+          const content = typeof d.responseText === 'string'
+            ? d.responseText
+            : (typeof d.response === 'string' ? d.response : '');
+          const label = d.title || d.operationTitle || item.displayAction || d.scene || item.action || `AI 调用 #${idx + 1}`;
+          const hint = [item.action, d.action, d.scene, d.operationAction, d.title, d.operationTitle, item.displayAction].filter(Boolean).join(' ');
+          const temperature = (reqBody && typeof reqBody.temperature === 'number')
+            ? reqBody.temperature
+            : (typeof d.temperature === 'number' ? d.temperature : 0.2);
+          const params = reqBody ? Object.fromEntries(Object.entries(reqBody).filter(([k]) => k !== 'messages' && k !== 'model')) : null;
+          return {
+            index: idx,
+            params,
+            label,
+            hint,
+            model: d.model || d.upstreamModel || '',
+            durationMs: typeof d.durationMs === 'number' ? d.durationMs : null,
+            ttftMs: typeof d.firstTokenMs === 'number' ? d.firstTokenMs : null,
+            temperature,
+            messages,
+            content
+          };
+        });
+      }
+
+      function buildCatalogLabelMap(messages) {
+        const map = {};
+        if (!Array.isArray(messages)) return map;
+        const text = messages.map(m => (typeof m.content === 'string' ? m.content : '')).join('\n');
+        // 匹配常见院内目录行：如 "L063: 血常规(五分类)" 或 "L063 | 血常规" 或 {"catalogRef":"L063","name":"血常规"}
+        const lineRe = /\b([A-Z]\d{2,5})\s*[:：|\-]\s*([^\n\r,，;；|]+)/g;
+        let match;
+        while ((match = lineRe.exec(text)) !== null) {
+          if (!map[match[1]]) map[match[1]] = match[2].trim();
+        }
+        const jsonRe = /"(?:catalogRef|id|code)"\s*:\s*"([A-Z]\d{2,5})"[^}]{0,120}"(?:name|itemName|title)"\s*:\s*"([^"]+)"/g;
+        while ((match = jsonRe.exec(text)) !== null) {
+          map[match[1]] = match[2].trim();
+        }
+        return map;
+      }
+
+      function enrichCatalogNames(clinical, catalogMap) {
+        if (!clinical || !catalogMap || !Object.keys(catalogMap).length) return;
+        ['labTests', 'examinations', 'medicines', 'procedures'].forEach(listKey => {
+          const list = clinical[listKey];
+          if (!Array.isArray(list)) return;
+          list.forEach(item => {
+            if (item && typeof item === 'object' && item.catalogRef && !item.name && !item.itemName && catalogMap[item.catalogRef]) {
+              item.name = catalogMap[item.catalogRef];
+            }
+          });
+        });
+      }
+
+      async function selectRun(idLog) {
+        state.selectedId = idLog;
+        renderRunList();
+        $('full-error').classList.add('hidden');
+        $('full-progress').classList.add('hidden');
+        $('full-replay-status').textContent = '正在加载完整问诊快照与时间线…';
+
+        try {
+          const data = await apiPost('/api/source/detail', {
+            baseUrl: getSourceUrl(),
+            token: state.token,
+            idLog
+          });
+          state.detail = data.detail || {};
+          state.timeline = data.timeline || [];
+          state.contextData = data.context || null;
+          state.clinicalB = null;
+          state.metaB = {};
+          state.nodeResultsA = {};
+          state.nodeResultsB = {};
+
+          // 组装模型 A 的完整临床视图：优先 firstSnapshotJson，再补充 timeline 中的 AI 输出
+          const clinicalA = emptyClinical();
+          if (state.detail.firstSnapshotJson) {
+            mergeClinicalData(clinicalA, state.detail.firstSnapshotJson, 'medical_record_generation');
+          }
+          const aiCalls = extractTimelineAiCalls(state.timeline);
+          const catalogMapA = {};
+          aiCalls.forEach(c => { if (Array.isArray(c.messages)) Object.assign(catalogMapA, buildCatalogLabelMap(c.messages)); });
+          let totalDurA = 0;
+          const modelsA = new Set();
+          aiCalls.forEach(c => {
+            if (c.model) modelsA.add(c.model);
+            if (c.durationMs) totalDurA += c.durationMs;
+            if (c.content) mergeClinicalData(clinicalA, c.content, c.hint, { preserveExistingLists: true, catalogMap: catalogMapA, stepLabel: c.label });
+          });
+          state.clinicalA = clinicalA;
+          state.metaA = {
+            model: modelsA.size ? [...modelsA].join(', ') : '生产原模型',
+            totalDurationMs: totalDurA || null,
+            callCount: aiCalls.length
+          };
+
+          // 为单节点调试视图匹配历史结果
+          const nodes = (state.contextData && state.contextData.nodes) || [];
+          nodes.forEach(node => {
+            const match = [...aiCalls].reverse().find(c => {
+              const h = c.hint.toLowerCase();
+              return h.includes((node.nodeCode || '').toLowerCase())
+                || h.includes((node.promptCode || '').toLowerCase())
+                || (node.title && h.includes(node.title.toLowerCase()));
+            });
+            if (match) {
+              const jc = tryParseJson(match.content);
+              state.nodeResultsA[node.nodeCode] = { ...match, jsonValid: jc.valid, parsedJson: jc.parsed };
+            }
+          });
+          const firstNode = nodes.find(n => n.nodeCode === 'medical_record_generation') || nodes[0];
+          state.activeNodeCode = firstNode ? firstNode.nodeCode : '';
+
+          $('empty-workbench').classList.add('hidden');
+          $('workbench-content').classList.remove('hidden');
+          renderPatientBanner();
+          renderClinicalColumns();
+          renderSingleNodeSection();
+          const withMessagesCount = aiCalls.filter(c => Array.isArray(c.messages) && c.messages.length > 0).length;
+          $('full-replay-status').textContent = withMessagesCount > 0
+            ? `已还原原模型结果：共 ${aiCalls.length} 条 AI 日志，其中 ${withMessagesCount} 条含完整原始 Prompt（回放将 100% 复用原提示词）。`
+            : `已还原原模型结果（${aiCalls.length} 条日志未含原始 messages，回放将使用业务节点默认模板）。`;
+        } catch (err) {
+          $('full-error').textContent = '加载详情失败：' + (err.message || '未知错误');
+          $('full-error').classList.remove('hidden');
+          $('full-replay-status').textContent = '';
+        }
+      }
+
+      function renderPatientBanner() {
+        const d = state.detail || {};
+        const typeLabel = CONSULTATION_TYPE_LABELS[d.consultationType] || d.consultationType || '问诊';
+        const time = String(d.consultationTime || '').replace('T', ' ').slice(0, 19);
+        $('patient-banner-info').innerHTML = `
+          <span class="patient-banner__name">${escapeHtml(d.patientName || d.patientId || '未命名患者')}</span>
+          <span class="patient-banner__sub">${escapeHtml([d.patientGender, d.patientAge].filter(Boolean).join(' · ') || '')}</span>
+          <span class="patient-banner__pill">${escapeHtml(typeLabel)}</span>
+          <span class="patient-banner__sub">医生：${escapeHtml(d.naDoctor || '--')}</span>
+          <span class="patient-banner__sub">机构：${escapeHtml(d.naOrg || '--')}</span>
+          <span class="patient-banner__sub">${escapeHtml(time)}</span>
+        `;
+        $('speech-text').textContent = d.speechText || '（本条记录无原始语音文本）';
+        $('speech-panel').classList.add('hidden');
+        $('final-panel').classList.add('hidden');
+        if (d.finalSnapshotJson) {
+          const finalClinical = emptyClinical();
+          mergeClinicalData(finalClinical, d.finalSnapshotJson, 'medical_record_generation');
+          $('final-clinical-view').innerHTML = renderVerticalClinicalColumn(finalClinical, null, 'final');
+        } else {
+          $('final-clinical-view').innerHTML = '<div style="color:var(--muted);">暂无医生最终回写定稿。</div>';
+        }
+      }
+
+      $('btn-toggle-speech').addEventListener('click', () => $('speech-panel').classList.toggle('hidden'));
+      $('btn-toggle-final').addEventListener('click', () => $('final-panel').classList.toggle('hidden'));
+
+      document.querySelectorAll('.view-tab[data-mode]').forEach(tab => {
+        tab.addEventListener('click', () => {
+          state.mainMode = tab.dataset.mode;
+          document.querySelectorAll('.view-tab[data-mode]').forEach(t => t.classList.toggle('active', t === tab));
+          $('mode-clinical').classList.toggle('hidden', state.mainMode !== 'clinical');
+          $('mode-node').classList.toggle('hidden', state.mainMode !== 'node');
+        });
+      });
+
+      // 一键全链路回放蚂蚁模型 B（自动适配：优先复用 timeline 原始 messages，支持语音 & 慢病；否则按 context.nodes 串联执行）
+      $('btn-replay-full').addEventListener('click', async () => {
+        if (!state.detail) return;
+        $('full-error').classList.add('hidden');
+        const antConfig = getAntConfig();
+        if (!antConfig.accessKey || !antConfig.secretKey || !antConfig.customCode) {
+          $('ant-config-drawer').classList.remove('hidden');
+          $('full-error').textContent = '请先在顶部「蚂蚁模型配置」中填写 AK、SK 和租户编码。';
+          $('full-error').classList.remove('hidden');
+          return;
+        }
+
+        const allAiCalls = extractTimelineAiCalls(state.timeline);
+        const aiCallsWithMessages = allAiCalls.filter(c => Array.isArray(c.messages) && c.messages.length > 0);
+        const skippedCalls = allAiCalls.length - aiCallsWithMessages.length;
+        const contextNodes = (state.contextData && state.contextData.nodes) || [];
+
+        const progressEl = $('full-progress');
+        progressEl.classList.remove('hidden');
+        $('btn-replay-full').disabled = true;
+        $('btn-replay-full').textContent = '全链路回放中…';
+
+        state.clinicalB = emptyClinical();
+        state.rawB = [];
+        state.capture = { idLog: state.selectedId, steps: [], antModel: antConfig.model, antGateway: antConfig.gatewayUrl, options: { maskPii: $('mask-pii').checked } };
+        renderRawB();
+        state.metaB = { model: antConfig.model, totalDurationMs: 0, callCount: 0, running: true };
+        renderClinicalColumns();
+
+        const runOneAntCall = async (messages, temperature, params) => {
+          return apiPost('/api/replay/antdigital', {
+            params: params || undefined,
+            messages,
+            patientName: state.detail.patientName || '',
+            maskPii: $('mask-pii').checked,
+            stream: $('ant-stream').checked,
+            enableThinking: $('ant-thinking').checked,
+            temperature: typeof temperature === 'number' ? temperature : 0.2,
+            antConfig
+          });
+        };
+
+        try {
+          if (aiCallsWithMessages.length > 0) {
+            // 方案 1：基于生产日志原始 requestBody.messages 100% 原样回放（语音 & 慢病全支持）
+            const catalogMap = {};
+            aiCallsWithMessages.forEach(c => Object.assign(catalogMap, buildCatalogLabelMap(c.messages)));
+            const steps = aiCallsWithMessages.map((c, i) => ({ id: i, label: c.label, status: 'pending', call: c }));
+            const drawProgress = () => {
+              progressEl.innerHTML = `<span class="badge teal">100% 原始 Prompt + 生产请求参数回放</span>${skippedCalls ? `<span class="badge warn">有 ${skippedCalls} 个 AI 调用日志缺少请求体，未回放</span>` : ''}` + steps.map(s => `<span class="step-pill ${s.status}">${escapeHtml(s.label)}</span>`).join('');
+            };
+            drawProgress();
+
+            for (const step of steps) {
+              step.status = 'running';
+              drawProgress();
+              $('full-replay-status').textContent = `正在按生产原始 Prompt 回放：${step.label}…`;
+              try {
+                const res = await runOneAntCall(step.call.messages, step.call.temperature, step.call.params);
+                state.rawB.push({ label: step.label, content: res.content || '' });
+                state.capture.steps.push({
+                  label: step.label,
+                  production: { model: step.call.model || '', durationMs: step.call.durationMs, ttftMs: step.call.ttftMs, output: step.call.content || '' },
+                  params: step.call.params || {},
+                  messages: res.sentMessages || step.call.messages,
+                  antOutput: res.content || '',
+                  antMeta: { model: res.model, reqMsgId: res.reqMsgId, durationMs: res.durationMs, ttftMs: res.ttftMs, usage: res.usage, finishReason: res.finishReason, frameCount: res.frameCount, thinking: res.thinking || '' }
+                });
+                renderRawB();
+                mergeClinicalData(state.clinicalB, res.content, step.call.hint, { catalogMap, stepLabel: step.label });
+                enrichCatalogNames(state.clinicalB, catalogMap);
+                state.metaB.totalDurationMs += res.durationMs || 0;
+                state.metaB.callCount += 1;
+                step.status = 'done';
+                renderClinicalColumns();
+              } catch (err) {
+                step.status = 'fail';
+                throw err;
+              }
+              drawProgress();
+            }
+          } else if (contextNodes.length > 0) {
+            // 方案 2：基于语音业务调试节点串联回放（病历生成 -> 诊断 -> 并发推荐）
+            const findN = code => contextNodes.find(n => n.nodeCode === code);
+            const emrNode = findN('medical_record_generation');
+            const diagNode = findN('diagnosis_recommendation');
+            const parallelNodes = ['treatment_recommendation', 'lab_test_recommendation', 'examination_recommendation', 'procedure_recommendation']
+              .map(findN).filter(Boolean);
+            const allSteps = [emrNode, diagNode, ...parallelNodes].filter(Boolean)
+              .map(n => ({ code: n.nodeCode, label: n.title, status: 'pending', node: n }));
+            const drawProgress = () => {
+              progressEl.innerHTML = allSteps.map(s => `<span class="step-pill ${s.status}">${escapeHtml(s.label)}</span>`).join('');
+            };
+            drawProgress();
+
+            let emrContent = '';
+            let diagContent = '';
+
+            if (emrNode) {
+              const s = allSteps.find(x => x.code === emrNode.nodeCode);
+              s.status = 'running'; drawProgress();
+              $('full-replay-status').textContent = '正在回放：病历生成…';
+              const res = await runOneAntCall([
+                { role: 'system', content: emrNode.systemPrompt || '' },
+                { role: 'user', content: emrNode.userPrompt || state.detail.speechText || '' }
+              ], emrNode.defaultTemperature);
+              emrContent = res.content;
+              state.nodeResultsB[emrNode.nodeCode] = res;
+              mergeClinicalData(state.clinicalB, res.content, emrNode.nodeCode);
+              state.metaB.totalDurationMs += res.durationMs || 0;
+              state.metaB.callCount += 1;
+              s.status = 'done'; drawProgress(); renderClinicalColumns();
+            }
+
+            if (diagNode) {
+              const s = allSteps.find(x => x.code === diagNode.nodeCode);
+              s.status = 'running'; drawProgress();
+              $('full-replay-status').textContent = '正在回放：诊断推荐…';
+              const userPrompt = emrContent
+                ? `${diagNode.userPrompt || ''}\n\n【上游病历生成结果】\n${emrContent}`
+                : (diagNode.userPrompt || '');
+              const res = await runOneAntCall([
+                { role: 'system', content: diagNode.systemPrompt || '' },
+                { role: 'user', content: userPrompt }
+              ], diagNode.defaultTemperature);
+              diagContent = res.content;
+              state.nodeResultsB[diagNode.nodeCode] = res;
+              mergeClinicalData(state.clinicalB, res.content, diagNode.nodeCode);
+              state.metaB.totalDurationMs += res.durationMs || 0;
+              state.metaB.callCount += 1;
+              s.status = 'done'; drawProgress(); renderClinicalColumns();
+            }
+
+            if (parallelNodes.length) {
+              $('full-replay-status').textContent = '正在并发回放：治疗方案 / 检验 / 检查 / 处置…';
+              await Promise.all(parallelNodes.map(async n => {
+                const s = allSteps.find(x => x.code === n.nodeCode);
+                s.status = 'running'; drawProgress();
+                const upstream = [emrContent && `【病历】\n${emrContent}`, diagContent && `【诊断】\n${diagContent}`].filter(Boolean).join('\n\n');
+                const userPrompt = upstream ? `${n.userPrompt || ''}\n\n${upstream}` : (n.userPrompt || '');
+                try {
+                  const res = await runOneAntCall([
+                    { role: 'system', content: n.systemPrompt || '' },
+                    { role: 'user', content: userPrompt }
+                  ], n.defaultTemperature);
+                  state.nodeResultsB[n.nodeCode] = res;
+                  mergeClinicalData(state.clinicalB, res.content, n.nodeCode);
+                  state.metaB.totalDurationMs += res.durationMs || 0;
+                  state.metaB.callCount += 1;
+                  s.status = 'done';
+                  renderClinicalColumns();
+                } catch (err) {
+                  s.status = 'fail';
+                  throw err;
+                } finally {
+                  drawProgress();
+                }
+              }));
+            }
+          } else {
+            throw new Error('该条记录的时间线未包含原始 AI 请求，且非语音调试上下文，无法自动构建全链路回放。');
+          }
+
+          state.metaB.running = false;
+          renderClinicalColumns();
+          $('full-replay-status').textContent = `全链路回放完成，共 ${state.metaB.callCount} 步，累计耗时 ${state.metaB.totalDurationMs} ms。`;
+        } catch (err) {
+          state.metaB.running = false;
+          renderClinicalColumns();
+          $('full-error').textContent = '全链路回放中断：' + (err.message || '未知错误');
+          $('full-error').classList.remove('hidden');
+          $('full-replay-status').textContent = '';
+        } finally {
+          $('btn-replay-full').disabled = false;
+          $('btn-replay-full').textContent = '一键全链路回放蚂蚁模型 B';
+        }
+      });
+
+      // 单节点调试与 Diff 视图
+      function getActiveNode() {
+        const nodes = (state.contextData && state.contextData.nodes) || [];
+        return nodes.find(n => n.nodeCode === state.activeNodeCode) || null;
+      }
+
+      function renderSingleNodeSection() {
+        const nodes = (state.contextData && state.contextData.nodes) || [];
+        if (!nodes.length) {
+          $('node-strip').innerHTML = '<div style="color:var(--muted);">当前场景（如慢病）未配置语音调试节点，请直接在「整单垂直临床对比」中点击一键回放。</div>';
+          return;
+        }
+        $('node-strip').innerHTML = nodes.map(n => {
+          const active = n.nodeCode === state.activeNodeCode ? ' active' : '';
+          const logged = Boolean(state.nodeResultsA[n.nodeCode]);
+          return `<button type="button" class="node-chip${active}" data-code="${escapeHtml(n.nodeCode)}">
+            <span class="node-chip__title"><span class="dot${logged ? ' logged' : ''}"></span>${escapeHtml(n.title)}</span>
+            <span class="node-chip__code">${escapeHtml(n.promptCode || n.nodeCode)}</span>
+          </button>`;
+        }).join('');
+        $('node-strip').querySelectorAll('.node-chip').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.activeNodeCode = btn.dataset.code;
+            renderSingleNodeSection();
+          });
+        });
+        const node = getActiveNode();
+        if (node) {
+          $('edit-system-prompt').value = node.systemPrompt || '';
+          $('edit-user-prompt').value = node.userPrompt || '';
+        }
+        renderSingleNodeOutput();
+      }
+
+      function computeLineDiff(textA, textB) {
+        const a = (textA || '').split(/\r?\n/);
+        const b = (textB || '').split(/\r?\n/);
+        const m = a.length, n = b.length;
+        if (m * n > 250000) return [...a.map(t => ({ type: 'del', text: t })), ...b.map(t => ({ type: 'add', text: t }))];
+        const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+        for (let i = m - 1; i >= 0; i--) {
+          for (let j = n - 1; j >= 0; j--) {
+            dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+          }
+        }
+        const lines = [];
+        let i = 0, j = 0;
+        while (i < m && j < n) {
+          if (a[i] === b[j]) { lines.push({ type: 'same', text: a[i++] }); j++; }
+          else if (dp[i + 1][j] >= dp[i][j + 1]) lines.push({ type: 'del', text: a[i++] });
+          else lines.push({ type: 'add', text: b[j++] });
+        }
+        while (i < m) lines.push({ type: 'del', text: a[i++] });
+        while (j < n) lines.push({ type: 'add', text: b[j++] });
+        return lines;
+      }
+
+      function renderSingleNodeOutput() {
+        const node = getActiveNode();
+        const resA = node ? state.nodeResultsA[node.nodeCode] : null;
+        const resB = node ? state.nodeResultsB[node.nodeCode] : null;
+        const textA = resA ? (resA.parsedJson ? JSON.stringify(resA.parsedJson, null, 2) : (resA.content || '')) : '';
+        const textB = resB ? (resB.parsedJson ? JSON.stringify(resB.parsedJson, null, 2) : (resB.content || '')) : '';
+        if (state.nodeView === 'diff') {
+          const diff = computeLineDiff(textA, textB);
+          $('single-node-output').innerHTML = '<div class="diff-box">' + diff.map(d =>
+            `<div class="diff-line ${d.type}">${escapeHtml((d.type === 'add' ? '+ ' : d.type === 'del' ? '- ' : '  ') + d.text)}</div>`
+          ).join('') + '</div>';
+        } else {
+          $('single-node-output').innerHTML = `<div class="raw-cols">
+            <div><pre class="raw-pre">${escapeHtml(textA || '（暂无模型 A 输出）')}</pre></div>
+            <div><pre class="raw-pre">${escapeHtml(textB || '（暂无模型 B 输出）')}</pre></div>
+          </div>`;
+        }
+      }
+
+      document.querySelectorAll('.view-tab[data-node-view]').forEach(tab => {
+        tab.addEventListener('click', () => {
+          state.nodeView = tab.dataset.nodeView;
+          document.querySelectorAll('.view-tab[data-node-view]').forEach(t => t.classList.toggle('active', t === tab));
+          renderSingleNodeOutput();
+        });
+      });
+
+      $('btn-run-single-b').addEventListener('click', async () => {
+        const node = getActiveNode();
+        if (!node) return;
+        $('btn-run-single-b').disabled = true;
+        try {
+          const res = await apiPost('/api/replay/antdigital', {
+            messages: [
+              { role: 'system', content: $('edit-system-prompt').value },
+              { role: 'user', content: $('edit-user-prompt').value }
+            ],
+            patientName: (state.detail && state.detail.patientName) || '',
+            maskPii: $('mask-pii').checked,
+            stream: $('ant-stream').checked,
+            enableThinking: $('ant-thinking').checked,
+            temperature: node.defaultTemperature || 0.2,
+            antConfig: getAntConfig()
+          });
+          state.nodeResultsB[node.nodeCode] = res;
+          if (!state.clinicalB) state.clinicalB = emptyClinical();
+          mergeClinicalData(state.clinicalB, res.content, node.nodeCode);
+          renderSingleNodeOutput();
+          renderClinicalColumns();
+        } catch (err) {
+          $('full-error').textContent = '单节点回放失败：' + (err.message || '未知错误');
+          $('full-error').classList.remove('hidden');
+        } finally {
+          $('btn-run-single-b').disabled = false;
+        }
+      });
+
+      $('btn-rerun-single-a').addEventListener('click', async () => {
+        const node = getActiveNode();
+        if (!node) return;
+        $('btn-rerun-single-a').disabled = true;
+        try {
+          const res = await apiPost('/api/replay/source-execute', {
+            baseUrl: getSourceUrl(),
+            token: state.token,
+            executeRequest: {
+              idRun: state.selectedId,
+              nodeCode: node.nodeCode,
+              configProfile: node.defaultConfigProfile || 'default',
+              temperature: node.defaultTemperature || 0.2,
+              systemPrompt: $('edit-system-prompt').value,
+              userPrompt: $('edit-user-prompt').value
+            }
+          });
+          const jc = tryParseJson(res.content);
+          state.nodeResultsA[node.nodeCode] = { ...res, jsonValid: jc.valid, parsedJson: res.parsedJson || jc.parsed };
+          renderSingleNodeOutput();
+        } catch (err) {
+          $('full-error').textContent = '重跑模型 A 失败：' + (err.message || '未知错误');
+          $('full-error').classList.remove('hidden');
+        } finally {
+          $('btn-rerun-single-a').disabled = false;
+        }
+      });
+      if (hadSavedToken) loadConsultations();
+    })();
+  </script>
+</body>
+</html>

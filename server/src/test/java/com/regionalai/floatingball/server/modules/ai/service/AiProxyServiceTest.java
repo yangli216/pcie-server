@@ -455,6 +455,60 @@ class AiProxyServiceTest {
         upstream.verify();
     }
 
+    @Test
+    void antDigitalChatAndStreamShouldProxyThroughGatewayAndAudit() throws Exception {
+        ConfigService configService = mock(ConfigService.class);
+        AuditService auditService = mock(AuditService.class);
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer upstream = MockRestServiceServer.createServer(restTemplate);
+        OutboundSecurityProperties properties = new OutboundSecurityProperties();
+        properties.setAllowAllHosts(true);
+        properties.setAllowPrivateNetwork(true);
+        properties.setAllowInsecureHttp(true);
+        AiProxyService service = new AiProxyService(
+            configService,
+            auditService,
+            restTemplate,
+            new ObjectMapper(),
+            new OutboundSecurityService(properties),
+            Runnable::run
+        );
+
+        ResolvedAiConfig antConfig = new ResolvedAiConfig();
+        antConfig.setProvider(AntDigitalLlmClient.PROVIDER_ID);
+        antConfig.setBaseUrl("http://127.0.0.1:18080/gateway-stream.do");
+        antConfig.setModel("DTMedicus-LLM");
+        antConfig.setAntAccessKey("ak-test");
+        antConfig.setAntSecretKey("sk-test");
+        antConfig.setAntCustomCode("BXLYFNGB");
+        antConfig.setAntProductInstanceId("intellidoctor-skmedisaas-prod");
+        antConfig.setAntProdCode("SKINTELLIDOCTOR");
+        antConfig.setAntProductInstanceCamel(Boolean.TRUE);
+        when(configService.resolveByDevice(any(AiDevice.class))).thenReturn(antConfig);
+
+        ObjectMapper mapper = new ObjectMapper();
+        String nonStreamOpenAi = "{\"choices\":[{\"message\":{\"content\":\"蚂蚁非流式回复\"}}]}";
+        String nonStreamEnvelope = "data:{\"response\":{\"result_code\":\"OK\",\"message\":" + mapper.writeValueAsString(nonStreamOpenAi) + "}}\n\n";
+        upstream.expect(requestTo("http://127.0.0.1:18080/gateway-stream.do"))
+            .andExpect(method(HttpMethod.POST))
+            .andRespond(withSuccess(nonStreamEnvelope, MediaType.TEXT_EVENT_STREAM));
+
+        String response = service.chat(new AiDevice(), chatRequest(false));
+        assertThat(response).isEqualTo("蚂蚁非流式回复");
+        upstream.verify();
+
+        upstream.reset();
+        String streamFrame1 = "data:{\"response\":{\"result_code\":\"OK\",\"message\":"
+            + mapper.writeValueAsString("data: {\"choices\":[{\"delta\":{\"content\":\"蚂蚁流式\"}}]}") + "}}\n";
+        String streamFrame2 = "data:{\"response\":{\"result_code\":\"OK\",\"message\":\"data: [DONE]\"}}\n\n";
+        upstream.expect(requestTo("http://127.0.0.1:18080/gateway-stream.do"))
+            .andExpect(method(HttpMethod.POST))
+            .andRespond(withSuccess(streamFrame1 + streamFrame2, MediaType.TEXT_EVENT_STREAM));
+
+        service.chatStream(new AiDevice(), chatRequest(true));
+        upstream.verify();
+    }
+
     private AiProxyService newService(ConfigService configService, AuditService auditService) {
         return new AiProxyService(
             configService,

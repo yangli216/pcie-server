@@ -11,6 +11,12 @@ public class AiConfigSaveRequest {
     private String provider;
     private String apiBaseUrl;
     private String apiKey;
+    private String antAccessKey;
+    private String antSecretKey;
+    private String antCustomCode;
+    private String antProductInstanceId;
+    private String antProdCode;
+    private Boolean antProductInstanceCamel;
     private String modelName;
     private String fastModelName;
     private Boolean enableThinking;
