@@ -24,14 +24,41 @@ class EmrQcChiefComplaintRulesTest {
     private final SensitiveDataMasker masker = new SensitiveDataMasker();
 
     @Test
-    void fieldLabelVariantsDoNotInflateBodyLength() {
+    void fieldLabelVariantsAndLayoutWhitespaceDoNotInflateBodyLength() {
         String body = "外伤致右手食指皮肤裂伤伴出血10分钟";
-        for (String prefix : Arrays.asList("主诉:", "主诉：", " 主诉：", "\u00a0主诉 :")) {
+        for (String prefix : Arrays.asList("主诉:", "主诉：", " 主诉：", "\u00a0主诉 :", "\u3000主诉：\u00a0 ", "\u200b主诉：\n  ")) {
             assertThat(evaluate(prefix + body)).isEmpty();
             assertThat(evaluate(prefix + body + "，。！")).extracting(EmrQcAnalysisVO.Finding::getIssue)
                 .containsExactly("主诉共21字，超过20字。");
         }
-        assertThat(evaluate("主诉:" + body + "   ")).hasSize(1);
+        assertThat(evaluate("主诉:" + body + "   ")).isEmpty();
+        assertThat(evaluate("\u00a0  " + body + "\u00a0\n  ")).isEmpty();
+        assertThat(evaluate("\u200b" + body + "\u200b\ufeff")).isEmpty();
+        assertThat(evaluate("\u00a0  外伤致右手食指皮肤裂伤伴出血10分钟，伴手肿？\n  "))
+            .singleElement().satisfies(f -> {
+                assertEquals("主诉共23字，超过20字。", f.getIssue());
+                assertEquals("外伤致右手食指皮肤裂伤伴出血10分钟，伴手肿？", f.getExcerpt());
+            });
+        assertThat(evaluate(" 外伤致右手食指皮肤裂伤伴出血10分钟，伴手肿\u200b "))
+            .singleElement().satisfies(f -> {
+                assertEquals("主诉共22字，超过20字。", f.getIssue());
+                assertEquals("外伤致右手食指皮肤裂伤伴出血10分钟，伴手肿", f.getExcerpt());
+            });
+    }
+
+    @Test
+    void previewLayoutSpacesAndZeroWidthCharsAfterTitleDoNotInflateLength() {
+        String html18 = "<p class='tag-article'><b class='tag-article-title'>主诉：</b>\n  &nbsp;"
+            + "<span>\u200b外伤致右手食指皮肤裂伤伴出血10分钟\u200b</span> &nbsp;</p>";
+        EmrQcHtmlPreview.Projection p18 = EmrQcHtmlPreview.project(html18, new PhisEmrRecord(), Collections.emptyList(), null);
+        assertThat(evaluate(p18.chiefComplaint)).isEmpty();
+
+        String html23 = "<p class='tag-article'><b class='tag-article-title'>主诉：</b>&nbsp;&nbsp;"
+            + "<span>外伤致右手食指皮肤裂伤伴出血10分钟，伴手肿？</span>&nbsp;</p>";
+        EmrQcHtmlPreview.Projection p23 = EmrQcHtmlPreview.project(html23, new PhisEmrRecord(), Collections.emptyList(), null);
+        assertThat(evaluate(p23.chiefComplaint))
+            .extracting(EmrQcAnalysisVO.Finding::getIssue)
+            .containsExactly("主诉共23字，超过20字。");
     }
 
     @ParameterizedTest
@@ -88,8 +115,10 @@ class EmrQcChiefComplaintRulesTest {
                 }
             }
         }
-        // Leading or trailing body whitespace is not silently removed.
-        assertThat(evaluate("主诉：" + twenty + " ")).hasSize(1);
+        // Leading or trailing body whitespace is excluded so PHIS layout spacing cannot inflate length.
+        assertThat(evaluate("主诉：" + twenty + " ")).isEmpty();
+        assertThat(evaluate("主诉：" + twenty + "！ ")).extracting(EmrQcAnalysisVO.Finding::getIssue)
+            .containsExactly("主诉共21字，超过20字。");
     }
 
     @Test
@@ -193,7 +222,9 @@ class EmrQcChiefComplaintRulesTest {
     @ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {
         "主诉中包含加号", "主诉含有加号，书写不规范。", "主诉使用了特殊符号‘+’，不规范",
-        "主诉出现全角加号＋", "主诉中有“＋”符号", "主诉的+号不规范"
+        "主诉出现全角加号＋", "主诉中有“＋”符号", "主诉的+号不规范",
+        "主诉文本中包含加号'+'，不符合病历书写规范。", "主诉内容含有加号",
+        "主诉表述中不应使用加号“+”"
     })
     void untaggedPlusIssuesAreOwnedByMechanicalRule(String issue) {
         EmrQcAnalysisVO.Finding ai = diagnosis(issue); ai.setRuleCode(null);

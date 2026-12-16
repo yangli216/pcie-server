@@ -509,7 +509,7 @@ class EmrQcServiceTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"emr-qc-rules-v6", "emr-qc-rules-v7", "emr-qc-rules-v10", "emr-qc-rules-v11", "emr-qc-rules-v12", "emr-qc-rules-v13", "emr-qc-rules-v14"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"emr-qc-rules-v6", "emr-qc-rules-v7", "emr-qc-rules-v10", "emr-qc-rules-v11", "emr-qc-rules-v12", "emr-qc-rules-v13", "emr-qc-rules-v14", "emr-qc-rules-v15"})
     void reuseRequiresCurrentRuleVersion(String oldVersion) {
         PhisEmrRecord record = record("A");
         AiEmrQcRecord projection = new AiEmrQcRecord();
@@ -883,7 +883,7 @@ class EmrQcServiceTest {
         verify(writer).saveWithAudit(draft.capture(), any());
         assertEquals(97, draft.getValue().getScore());
         assertEquals(9, objectMapper.valueToTree(fullDimensions()).size());
-        assertEquals("emr-qc-rules-v15", draft.getValue().getRuleVersion());
+        assertEquals("emr-qc-rules-v16", draft.getValue().getRuleVersion());
         verify(phisClient, org.mockito.Mockito.times(2)).detail(any(), eq("A"));
     }
 
@@ -1045,6 +1045,7 @@ class EmrQcServiceTest {
             {"主诉：外伤致右手食指皮肤裂伤伴出血10分钟，。+", "外伤", false, 2},
             {"主诉:外伤致右手食指皮肤裂伤伴出血10分钟", "外伤", false, 0},
             {" 主诉：外伤致右手食指皮肤裂伤伴出血10分钟，。！", "外伤", false, 1},
+            {"\u00a0  外伤致右手食指皮肤裂伤伴出血10分钟\u200b ", "外伤", false, 0},
             {"反复咳嗽20+天", "反复咳嗽20天", false, 1},
             {twenty + "。！？", "反复咳嗽", false, 1},
             {"阴道炎1周，要求配药", "外阴不适1周", true, 1},
@@ -1250,7 +1251,7 @@ class EmrQcServiceTest {
         org.junit.jupiter.api.Assertions.assertTrue(result.isProxyRefill());
         org.junit.jupiter.api.Assertions.assertNull(result.getModel());
         org.junit.jupiter.api.Assertions.assertNull(result.getAiScore());
-        assertEquals("emr-qc-rules-v15", result.getRuleVersion());
+        assertEquals("emr-qc-rules-v16", result.getRuleVersion());
         org.mockito.Mockito.verifyNoInteractions(configService, aiClient);
         verify(phisClient, org.mockito.Mockito.times(2)).detail(any(), eq("A"));
         verify(auditService).recordRequired(any(), eq(batch ? "batch_analyze" : "analyze"), eq("A"), isNull(), eq("proxy_refill"));
@@ -1497,7 +1498,7 @@ class EmrQcServiceTest {
         verify(writer).saveWithAudit(draft.capture(), any());
         assertEquals(100 - expectedDeduction, draft.getValue().getScore());
         assertEquals(expectedDeduction == 0 ? 0 : 1, draft.getValue().getFindings().size());
-        assertEquals("emr-qc-rules-v15", draft.getValue().getRuleVersion());
+        assertEquals("emr-qc-rules-v16", draft.getValue().getRuleVersion());
     }
 
     private static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> unlabelledPastHistoryAllergyCases() {

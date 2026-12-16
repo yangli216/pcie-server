@@ -48,7 +48,7 @@ test('local and unknown sessions hide BBP pages without changing the shared menu
 
 test('BBP administrators retain all existing pages, including mixed analyst roles', () => {
   for (const roles of [['SYSTEM_ADMIN'], ['ORG_ADMIN'], ['ORG_ANALYST', 'SYSTEM_ADMIN'], ['ORG_ANALYST', 'ORG_ADMIN']]) {
-    assert.deepEqual(pathsOf(visibleAdminMenu({ authProvider: 'BBP', roles })), pathsOf(adminMenu).filter(path => roles.includes('SYSTEM_ADMIN') || path !== '/emr-qc-logs'))
+    assert.deepEqual(pathsOf(visibleAdminMenu({ authProvider: 'BBP', roles })), pathsOf(adminMenu))
   }
 })
 
@@ -62,13 +62,11 @@ test('organization analysts only see their three statistics pages and no empty d
 
 test('EMR quality control reviewers only see the outpatient quality control page', () => {
   const menu = visibleAdminMenu(emrReviewer)
-  assert.equal(menu.length, 1)
-  assert.equal(menu[0].id, 'clinical')
-  assert.deepEqual(pathsOf(menu), ['/emr-qc'])
+  assert.deepEqual(pathsOf(menu), ['/emr-qc', '/emr-qc-logs'])
 })
 
 test('analyst and EMR reviewer roles receive the union without other admin pages', () => {
-  assert.deepEqual(pathsOf(visibleAdminMenu(analystAndReviewer)), [...analystPaths, '/emr-qc'])
+  assert.deepEqual(pathsOf(visibleAdminMenu(analystAndReviewer)), [...analystPaths, '/emr-qc', '/emr-qc-logs'])
   assert.equal(defaultAdminLandingPath(analyst), '/analytics')
   assert.equal(defaultAdminLandingPath(emrReviewer), '/emr-qc')
   assert.equal(defaultAdminLandingPath(analystAndReviewer), '/analytics')
@@ -81,9 +79,9 @@ test('shared titles and access metadata preserve direct route restrictions', () 
     const route = { matched: [{ meta }] }
     assert.equal(meta.title, page.label)
     assert.equal(resolveAdminRouteRedirect(route, analyst), analystPaths.includes(page.path) ? '' : '/analytics')
-    assert.equal(resolveAdminRouteRedirect(route, emrReviewer), page.path === '/emr-qc' ? '' : '/emr-qc')
+    assert.equal(resolveAdminRouteRedirect(route, emrReviewer), ['/emr-qc', '/emr-qc-logs'].includes(page.path) ? '' : '/emr-qc')
     assert.equal(resolveAdminRouteRedirect(route, analystAndReviewer),
-      [...analystPaths, '/emr-qc'].includes(page.path) ? '' : '/analytics')
+      [...analystPaths, '/emr-qc', '/emr-qc-logs'].includes(page.path) ? '' : '/analytics')
     assert.equal(resolveAdminRouteRedirect(route, { authProvider: 'LOCAL' }), page.bbpOnly ? '/overview' : '')
     assert.equal(resolveAdminRouteRedirect(route, bbpAdmin), '')
   }
@@ -177,15 +175,17 @@ test('account menu keeps a hover bridge to its actions and exposes menu semantic
 })
 
 
-test('QC audit log follows operation logs and rejects direct access by every non-system role', () => {
+test('QC log permits authorized roles and rejects analyst, unknown and local accounts', () => {
   const audit = adminMenu.find(group => group.id === 'audit').children
   assert.equal(audit[audit.findIndex(page => page.path === '/logs') + 1].path, '/emr-qc-logs')
   const route = { matched: [{ meta: adminPageMeta('/emr-qc-logs') }] }
-  for (const roles of [[], ['ORG_ADMIN'], ['EMR_QC_REVIEWER'], ['ORG_ANALYST'], ['ORG_ADMIN', 'EMR_QC_REVIEWER']]) {
+  for (const roles of [['SYSTEM_ADMIN'], ['ORG_ADMIN'], ['EMR_QC_REVIEWER'], ['ORG_ANALYST', 'EMR_QC_REVIEWER']]) {
     const user = { authProvider: 'BBP', roles }
+    assert.ok(pathsOf(visibleAdminMenu(user)).includes('/emr-qc-logs'))
+    assert.equal(resolveAdminRouteRedirect(route, user), '')
+  }
+  for (const user of [{ authProvider: 'BBP', roles: [] }, analyst, { authProvider: 'LOCAL', roles: ['SYSTEM_ADMIN'] }]) {
     assert.ok(!pathsOf(visibleAdminMenu(user)).includes('/emr-qc-logs'))
     assert.notEqual(resolveAdminRouteRedirect(route, user), '')
   }
-  assert.equal(resolveAdminRouteRedirect(route, bbpAdmin), '')
-  assert.notEqual(resolveAdminRouteRedirect(route, { authProvider: 'LOCAL', roles: ['SYSTEM_ADMIN'] }), '')
 })

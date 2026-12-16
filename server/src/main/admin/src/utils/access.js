@@ -21,6 +21,7 @@ export function isRestrictedBbpUser(user) {
 }
 
 export function canAccessRestrictedPage(page, user) {
+  if (page.qcLogPermission && ![SYSTEM_ADMIN, ORG_ADMIN, EMR_QC_REVIEWER].some(role => userRoles(user).includes(role))) return false
   if (page.systemAdminOnly && !userRoles(user).includes(SYSTEM_ADMIN)) return false
   if (!isRestrictedBbpUser(user)) return true
   const roles = userRoles(user)
@@ -42,6 +43,7 @@ function routeHasMeta(route, key) {
 }
 
 export function resolveAdminRouteRedirect(route, user) {
+  if (routeHasMeta(route, 'qcLogPermission') && ![SYSTEM_ADMIN, ORG_ADMIN, EMR_QC_REVIEWER].some(role => userRoles(user).includes(role))) return defaultAdminLandingPath(user)
   if (routeHasMeta(route, 'systemAdminOnly') && !userRoles(user).includes(SYSTEM_ADMIN)) {
     return defaultAdminLandingPath(user)
   }

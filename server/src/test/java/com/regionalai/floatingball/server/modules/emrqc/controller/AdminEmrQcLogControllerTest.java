@@ -38,11 +38,11 @@ class AdminEmrQcLogControllerTest {
         }
         verify(service, times(1)).list(any(), any());
     }
-    @Test void actualServiceRejectsNonSystemRolesOnAllReadRoutes() throws Exception {
+    @Test void actualServiceRejectsUnauthorizedRolesOnAllReadRoutes() throws Exception {
         AiEmrQcRecordMapper records = mock(AiEmrQcRecordMapper.class);
         EmrQcLogService service = new EmrQcLogService(records, mock(AiOrgMapper.class), mock(AiRegionMapper.class), mock(BbpDirectoryService.class), mock(PhisSessionScope.class), new PhisRecordCache(), mock(EmrQcSchemaService.class), new EmrQcProperties(), mock(EmrQcService.class));
         MockMvc mvc = mvc(service);
-        for (String role : Arrays.asList("ORG_ADMIN", "ORG_ANALYST", "EMR_QC_REVIEWER", "UNKNOWN")) {
+        for (String role : Arrays.asList("ORG_ANALYST", "UNKNOWN")) {
             AdminCurrentUser user = new AdminCurrentUser(); user.setAuthProvider("BBP"); user.setRoles(Arrays.asList(role)); AdminContextHolder.set(user);
             for (String path : Arrays.asList("", "/options", "/guess")) {
                 mvc.perform(get("/admin/api/emr-qc-logs" + path)).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("AUTH-403"));

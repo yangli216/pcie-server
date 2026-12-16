@@ -51,8 +51,9 @@ public class EmrQcLogService {
 
     private PhisSessionScope.Scope requireAccess(AdminCurrentUser user) {
         if (user == null || !"BBP".equals(user.getAuthProvider()) || user.getRoles() == null
-                || !user.getRoles().contains("SYSTEM_ADMIN")) {
-            throw new ForbiddenException("AUTH-403", "仅系统管理员可查看 AI 门诊病历质控日志");
+                || !(user.getRoles().contains("SYSTEM_ADMIN") || user.getRoles().contains("ORG_ADMIN")
+                    || user.getRoles().contains("EMR_QC_REVIEWER"))) {
+            throw new ForbiddenException("AUTH-403", "当前账号未获得门诊病历质控权限");
         }
         PhisSessionScope.Scope scope = sessions.require(user);
         if (!properties.isEnabled()) throw new ServiceUnavailableException("EMR-QC-DISABLED", "门诊病历质控功能未启用");
@@ -63,10 +64,11 @@ public class EmrQcLogService {
     private String sessionKey(AdminCurrentUser user) { return "emr-qc-log:" + user.getAuthSessionId(); }
 
     public PageResponse<EmrQcLogRecordVO> list(AdminCurrentUser user, EmrQcLogQuery request) {
-        requireAccess(user);
+        PhisSessionScope.Scope scope = requireAccess(user);
         // Invalidate the old page even if validation, directory lookup or SQL fails.
         allowlist.removeSession(sessionKey(user));
         QueryWrapper<AiEmrQcRecord> query = query(request);
+        restrict(query, user, scope);
         Page<AiEmrQcRecord> page = records.selectPage(new Page<>(request.getCurrent(), request.getSize()), query);
         List<EmrQcLogOrgVO> options = orgOptions(page.getRecords(), user);
         List<EmrQcLogRecordVO> views = new ArrayList<>();
@@ -94,10 +96,11 @@ public class EmrQcLogService {
     }
 
     public List<EmrQcLogOrgVO> options(AdminCurrentUser user) {
-        requireAccess(user);
-        List<AiEmrQcRecord> pairs = records.selectList(new QueryWrapper<AiEmrQcRecord>()
-            .select("id_org", "his_org_id").isNotNull("analyzed_at")
-            .groupBy("id_org", "his_org_id").orderByAsc("id_org", "his_org_id"));
+        PhisSessionScope.Scope scope = requireAccess(user);
+        QueryWrapper<AiEmrQcRecord> filter = new QueryWrapper<AiEmrQcRecord>()
+            .select("id_org", "his_org_id").isNotNull("analyzed_at");
+        restrict(filter, user, scope);
+        List<AiEmrQcRecord> pairs = records.selectList(filter.groupBy("id_org", "his_org_id").orderByAsc("id_org", "his_org_id"));
         return orgOptions(pairs, user);
     }
 
@@ -106,8 +109,26 @@ public class EmrQcLogService {
         if (!StringUtils.hasText(id) || allowlist.get(sessionKey(user), id) == null) throw missing();
         AiEmrQcRecord entity = records.selectById(id);
         if (entity == null || entity.getAnalyzedAt() == null || !Integer.valueOf(1).equals(entity.getSnapshotComplete())) throw missing();
+        if (!isSystem(user) && (!ownOrg(user, scope).equals(entity.getIdOrg())
+                || !scope.getHisOrgId().trim().equals(entity.getHisOrgId()))) throw missing();
         // The organization comes from the authorized persisted record, never a detail parameter.
         return qcService.logDetail(new EmrQcContext(user, scope, entity.getIdOrg(), requestId), entity);
+    }
+
+    private boolean isSystem(AdminCurrentUser user) {
+        return user.getRoles().contains("SYSTEM_ADMIN");
+    }
+
+    private String ownOrg(AdminCurrentUser user, PhisSessionScope.Scope scope) {
+        if (!StringUtils.hasText(user.getBbpOrgId()) || !StringUtils.hasText(scope.getHisOrgId())
+                || !user.getBbpOrgId().trim().equals(user.getIdOrg())) {
+            throw new ForbiddenException("AUTH-403", "当前会话机构信息不完整或不一致");
+        }
+        return user.getBbpOrgId().trim();
+    }
+
+    private void restrict(QueryWrapper<AiEmrQcRecord> query, AdminCurrentUser user, PhisSessionScope.Scope scope) {
+        if (!isSystem(user)) query.eq("id_org", ownOrg(user, scope)).eq("his_org_id", scope.getHisOrgId().trim());
     }
 
     private NotFoundException missing() {

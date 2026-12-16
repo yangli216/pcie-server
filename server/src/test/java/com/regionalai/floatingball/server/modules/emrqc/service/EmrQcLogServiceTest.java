@@ -47,8 +47,8 @@ class EmrQcLogServiceTest {
         when(qc.snapshotRecord(any())).thenReturn(new PhisEmrRecord());
         when(qc.toRecordVO(any(), any())).thenReturn(new EmrQcRecordVO());
     }
-    @Test void rejectsEveryNonSystemRoleBeforeReadingAnything() {
-        for (List<String> roles : Arrays.asList(Collections.<String>emptyList(), Arrays.asList("ORG_ADMIN"), Arrays.asList("ORG_ANALYST"), Arrays.asList("EMR_QC_REVIEWER"), Arrays.asList("ORG_ADMIN", "EMR_QC_REVIEWER"))) {
+    @Test void rejectsUnauthorizedRolesBeforeReadingAnything() {
+        for (List<String> roles : Arrays.asList(Collections.<String>emptyList(), Arrays.asList("ORG_ANALYST"), Arrays.asList("OTHER"))) {
             user.setRoles(roles);
             assertThrows(ForbiddenException.class, () -> service.list(user, query()));
             assertThrows(ForbiddenException.class, () -> service.options(user));
@@ -57,6 +57,31 @@ class EmrQcLogServiceTest {
         user.setAuthProvider("LOCAL"); user.setRoles(Arrays.asList("SYSTEM_ADMIN"));
         assertThrows(ForbiddenException.class, () -> service.list(user, query()));
         verifyNoInteractions(records, qc, schema);
+    }
+    @Test void institutionUsersAreBoundToBothTrustedKeysForQueriesOptionsAndDetail() {
+        for (String role : Arrays.asList("ORG_ADMIN", "EMR_QC_REVIEWER")) {
+            user.setRoles(Collections.singletonList(role)); user.setIdOrg("O1"); user.setBbpOrgId("O1");
+            PhisSessionScope.Scope scope = new PhisSessionScope.Scope(); scope.setHisOrgId("H1");
+            when(sessions.require(user)).thenReturn(scope);
+            AiEmrQcRecord own = row("Q1", "O1", "H1");
+            when(records.selectPage(any(Page.class), any())).thenReturn(page(own));
+            service.list(user, query());
+            org.mockito.ArgumentCaptor<QueryWrapper> listFilter = org.mockito.ArgumentCaptor.forClass(QueryWrapper.class);
+            verify(records, atLeastOnce()).selectPage(any(Page.class), listFilter.capture());
+            QueryWrapper list = listFilter.getValue(); assertThat(list.getSqlSegment()).contains("id_org =", "his_org_id =");
+            assertThat(list.getParamNameValuePairs().values()).contains("O1", "H1");
+            when(records.selectList(any())).thenReturn(Collections.emptyList()); service.options(user);
+            org.mockito.ArgumentCaptor<QueryWrapper> optionsFilter = org.mockito.ArgumentCaptor.forClass(QueryWrapper.class);
+            verify(records, atLeastOnce()).selectList(optionsFilter.capture());
+            QueryWrapper options = optionsFilter.getValue(); options.getSqlSegment();
+            assertThat(options.getParamNameValuePairs().values()).contains("O1", "H1");
+            when(records.selectById("Q1")).thenReturn(own); service.detail(user, "Q1", "req");
+            own.setHisOrgId("H2"); assertThrows(NotFoundException.class, () -> service.detail(user, "Q1", "req"));
+            own.setHisOrgId("H1"); own.setIdOrg("O2"); assertThrows(NotFoundException.class, () -> service.detail(user, "Q1", "req"));
+            user.setBbpOrgId(null); assertThrows(ForbiddenException.class, () -> service.options(user));
+            user.setBbpOrgId("O1"); scope.setHisOrgId(null); assertThrows(ForbiddenException.class, () -> service.list(user, query()));
+            clearInvocations(records, qc);
+        }
     }
     @Test void expiredSessionAndDisabledFeatureFailBeforeSql() {
         when(sessions.require(user)).thenThrow(new ConflictException("EMR-PHIS-SESSION", "请重新登录"));

@@ -53,7 +53,8 @@ public class BbpStatisticsScope {
         List<String> roles = roles(currentUser);
         return isCommonRestrictedApi(uri)
             || (roles.contains(ORG_ANALYST) && isStatisticsApi(uri))
-            || (roles.contains(EMR_QC_REVIEWER) && uri.startsWith("/admin/api/emr-qc/"));
+            || (roles.contains(EMR_QC_REVIEWER) && (uri.startsWith("/admin/api/emr-qc/")
+                || uri.equals("/admin/api/emr-qc-logs") || uri.startsWith("/admin/api/emr-qc-logs/")));
     }
 
     public boolean canAccessEmrQc(AdminCurrentUser currentUser) {

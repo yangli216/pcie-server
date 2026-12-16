@@ -30,10 +30,13 @@ final class EmrQcChiefComplaintRules {
     // Legacy/model responses may omit ruleCode. Recognize explicit plus complaints in the
     // issue only, never a '+' occurring in clinical evidence or a suggested replacement.
     private static final Pattern PLUS_ISSUE = Pattern.compile(
-        "^(?:主诉(?:中|内|的)?)?(?:(?:包含|含有|含|出现|存在|使用|带有|有)(?:了)?"
-            + "(?:(?:非规范|不规范|特殊)?符号)?(?:半角|全角)?(?:加号|[+＋])"
-            + "|(?:加号|[+＋])(?:号|符号)?[，,：:]?(?:不规范|不符合|不应|不能|禁止|不允许|多余))");
-    private static final Pattern CHIEF_FIELD_PREFIX = Pattern.compile("^[\\s\\u00a0]*主诉[\\s\\u00a0]*[：:]");
+        "^(?:主诉(?:文本|内容|表述|字段|记录|书写)?(?:中|内|的)?)?(?:(?:包含|含有|含|出现|存在|使用|带有|有)(?:了)?"
+            + "(?:(?:非规范|不规范|特殊|非法)?符号)?(?:半角|全角)?(?:加号|[+＋])"
+            + "|(?:加号|[+＋])(?:号|符号)?[，,：:]?(?:不规范|不符合|不应|不能|禁止|不允许|多余|错误)"
+            + "|(?:不应|不得|不能|禁止|不允许)(?:包含|含有|使用|出现)(?:(?:非规范|不规范|特殊)?符号)?(?:半角|全角)?(?:加号|[+＋]))");
+    private static final Pattern INVISIBLE_AND_LAYOUT_CHARS = Pattern.compile("\\p{Cf}|\\r?\\n[\\t ]*|[\\r\\t]");
+    private static final Pattern CHIEF_FIELD_PREFIX = Pattern.compile("^[\\s\\p{Z}]*主诉[\\s\\p{Z}]*[：:]");
+    private static final Pattern EDGE_WHITESPACE = Pattern.compile("^[\\s\\p{Z}]+|[\\s\\p{Z}]+$");
     // NUL denotes layout boundaries, distinct from a user-entered line break.
     private static final Pattern LABEL = Pattern.compile(
         "(?:^|[\\u0000；;])\\s*(主诉|现病史|既往史|个人史|家族史|婚育史|月经史|体格检查|查体|辅助检查|诊断|处理|治疗|诊疗措施|注意事项|"
@@ -179,7 +182,9 @@ final class EmrQcChiefComplaintRules {
     static List<EmrQcAnalysisVO.Finding> evaluate(String complaint, PhisEmrRecord record, SensitiveDataMasker masker) {
         List<EmrQcAnalysisVO.Finding> findings = new ArrayList<EmrQcAnalysisVO.Finding>();
         if (complaint == null || complaint.isEmpty()) return findings;
-        String excerpt = masker.maskText(complaint, record.getPatientName(), record.getIdCard(), record.getIdArchives());
+        String cleaned = INVISIBLE_AND_LAYOUT_CHARS.matcher(complaint).replaceAll("");
+        String displayComplaint = EDGE_WHITESPACE.matcher(cleaned).replaceAll("");
+        String excerpt = masker.maskText(displayComplaint, record.getPatientName(), record.getIdCard(), record.getIdArchives());
         if (excerpt.length() > 500) excerpt = excerpt.substring(0, 500);
         if (complaint.indexOf('+') >= 0 || complaint.indexOf('＋') >= 0) {
             String suggestion = "去除主诉中的加号，症状之间使用规范连接表述。";
@@ -188,9 +193,11 @@ final class EmrQcChiefComplaintRules {
             suggestion = masker.maskText(suggestion, record.getPatientName(), record.getIdCard(), record.getIdArchives());
             findings.add(finding(PLUS, excerpt, "主诉含有加号，书写不规范。", suggestion));
         }
-        // The field value may itself contain the PHIS label, even after the
-        // separate article title was removed. Only the length rule excludes it.
-        String lengthText = CHIEF_FIELD_PREFIX.matcher(complaint).replaceFirst("");
+        // Strip invisible editor format chars (e.g. zero-width space, BOM), HTML layout breaks/indents,
+        // embedded field label, and leading/trailing whitespace (including NBSP / full-width space)
+        // before counting visible characters.
+        String lengthText = CHIEF_FIELD_PREFIX.matcher(cleaned).replaceFirst("");
+        lengthText = EDGE_WHITESPACE.matcher(lengthText).replaceAll("");
         int length = lengthText.codePointCount(0, lengthText.length());
         if (length > 20) findings.add(finding(LENGTH, excerpt, "主诉共" + length + "字，超过20字。", "请将主诉精简至20字以内，标点、数字和英文字母均计入字数。"));
         return findings;

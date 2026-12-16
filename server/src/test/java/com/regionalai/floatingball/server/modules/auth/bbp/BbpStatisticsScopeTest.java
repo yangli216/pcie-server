@@ -63,6 +63,9 @@ class BbpStatisticsScopeTest {
 
         assertTrue(scope.isRestrictedToAssignedFunctions(reviewer));
         assertTrue(scope.isAllowedRestrictedApi(reviewer, "/admin/api/emr-qc/records"));
+        assertTrue(scope.isAllowedRestrictedApi(reviewer, "/admin/api/emr-qc-logs"));
+        assertTrue(scope.isAllowedRestrictedApi(reviewer, "/admin/api/emr-qc-logs/options"));
+        assertFalse(scope.isAllowedRestrictedApi(reviewer, "/admin/api/emr-qc-logs-evil"));
         assertTrue(scope.isAllowedRestrictedApi(reviewer, "/admin/api/auth/me"));
         assertFalse(scope.isAllowedRestrictedApi(reviewer, "/admin/api/users"));
         assertFalse(scope.isAllowedRestrictedApi(reviewer, "/admin/api/analytics/summary"));
