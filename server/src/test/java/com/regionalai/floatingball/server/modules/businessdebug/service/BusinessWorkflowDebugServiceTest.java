@@ -68,6 +68,8 @@ class BusinessWorkflowDebugServiceTest {
         assertThat(context.getContext().get("speechText")).isEqualTo("患者发热一天");
         assertThat(context.getNodes()).extracting("nodeCode").contains("voice_transcript_calibration", "medical_record_generation");
         assertThat(context.getNodes().get(0).getSystemPrompt()).contains("system");
+        assertThat(context.getNodes().get(0).getUserPrompt()).contains("patient=[姓名]");
+        assertThat(context.getNodes().get(0).getUserPrompt()).doesNotContain("王某");
     }
 
     @Test
@@ -129,7 +131,7 @@ class BusinessWorkflowDebugServiceTest {
         prompt.setCdPrompt(code);
         prompt.setNaPrompt(code + "-name");
         prompt.setSysPrompt("system " + code);
-        prompt.setUserTemplate("input={{input}}\nupstream={{upstreamOutput}}\nspeech={{speechText}}");
+        prompt.setUserTemplate("patient={{patientName}}\npatientCtx={{patientContext}}\ninput={{input}}\nupstream={{upstreamOutput}}\nspeech={{speechText}}");
         prompt.setVersionNum("v1.0");
         prompt.setSource("built_in");
         prompt.setBuiltIn(Boolean.TRUE);

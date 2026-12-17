@@ -423,6 +423,7 @@ pcie-server/
 9. 当前 Chat Completions 代理只转发模型回答正文，不提供 DashScope 原生 `search_info` 或引用角标；联网结果属于小助手补充信息，不得作为已经完成权威来源核验的结构化临床依据。
 10. 每次文本 AI 代理调用都由服务端统一计时并写入对应 `ai_proxy` 审计 payload：非流式记录总耗时，流式同时记录首个有效 SSE 数据帧耗时和直到 `[DONE]` 的总耗时，失败记录截至失败时的耗时。计时使用单调时钟，客户端上报耗时只作链路补充，不能覆盖服务端实测值。
 11. 桌面端把 `aiTrace` 已有的业务动作与标题随 `/v1/ai/chat` 请求传入；服务端代理日志优先使用该业务动作/标题，旧客户端缺失时回退 `chat / chat_stream`，以便按“基于现有信息评估用药”等真实场景检索。
+12. `AiProxyService` 在向下游转发 `messages` 前对显式患者姓名标签（如 `姓名/患者姓名/病人姓名`、行首 `患者：` 与 JSON `patientName/naPi/na_pi`）执行服务端防穿透脱敏，统一替换为 `[姓名]`，不修改 `doctorName`、药品或诊断名称；同时兼容提取上游响应中的 `usage`（`promptTokens / completionTokens / totalTokens / cachedTokens`，覆盖百炼/DeepSeek/OpenAI 字段）落入 `ai_proxy` 审计日志用于观测前缀缓存命中率。`BusinessWorkflowDebugService` 渲染调试重放 Prompt 时同步对患者姓名脱敏。
 
 语音代理补充约束：
 

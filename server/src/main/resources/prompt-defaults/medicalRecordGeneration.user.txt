@@ -1,7 +1,7 @@
 请根据以下上下文生成门诊病历草稿，只返回 JSON。
 
 【患者/医生/机构】
-患者：{{patientName}}
+患者：[姓名]
 医生：{{doctorName}}
 机构：{{orgName}}
 

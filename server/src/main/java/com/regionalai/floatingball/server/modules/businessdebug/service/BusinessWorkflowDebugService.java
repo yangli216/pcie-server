@@ -192,21 +192,40 @@ public class BusinessWorkflowDebugService {
                                     Map<String, Object> input) {
         ResolvedPrompt prompt = resolvePrompt(definition, log, device, context);
         String template = StringUtils.hasText(prompt.userTemplate) ? prompt.userTemplate : "{{input}}";
+        String rawPatientName = trimToNull(log == null ? null : log.getPatientName());
         Map<String, Object> values = new LinkedHashMap<String, Object>(context);
-        values.put("input", stringify(firstNonNull(input.get("input"), input.get("currentInput"), context.get("speechText"))));
-        values.put("upstreamOutput", stringify(firstNonNull(input.get("upstreamOutput"), "")));
-        values.put("patientContext", stringify(context.get("patientContext")));
-        values.put("speechText", stringify(context.get("speechText")));
-        values.put("transcribedText", stringify(context.get("speechText")));
+        values.put("input", redactKnownPatientName(stringify(firstNonNull(input.get("input"), input.get("currentInput"), context.get("speechText"))), rawPatientName));
+        values.put("upstreamOutput", redactKnownPatientName(stringify(firstNonNull(input.get("upstreamOutput"), "")), rawPatientName));
+        values.put("patientContext", stringify(sanitizePatientContextForPrompt(context.get("patientContext"))));
+        values.put("speechText", redactKnownPatientName(stringify(context.get("speechText")), rawPatientName));
+        values.put("transcribedText", redactKnownPatientName(stringify(context.get("speechText")), rawPatientName));
         values.put("consultationId", stringify(context.get("consultationId")));
-        values.put("patientName", stringify(context.get("patientName")));
+        values.put("patientName", "[姓名]");
         values.put("doctorName", stringify(context.get("doctorName")));
         values.put("orgName", stringify(context.get("orgName")));
         String rendered = template;
         for (Map.Entry<String, Object> entry : values.entrySet()) {
             rendered = rendered.replace("{{" + entry.getKey() + "}}", stringify(entry.getValue()));
         }
-        return rendered;
+        return redactKnownPatientName(rendered, rawPatientName);
+    }
+
+    private Object sanitizePatientContextForPrompt(Object value) {
+        if (!(value instanceof Map<?, ?>)) {
+            return value;
+        }
+        Map<Object, Object> copy = new LinkedHashMap<Object, Object>((Map<?, ?>) value);
+        if (copy.containsKey("name")) {
+            copy.put("name", "[姓名]");
+        }
+        return copy;
+    }
+
+    private String redactKnownPatientName(String text, String rawPatientName) {
+        if (!StringUtils.hasText(text) || !StringUtils.hasText(rawPatientName) || rawPatientName.length() < 2) {
+            return text;
+        }
+        return text.replace(rawPatientName, "[姓名]");
     }
 
     private Map<String, Object> buildContext(AiUserConsultationLog log) {

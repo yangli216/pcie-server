@@ -37,14 +37,20 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class AiProxyService {
@@ -54,6 +60,27 @@ public class AiProxyService {
     private static final String ALIYUN_SPEECH_PROVIDER = "aliyun-dashscope";
     private static final String DEFAULT_OPENAI_AUDIO_MODEL = "whisper-1";
     private static final String DEFAULT_DASHSCOPE_AUDIO_MODEL = "qwen3-asr-flash";
+    private static final String REDACTED_PATIENT_NAME = "[姓名]";
+    private static final Pattern EXPLICIT_PATIENT_NAME_LABEL = Pattern.compile(
+        "((?:患者姓名|病人姓名|姓名)\\s*[：:]\\s*)([^\\n\\r，,;；。()（）]{1,24})"
+    );
+    private static final Pattern LINE_PATIENT_PREFIX = Pattern.compile(
+        "((?:^|[\\n\\r])患者\\s*[：:]\\s*)([\\u4e00-\\u9fff·]{2,8})(?=[\\s，,；;（(\\n\\r]|$)"
+    );
+    private static final Pattern JSON_PATIENT_NAME = Pattern.compile(
+        "(\"(?:patientName|naPi|na_pi)\"\\s*:\\s*\")([^\"\\n\\r]{1,24})(\")"
+    );
+    private static final Set<String> SAFE_PATIENT_PLACEHOLDERS = Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(
+        REDACTED_PATIENT_NAME, "姓名", "[已脱敏]", "已脱敏", "已提供（已脱敏）", "已提供(已脱敏)",
+        "患者", "未知", "未知患者", "未提供", "无", "匿名"
+    )));
+    private static final Set<String> NON_NAME_CLINICAL_DESCRIPTORS = Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(
+        "男", "女", "男性", "女性", "未知", "未知患者", "患儿", "孕妇", "产妇", "老人", "老年", "儿童", "小儿",
+        "成年人", "成人", "青少年", "婴儿", "新生儿", "已脱敏", "未提供", "患者"
+    )));
+    private static final List<String> STAFF_NAME_PREFIXES = Arrays.asList(
+        "医生", "医师", "药师", "护士", "管理员", "操作员", "审核员", "开单", "报告"
+    );
 
     private final ConfigService configService;
     private final AuditService auditService;
@@ -237,6 +264,7 @@ public class AiProxyService {
 
             StringBuilder responseTextBuilder = new StringBuilder();
             String[] rawLogHolder = new String[1];
+            AiUsageMetrics[] usageHolder = new AiUsageMetrics[1];
             outboundCall = outboundSecurityService.acquireHttp(upstreamConfig.getBaseUrl() + "/chat/completions", "ai-chat");
             final OutboundCall activeOutboundCall = outboundCall;
 
@@ -271,6 +299,10 @@ public class AiProxyService {
                                 if (content != null) {
                                     responseTextBuilder.append(content);
                                 }
+                                AiUsageMetrics chunkUsage = extractUsageMetricsFromData(data);
+                                if (chunkUsage != null) {
+                                    usageHolder[0] = chunkUsage;
+                                }
                             }
                         }
                     } else {
@@ -279,6 +311,7 @@ public class AiProxyService {
                             JsonNode contentNode = jsonNode.path("choices").path(0).path("message").path("content");
                             String text = contentNode.isMissingNode() ? jsonNode.toString() : contentNode.asText();
                             responseTextBuilder.append(text);
+                            usageHolder[0] = extractUsageMetrics(jsonNode);
                             rawLogHolder[0] = jsonNode.toString();
                         } catch (IOException e) {
                             throw new RuntimeException("AI 响应 JSON 解析失败: " + e.getMessage(), e);
@@ -291,15 +324,18 @@ public class AiProxyService {
 
             String responseText = responseTextBuilder.toString();
             String rawLog = rawLogHolder[0] != null ? rawLogHolder[0] : responseText;
+            AiUsageMetrics usageMetrics = usageHolder[0];
 
-            log.info("ai chat succeeded. model={}, responseLength={}, durationMs={}",
-                upstreamConfig.getModel(), responseText.length(), timing.durationMs());
+            log.info("ai chat succeeded. model={}, responseLength={}, durationMs={}, promptTokens={}, cachedTokens={}",
+                upstreamConfig.getModel(), responseText.length(), timing.durationMs(),
+                usageMetrics == null ? null : usageMetrics.promptTokens,
+                usageMetrics == null ? null : usageMetrics.cachedTokens);
             auditService.saveSystemLog(
                 device,
                 "ai_proxy",
                 "ai",
                 resolveChatAuditAction(request, "chat"),
-                buildChatLogPayload(request, upstreamConfig, payload, responseText, null, rawLog, "chat", timing),
+                buildChatLogPayload(request, upstreamConfig, payload, responseText, null, rawLog, "chat", timing, usageMetrics),
                 true
             );
             return responseText;
@@ -405,15 +441,17 @@ public class AiProxyService {
                 },
                 response -> {
                     StreamForwardResult result = forwardSseBody(response.getBody(), emitter, responseTextBuilder, timing);
-                    log.info("ai chat stream completed. model={}, responseLength={}, firstTokenMs={}, durationMs={}",
-                        upstreamConfig.getModel(), result.responseText.length(), timing.getFirstTokenMs(), timing.durationMs());
+                    log.info("ai chat stream completed. model={}, responseLength={}, firstTokenMs={}, durationMs={}, promptTokens={}, cachedTokens={}",
+                        upstreamConfig.getModel(), result.responseText.length(), timing.getFirstTokenMs(), timing.durationMs(),
+                        result.usageMetrics == null ? null : result.usageMetrics.promptTokens,
+                        result.usageMetrics == null ? null : result.usageMetrics.cachedTokens);
                     activeOutboundCall.success();
                     auditService.saveSystemLog(
                         device,
                         "ai_proxy",
                         "ai",
                         resolveChatAuditAction(request, "chat_stream"),
-                        buildChatLogPayload(request, upstreamConfig, payload, result.responseText, result.errorMessage, null, "chat_stream", timing),
+                        buildChatLogPayload(request, upstreamConfig, payload, result.responseText, result.errorMessage, null, "chat_stream", timing, result.usageMetrics),
                         !StringUtils.hasText(result.errorMessage)
                     );
                     return null;
@@ -483,6 +521,7 @@ public class AiProxyService {
 
         boolean receivedDone = false;
         String errorMessage = null;
+        AiUsageMetrics usageMetrics = null;
         BufferedReader reader = new BufferedReader(new InputStreamReader(bodyStream, StandardCharsets.UTF_8));
         String line;
         while ((line = reader.readLine()) != null) {
@@ -506,6 +545,10 @@ public class AiProxyService {
             if (StringUtils.hasText(currentErrorMessage)) {
                 errorMessage = currentErrorMessage;
             }
+            AiUsageMetrics chunkUsage = extractUsageMetricsFromData(data);
+            if (chunkUsage != null) {
+                usageMetrics = chunkUsage;
+            }
             if ("[DONE]".equals(data)) {
                 receivedDone = true;
                 break;
@@ -516,7 +559,7 @@ public class AiProxyService {
             throw new BusinessException("AI 流式响应未正常结束");
         }
         emitter.complete();
-        return new StreamForwardResult(responseTextBuilder.toString(), errorMessage);
+        return new StreamForwardResult(responseTextBuilder.toString(), errorMessage, usageMetrics);
     }
 
     private void sendErrorFrame(SseEmitter emitter, String message) {
@@ -818,7 +861,7 @@ public class AiProxyService {
                                                  boolean enableSearch) {
         Map<String, Object> payload = new HashMap<String, Object>();
         payload.put("model", model);
-        payload.put("messages", messages);
+        payload.put("messages", sanitizeOutboundMessages(messages));
         payload.put("stream", stream);
         payload.put("enable_thinking", enableThinking);
         if (enableSearch) {
@@ -831,6 +874,123 @@ public class AiProxyService {
             payload.put("temperature", temperature);
         }
         return payload;
+    }
+
+    private List<Map<String, Object>> sanitizeOutboundMessages(List<Map<String, Object>> messages) {
+        if (messages == null || messages.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Map<String, Object>> sanitized = new ArrayList<Map<String, Object>>(messages.size());
+        for (Map<String, Object> message : messages) {
+            if (message == null) {
+                continue;
+            }
+            Map<String, Object> copy = new LinkedHashMap<String, Object>(message);
+            Object content = copy.get("content");
+            if (content instanceof String) {
+                copy.put("content", redactPatientNameLabels((String) content));
+            } else if (content instanceof List<?>) {
+                copy.put("content", sanitizeMultimodalContent((List<?>) content));
+            }
+            sanitized.add(copy);
+        }
+        return sanitized;
+    }
+
+    private List<Object> sanitizeMultimodalContent(List<?> parts) {
+        List<Object> sanitizedParts = new ArrayList<Object>(parts.size());
+        for (Object part : parts) {
+            if (part instanceof Map<?, ?>) {
+                Map<?, ?> rawMap = (Map<?, ?>) part;
+                Map<Object, Object> partCopy = new LinkedHashMap<Object, Object>(rawMap);
+                Object typeValue = partCopy.get("type");
+                Object textValue = partCopy.get("text");
+                if ("text".equals(typeValue) && textValue instanceof String) {
+                    partCopy.put("text", redactPatientNameLabels((String) textValue));
+                }
+                sanitizedParts.add(partCopy);
+            } else {
+                sanitizedParts.add(part);
+            }
+        }
+        return sanitizedParts;
+    }
+
+    static String redactPatientNameLabels(String text) {
+        if (!StringUtils.hasText(text)) {
+            return text;
+        }
+        String result = replaceExplicitPatientLabels(text);
+        result = replaceLinePatientPrefix(result);
+        return replaceJsonPatientNameFields(result);
+    }
+
+    private static String replaceExplicitPatientLabels(String text) {
+        Matcher matcher = EXPLICIT_PATIENT_NAME_LABEL.matcher(text);
+        StringBuffer sb = new StringBuffer();
+        while (matcher.find()) {
+            String labelPart = matcher.group(1);
+            String valuePart = matcher.group(2) == null ? "" : matcher.group(2).trim();
+            if (labelPart.startsWith("姓名") && hasStaffPrefixBefore(text, matcher.start())) {
+                matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
+                continue;
+            }
+            if (valuePart.isEmpty() || SAFE_PATIENT_PLACEHOLDERS.contains(valuePart)) {
+                matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
+                continue;
+            }
+            matcher.appendReplacement(sb, Matcher.quoteReplacement(labelPart + REDACTED_PATIENT_NAME));
+        }
+        matcher.appendTail(sb);
+        return sb.toString();
+    }
+
+    private static boolean hasStaffPrefixBefore(String text, int startIndex) {
+        if (startIndex <= 0) {
+            return false;
+        }
+        String prefix = text.substring(Math.max(0, startIndex - 6), startIndex);
+        for (String staffPrefix : STAFF_NAME_PREFIXES) {
+            if (prefix.endsWith(staffPrefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String replaceLinePatientPrefix(String text) {
+        Matcher matcher = LINE_PATIENT_PREFIX.matcher(text);
+        StringBuffer sb = new StringBuffer();
+        while (matcher.find()) {
+            String labelPart = matcher.group(1);
+            String valuePart = matcher.group(2) == null ? "" : matcher.group(2).trim();
+            if (valuePart.isEmpty()
+                || SAFE_PATIENT_PLACEHOLDERS.contains(valuePart)
+                || NON_NAME_CLINICAL_DESCRIPTORS.contains(valuePart)) {
+                matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
+                continue;
+            }
+            matcher.appendReplacement(sb, Matcher.quoteReplacement(labelPart + REDACTED_PATIENT_NAME));
+        }
+        matcher.appendTail(sb);
+        return sb.toString();
+    }
+
+    private static String replaceJsonPatientNameFields(String text) {
+        Matcher matcher = JSON_PATIENT_NAME.matcher(text);
+        StringBuffer sb = new StringBuffer();
+        while (matcher.find()) {
+            String valuePart = matcher.group(2) == null ? "" : matcher.group(2).trim();
+            if (valuePart.isEmpty()
+                || SAFE_PATIENT_PLACEHOLDERS.contains(valuePart)
+                || NON_NAME_CLINICAL_DESCRIPTORS.contains(valuePart)) {
+                matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
+                continue;
+            }
+            matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(1) + REDACTED_PATIENT_NAME + matcher.group(3)));
+        }
+        matcher.appendTail(sb);
+        return sb.toString();
     }
 
     private boolean shouldEnableWebSearch(ChatRequest request) {
@@ -1049,6 +1209,28 @@ public class AiProxyService {
                                                     String upstreamBody,
                                                     String proxyAction,
                                                     AiCallTiming timing) {
+        return buildChatLogPayload(
+            request,
+            upstreamConfig,
+            requestBody,
+            responseText,
+            errorMessage,
+            upstreamBody,
+            proxyAction,
+            timing,
+            null
+        );
+    }
+
+    private Map<String, Object> buildChatLogPayload(ChatRequest request,
+                                                    UpstreamChatConfig upstreamConfig,
+                                                    Map<String, Object> requestBody,
+                                                    String responseText,
+                                                    String errorMessage,
+                                                    String upstreamBody,
+                                                    String proxyAction,
+                                                    AiCallTiming timing,
+                                                    AiUsageMetrics usageMetrics) {
         Map<String, Object> payload = new LinkedHashMap<String, Object>();
         payload.put("doctorId", request == null ? null : request.getDoctorId());
         payload.put("doctorName", request == null ? null : request.getDoctorName());
@@ -1069,6 +1251,10 @@ public class AiProxyService {
         payload.put("startedAt", timing.getStartedAt());
         payload.put("durationMs", timing.durationMs());
         payload.put("firstTokenMs", timing.getFirstTokenMs());
+        payload.put("promptTokens", usageMetrics == null ? null : usageMetrics.promptTokens);
+        payload.put("completionTokens", usageMetrics == null ? null : usageMetrics.completionTokens);
+        payload.put("totalTokens", usageMetrics == null ? null : usageMetrics.totalTokens);
+        payload.put("cachedTokens", usageMetrics == null ? null : usageMetrics.cachedTokens);
         payload.put("requestBody", requestBody);
         payload.put("responseText", responseText);
         payload.put("upstreamBody", upstreamBody);
@@ -1185,6 +1371,61 @@ public class AiProxyService {
         return null;
     }
 
+    private AiUsageMetrics extractUsageMetricsFromData(String data) {
+        if (!StringUtils.hasText(data) || "[DONE]".equals(data)) {
+            return null;
+        }
+        try {
+            return extractUsageMetrics(objectMapper.readTree(data));
+        } catch (Exception ex) {
+            log.debug("sse usage extraction failed. error={}", ex.getMessage());
+            return null;
+        }
+    }
+
+    private AiUsageMetrics extractUsageMetrics(JsonNode root) {
+        if (root == null) {
+            return null;
+        }
+        JsonNode usage = root.path("usage");
+        if (!usage.isObject()) {
+            return null;
+        }
+        Integer promptTokens = readNonNegativeInt(usage.path("prompt_tokens"));
+        Integer completionTokens = readNonNegativeInt(usage.path("completion_tokens"));
+        Integer totalTokens = readNonNegativeInt(usage.path("total_tokens"));
+        Integer cachedTokens = firstNonNullInt(
+            readNonNegativeInt(usage.path("prompt_tokens_details").path("cached_tokens")),
+            readNonNegativeInt(usage.path("cached_tokens")),
+            readNonNegativeInt(usage.path("prompt_cache_hit_tokens")),
+            readNonNegativeInt(usage.path("cache_read_input_tokens"))
+        );
+        if (promptTokens == null && completionTokens == null && totalTokens == null && cachedTokens == null) {
+            return null;
+        }
+        return new AiUsageMetrics(promptTokens, completionTokens, totalTokens, cachedTokens);
+    }
+
+    private Integer readNonNegativeInt(JsonNode node) {
+        if (node == null || !node.isNumber() || !node.canConvertToInt()) {
+            return null;
+        }
+        int value = node.intValue();
+        return value >= 0 ? Integer.valueOf(value) : null;
+    }
+
+    private Integer firstNonNullInt(Integer... values) {
+        if (values == null) {
+            return null;
+        }
+        for (Integer value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
     private String extractSseErrorMessage(String data) {
         if (!StringUtils.hasText(data) || "[DONE]".equals(data)) {
             return null;
@@ -1287,10 +1528,30 @@ public class AiProxyService {
 
         private final String responseText;
         private final String errorMessage;
+        private final AiUsageMetrics usageMetrics;
 
-        private StreamForwardResult(String responseText, String errorMessage) {
+        private StreamForwardResult(String responseText, String errorMessage, AiUsageMetrics usageMetrics) {
             this.responseText = responseText;
             this.errorMessage = errorMessage;
+            this.usageMetrics = usageMetrics;
+        }
+    }
+
+    private static final class AiUsageMetrics {
+
+        private final Integer promptTokens;
+        private final Integer completionTokens;
+        private final Integer totalTokens;
+        private final Integer cachedTokens;
+
+        private AiUsageMetrics(Integer promptTokens,
+                               Integer completionTokens,
+                               Integer totalTokens,
+                               Integer cachedTokens) {
+            this.promptTokens = promptTokens;
+            this.completionTokens = completionTokens;
+            this.totalTokens = totalTokens;
+            this.cachedTokens = cachedTokens;
         }
     }
 

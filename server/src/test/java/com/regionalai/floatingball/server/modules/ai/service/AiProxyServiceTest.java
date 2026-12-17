@@ -19,7 +19,10 @@ import org.springframework.web.client.RestTemplate;
 
 import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -453,6 +456,142 @@ class AiProxyServiceTest {
 
         assertThat(result).isEqualTo("批量转写模型可用");
         upstream.verify();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void chatShouldPersistPromptAndCachedTokensAcrossUsageFormats() {
+        List<String> payloads = Arrays.asList(
+            "{\"choices\":[{\"message\":{\"content\":\"ok1\"}}],\"usage\":{\"prompt_tokens\":1200,\"completion_tokens\":80,\"total_tokens\":1280,\"prompt_tokens_details\":{\"cached_tokens\":1024}}}",
+            "{\"choices\":[{\"message\":{\"content\":\"ok2\"}}],\"usage\":{\"prompt_tokens\":1500,\"completion_tokens\":90,\"total_tokens\":1590,\"cached_tokens\":1280}}",
+            "{\"choices\":[{\"message\":{\"content\":\"ok3\"}}],\"usage\":{\"prompt_tokens\":1800,\"completion_tokens\":100,\"total_tokens\":1900,\"prompt_cache_hit_tokens\":1536}}"
+        );
+        List<Integer> expectedCached = Arrays.asList(1024, 1280, 1536);
+
+        for (int i = 0; i < payloads.size(); i++) {
+            RestTemplate restTemplate = new RestTemplate();
+            MockRestServiceServer upstream = MockRestServiceServer.createServer(restTemplate);
+            ConfigService configService = mock(ConfigService.class);
+            AuditService auditService = mock(AuditService.class);
+            AiProxyService service = new AiProxyService(
+                configService,
+                auditService,
+                restTemplate,
+                new ObjectMapper(),
+                new OutboundSecurityService(new OutboundSecurityProperties()),
+                Runnable::run
+            );
+            when(configService.resolveByDevice(any(AiDevice.class))).thenReturn(resolvedChatConfig());
+            upstream.expect(requestTo("http://127.0.0.1:18080/chat/completions"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess(payloads.get(i), MediaType.APPLICATION_JSON));
+
+            service.chat(new AiDevice(), chatRequest(false));
+
+            org.mockito.ArgumentCaptor<Object> payloadCaptor = org.mockito.ArgumentCaptor.forClass(Object.class);
+            verify(auditService).saveSystemLog(
+                any(AiDevice.class),
+                eq("ai_proxy"),
+                eq("ai"),
+                eq("assess_medication_with_current_information"),
+                payloadCaptor.capture(),
+                eq(true)
+            );
+            Map<String, Object> auditPayload = (Map<String, Object>) payloadCaptor.getValue();
+            assertThat(auditPayload.get("cachedTokens")).isEqualTo(expectedCached.get(i));
+            assertThat(auditPayload.get("promptTokens")).isNotNull();
+            assertThat(auditPayload.get("completionTokens")).isNotNull();
+            assertThat(auditPayload.get("totalTokens")).isNotNull();
+            upstream.verify();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void chatStreamShouldPersistUsageAndCachedTokensFromUsageFrame() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer upstream = MockRestServiceServer.createServer(restTemplate);
+        ConfigService configService = mock(ConfigService.class);
+        AuditService auditService = mock(AuditService.class);
+        AiProxyService service = new AiProxyService(
+            configService,
+            auditService,
+            restTemplate,
+            new ObjectMapper(),
+            new OutboundSecurityService(new OutboundSecurityProperties()),
+            Runnable::run
+        );
+        when(configService.resolveByDevice(any(AiDevice.class))).thenReturn(resolvedChatConfig());
+        upstream.expect(requestTo("http://127.0.0.1:18080/chat/completions"))
+            .andExpect(method(HttpMethod.POST))
+            .andRespond(withSuccess(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n"
+                    + "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":2000,\"completion_tokens\":50,\"total_tokens\":2050,\"prompt_tokens_details\":{\"cached_tokens\":1792}}}\n\n"
+                    + "data: [DONE]\n\n",
+                MediaType.TEXT_EVENT_STREAM
+            ));
+
+        service.chatStream(new AiDevice(), chatRequest(true));
+
+        org.mockito.ArgumentCaptor<Object> payloadCaptor = org.mockito.ArgumentCaptor.forClass(Object.class);
+        verify(auditService).saveSystemLog(
+            any(AiDevice.class),
+            eq("ai_proxy"),
+            eq("ai"),
+            eq("assess_medication_with_current_information"),
+            payloadCaptor.capture(),
+            eq(true)
+        );
+        Map<String, Object> auditPayload = (Map<String, Object>) payloadCaptor.getValue();
+        assertThat(auditPayload).containsEntry("promptTokens", 2000);
+        assertThat(auditPayload).containsEntry("completionTokens", 50);
+        assertThat(auditPayload).containsEntry("totalTokens", 2050);
+        assertThat(auditPayload).containsEntry("cachedTokens", 1792);
+        upstream.verify();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void buildChatPayloadShouldRedactPatientNameLabelsWithoutMutatingDoctorOrClinicalTerms() {
+        AiProxyService service = newService(mock(ConfigService.class), mock(AuditService.class));
+        Map<String, Object> textMsg = new LinkedHashMap<String, Object>();
+        textMsg.put("role", "user");
+        textMsg.put("content", "姓名：张三\n患者姓名：李四\n患者：王五，男，40岁\n医生姓名：张医生\n医生：刘医生\n患者：男，40岁\n患者：患儿\n{\"patientName\":\"赵六\"}");
+
+        Map<String, Object> multiPartText = new LinkedHashMap<String, Object>();
+        multiPartText.put("type", "text");
+        multiPartText.put("text", "患者姓名：钱七，诊断：高血压");
+        Map<String, Object> multiMsg = new LinkedHashMap<String, Object>();
+        multiMsg.put("role", "user");
+        multiMsg.put("content", Collections.singletonList(multiPartText));
+
+        Map<String, Object> payload = (Map<String, Object>) ReflectionTestUtils.invokeMethod(
+            service,
+            "buildChatPayload",
+            "main-model",
+            Arrays.asList(textMsg, multiMsg),
+            Boolean.FALSE,
+            null,
+            false,
+            false
+        );
+
+        List<Map<String, Object>> sentMessages = (List<Map<String, Object>>) payload.get("messages");
+        String content0 = (String) sentMessages.get(0).get("content");
+        assertThat(content0).contains("姓名：[姓名]");
+        assertThat(content0).contains("患者姓名：[姓名]");
+        assertThat(content0).contains("患者：[姓名]，男，40岁");
+        assertThat(content0).contains("医生姓名：张医生");
+        assertThat(content0).contains("医生：刘医生");
+        assertThat(content0).contains("患者：男，40岁");
+        assertThat(content0).contains("患者：患儿");
+        assertThat(content0).contains("\"patientName\":\"[姓名]\"");
+        assertThat(content0).doesNotContain("张三", "李四", "王五", "赵六");
+
+        List<Map<String, Object>> parts = (List<Map<String, Object>>) sentMessages.get(1).get("content");
+        assertThat((String) parts.get(0).get("text")).isEqualTo("患者姓名：[姓名]，诊断：高血压");
+        // Verify original input map was not mutated
+        assertThat((String) textMsg.get("content")).contains("张三");
     }
 
     private AiProxyService newService(ConfigService configService, AuditService auditService) {

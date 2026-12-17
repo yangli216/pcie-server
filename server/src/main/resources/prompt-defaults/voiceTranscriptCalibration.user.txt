@@ -4,7 +4,7 @@
 {{consultationId}}
 
 【患者/医生/机构上下文】
-患者：{{patientName}}
+患者：[姓名]
 医生：{{doctorName}}
 机构：{{orgName}}
 
