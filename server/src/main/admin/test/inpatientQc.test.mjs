@@ -1,0 +1,236 @@
+import assert from 'node:assert/strict'
+import { before, after, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import Vue from 'vue'
+import { createServer } from 'vite'
+
+let server, access, api, workbench, record, standard, executionLogs, executionDetail
+before(async () => {
+  server = await createServer({
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    server: { middlewareMode: true, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true }
+  })
+  access = await server.ssrLoadModule('/src/utils/access.js')
+  api = (await server.ssrLoadModule('/src/api/inpatientQc.js')).default
+  workbench = (await server.ssrLoadModule('/src/views/InpatientQcView.vue')).default
+  record = (await server.ssrLoadModule('/src/views/inpatientQc/QcRecord.vue')).default
+  standard = (await server.ssrLoadModule('/src/views/inpatientQc/QcStandard.vue')).default
+  executionLogs = (await server.ssrLoadModule('/src/views/inpatientQc/QcExecutionLogs.vue')).default
+  executionDetail = (await server.ssrLoadModule('/src/views/inpatientQc/QcExecutionDetail.vue')).default
+})
+after(async () => { await server?.close() })
+
+const flush = () => new Promise(resolve => setImmediate(resolve))
+
+test('returning to an interrupted task restores progress and retries only unfinished admissions', async t => {
+  t.mock.method(api, 'session', async () => ({ enabled: true }))
+  t.mock.method(api, 'list', async () => ({ total: 0, records: [] }))
+  t.mock.method(api, 'task', async id => id
+    ? { taskId: id, status: 'completed', finished: 1, total: 1, failed: {}, running: false }
+    : { taskId: 'old', status: 'interrupted', finished: 1, total: 2, failed: { B: '任务中断' }, running: false })
+  t.mock.method(api, 'start', async () => ({ taskId: 'retry', running: true }))
+  const vm = new Vue(workbench)
+  vm.$confirm = async () => {}
+  await flush()
+  assert.equal(vm.taskLabel, '任务中断')
+  assert.equal(vm.task.finished, 1)
+  assert.equal(vm.running, false)
+  assert.equal(api.task.mock.callCount(), 1)
+  assert.equal(api.start.mock.callCount(), 0)
+  await vm.start(vm.failures)
+  await flush()
+  assert.deepEqual(api.start.mock.calls[0].arguments[0], ['B'])
+  assert.equal(vm.task.taskId, 'retry')
+  assert.equal(vm.taskLabel, '任务完成')
+  vm.$destroy()
+})
+
+test('execution logs scope the list, preserve filters and ignore stale pages after changing stays', async t => {
+  let first
+  t.mock.method(api, 'executionLogs', params => params.admissionId === 'A'
+    ? new Promise(resolve => { first = resolve })
+    : Promise.resolve({ total: 20, records: [{ executionId: 'B-' + params.current }] }))
+  const vm = new Vue({ ...executionLogs, propsData: { admissionId: 'A' } })
+  vm.admissionId = 'B'
+  await flush()
+  first({ total: 1, records: [{ executionId: 'old' }] })
+  await flush()
+  assert.equal(vm.rows[0].executionId, 'B-1')
+  vm.status = '部分成功'
+  vm.current = 2
+  await vm.load()
+  vm.open(vm.rows[0])
+  assert.equal(vm.selectedId, 'B-2')
+  assert.deepEqual(api.executionLogs.mock.calls.at(-1).arguments[0],
+    { admissionId: 'B', keyword: '', status: '部分成功', size: 10, current: 2 })
+  assert.equal(vm.current, 2)
+  vm.selectedId = ''
+  vm.refresh = 1
+  await flush()
+  assert.equal(api.executionLogs.mock.callCount(), 4)
+  vm.$destroy()
+})
+
+test('opening a log reads only its snapshot and keeps old results out of a failed or later selection', async t => {
+  let first
+  t.mock.method(api, 'executionLog', id => {
+    if (id === 'first') return new Promise(resolve => { first = resolve })
+    if (id === 'gone') return Promise.reject(new Error('未找到本人的执行日志'))
+    return Promise.resolve({ summary: { executionId: id }, documents: [
+      { documentId: 'A', checks: [{ verdict: '待核实' }, { verdict: '未模拟' }] },
+      { documentId: 'F', failure: '文书判读失败', checks: [] }
+    ] })
+  })
+  for (const name of ['analyze', 'start', 'review', 'body', 'detail']) t.mock.method(api, name, async () => {})
+  const vm = new Vue({ ...executionDetail, propsData: { executionId: 'first' } })
+  vm.executionId = 'next'
+  await flush()
+  first({ summary: { executionId: 'first' } })
+  await flush()
+  assert.equal(vm.row.executionId, 'next')
+  assert.equal(vm.documents[0].findings, 1)
+  assert.equal(vm.documents[1].failure, '文书判读失败')
+  vm.executionId = 'gone'
+  await flush()
+  assert.equal(vm.error, '未找到本人的执行日志')
+  assert.equal(vm.detail, null)
+  assert.equal(vm.loading, false)
+  for (const name of ['analyze', 'start', 'review', 'body', 'detail']) assert.equal(api[name].mock.callCount(), 0)
+  vm.$destroy()
+})
+
+test('only BBP administrators with a login organization enter the route', () => {
+  const route = { matched: [{ meta: { inpatientQc: true, bbpOnly: true } }] }
+  const bbp = { authProvider: 'BBP', bbpOrgId: 'synthetic', roles: ['ORG_ADMIN'] }
+  assert.equal(access.resolveAdminRouteRedirect(route, bbp), '')
+  assert.equal(access.resolveAdminRouteRedirect(route, { ...bbp, roles: ['ORG_ANALYST'] }), '/analytics')
+  assert.equal(access.resolveAdminRouteRedirect(route, { ...bbp, bbpOrgId: '' }), '/overview')
+  assert.equal(access.resolveAdminRouteRedirect(route, { ...bbp, authProvider: 'LOCAL' }), '/overview')
+})
+
+test('document preview never triggers analysis or allows a stale body to replace a new selection', async t => {
+  const a = { id: 'A', state: '已写' }
+  const b = { id: 'D1', state: '已写' }
+  let resolveA
+  t.mock.method(api, 'detail', async () => ({ row: { record: { documents: [a, b] } }, checks: [] }))
+  t.mock.method(api, 'analyze', async () => {})
+  t.mock.method(api, 'body', (_, doc) => doc === 'A' ? new Promise(resolve => { resolveA = resolve }) : Promise.resolve('病程原文'))
+  const vm = new Vue({ ...record, propsData: { id: 'SIM-101' } })
+  await new Promise(resolve => setImmediate(resolve))
+  await vm.choose(b, '原文')
+  resolveA('已过期')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(vm.body, '病程原文')
+  assert.equal(vm.offset, 2)
+  assert.equal(api.analyze.mock.callCount(), 0)
+  vm.$destroy()
+})
+
+test('preview and reset keep the original immutable and save with the observed revision', async t => {
+  const item = { id: '04', title: '现病史', defaultHow: '默认', how: '已保存', supplement: '补充', included: true }
+  t.mock.method(api, 'standard', async () => ({ revision: 4, items: [item] }))
+  t.mock.method(api, 'preview', async draft => ({ prompt: draft.how }))
+  t.mock.method(api, 'save', async draft => ({ revision: 5, items: [{...item, how: draft.how, supplement: draft.supplement}] }))
+  const vm = new Vue({ ...standard, propsData: { canEdit: true } })
+  vm.$confirm = async () => {}
+  vm.$message = { success() {} }
+  await new Promise(resolve => setImmediate(resolve))
+  vm.how = '草稿'
+  await vm.trial()
+  assert.equal(vm.preview.prompt, '草稿')
+  assert.equal(vm.item.how, '已保存')
+  assert.equal(api.save.mock.callCount(), 0)
+  vm.defaults()
+  assert.equal(vm.preview, null)
+  assert.equal(vm.dirty, true)
+  await vm.save()
+  assert.deepEqual(api.save.mock.calls[0].arguments[0], { itemId: '04', baseRevision: 4, how: '默认', supplement: '' })
+  assert.equal(vm.sheet.revision, 5)
+  assert.equal(vm.dirty, false)
+  vm.$destroy()
+})
+
+test('a stay without documents never triggers a preview or analysis', async t => {
+  t.mock.method(api, 'detail', async () => ({ row: { record: { documents: [] }, canAnalyze: false }, checks: [] }))
+  t.mock.method(api, 'body', async () => 'unexpected')
+  t.mock.method(api, 'analyze', async () => {})
+  const vm = new Vue({ ...record, propsData: { id: 'EMPTY' } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(vm.busy, false)
+  assert.equal(vm.error, '')
+  assert.equal(vm.doc, null)
+  assert.equal(vm.canAnalyze, false)
+  assert.equal(api.body.mock.callCount(), 0)
+  assert.equal(api.analyze.mock.callCount(), 0)
+  vm.$destroy()
+})
+
+test('a late directory cannot open a previous stay or read its document under a new ID', async t => {
+  const detail = id => ({ row: { record: { admissionId: id, documents: [{ id: id + '1', state: '已写' }] } }, checks: [] })
+  let finishOld
+  t.mock.method(api, 'detail', id => id === 'A' ? new Promise(resolve => { finishOld = resolve }) : Promise.resolve(detail(id)))
+  t.mock.method(api, 'body', async (id, doc) => id + '/' + doc)
+  const vm = new Vue({ ...record, propsData: { id: 'A' } })
+  vm.id = 'B'
+  await new Promise(resolve => setImmediate(resolve))
+  finishOld(detail('A'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(vm.record.admissionId, 'B')
+  assert.equal(vm.body, 'B/B1')
+  assert.equal(api.body.mock.callCount(), 1)
+  vm.$destroy()
+})
+
+test('discharge status controls batch selection and veto review even when the timestamp is missing', async t => {
+  const view = (await server.ssrLoadModule('/src/views/InpatientQcView.vue')).default
+  const row = { record: { stage: '已出院', documents: [] }, canAnalyze: true }
+  t.mock.method(api, 'session', async () => ({ enabled: true }))
+  t.mock.method(api, 'list', async () => ({ records: [row], total: 1 }))
+  t.mock.method(api, 'task', async () => null)
+  t.mock.method(api, 'detail', async () => ({ row, checks: [] }))
+  const list = new Vue(view)
+  const detail = new Vue({ ...record, propsData: { id: 'A' } })
+  await flush()
+  assert.equal(list.selectable(list.rows[0]), true)
+  assert.equal(detail.endTime, '出院时间未提供')
+  assert.equal(detail.issueStatus({ veto: true }), '疑似否决 · 待复核')
+  assert.equal(detail.documentTime({ titleTime: '10:30' }), '标题时间 10:30')
+  row.record.stage = '待核实'
+  assert.equal(list.selectable(row), false)
+  assert.equal(detail.issueStatus({ veto: true }), '过程提醒')
+  list.$destroy()
+  detail.$destroy()
+})
+
+test('live mode displays available PHIS filters and never requests analysis on load', async t => {
+  const view = (await server.ssrLoadModule('/src/views/InpatientQcView.vue')).default
+  t.mock.method(api, 'session', async () => ({ enabled: true, simulation: false }))
+  t.mock.method(api, 'list', async () => ({ records: [], total: 0 }))
+  t.mock.method(api, 'task', async () => null)
+  t.mock.method(api, 'analyze', async () => {})
+  t.mock.method(api, 'start', async () => {})
+  const vm = new Vue(view)
+  await flush()
+  assert.deepEqual(vm.searchFields.map(f => f.key), ['name', 'inpatientNo', 'department'])
+  assert.equal(vm.searchFields[2].label, '科室 ID')
+  vm.session.simulation = true
+  assert.equal(vm.searchFields[3].key, 'doctor')
+  assert.equal(api.list.mock.callCount(), 1)
+  assert.equal(api.analyze.mock.callCount(), 0)
+  assert.equal(api.start.mock.callCount(), 0)
+  vm.$destroy()
+})
+
+test('both workbenches and outpatient logs only use the existing Baiyun administrator roles', () => {
+  for (const key of ['inpatientQc', 'outpatientQc']) {
+    const route = { matched: [{ meta: { [key]: true, bbpOnly: true } }] }
+    const current = { authProvider: 'BBP', bbpOrgId: 'test' }
+    for (const role of ['SYSTEM_ADMIN', 'ORG_ADMIN']) {
+      assert.equal(access.resolveAdminRouteRedirect(route, { ...current, roles: [role] }), '')
+    }
+    for (const role of ['ORG_ANALYST', 'EMR_QC_REVIEWER', 'OTHER']) {
+      assert.notEqual(access.resolveAdminRouteRedirect(route, { ...current, roles: [role] }), '')
+    }
+  }
+})

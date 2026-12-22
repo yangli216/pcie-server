@@ -32,6 +32,17 @@ mybatis-plus:
       logic-not-delete-value: 1
 
 floating-ball:
+  emr-qc:
+    enabled: ${FB_EMR_QC_ENABLED:false}
+    connect-timeout-ms: ${FB_EMR_QC_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${FB_EMR_QC_READ_TIMEOUT_MS:10000}
+    analysis-timeout-seconds: ${FB_EMR_QC_ANALYSIS_TIMEOUT_SECONDS:90}
+    max-task-records: ${FB_EMR_QC_MAX_TASK_RECORDS:50}
+    worker-concurrency: ${FB_EMR_QC_WORKER_CONCURRENCY:5}
+  inpatient-qc:
+    enabled: ${FB_INPATIENT_QC_ENABLED:false}
+    analysis-timeout-seconds: ${FB_INPATIENT_QC_ANALYSIS_TIMEOUT_SECONDS:90}
+    simulation-enabled: ${FB_INPATIENT_QC_SIMULATION_ENABLED:false}
   knowledge-retrieval:
     enabled: ${FB_KNOWLEDGE_RETRIEVAL_ENABLED:false}
     catalog-file: ${FB_KNOWLEDGE_CATALOG_FILE:}

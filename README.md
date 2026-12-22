@@ -90,3 +90,7 @@ FB_DRUG_INSTRUCTIONS_INTEGRATION=true mvn -f server/pom.xml -Dtest=DrugInstructi
 ./scripts/manage-server.sh logs --env test
 ./scripts/manage-server.sh stop --env test
 ```
+
+## 门诊病历质控
+
+[门诊质控](docs/outpatient-qc.md)默认关闭。环境变量、机构边界及数据库准备见专题。[住院质控](docs/inpatient-qc.md)设置 FB_INPATIENT_QC_ENABLED=true 启用 PHIS 和 AI，默认关闭，与住院模拟开关互斥。

@@ -783,6 +783,383 @@ CREATE INDEX idx_c_ai_feature_event_org ON c_ai_feature_event (id_org, id_region
 CREATE INDEX idx_c_ai_feature_event_his_org ON c_ai_feature_event (id_his_org, event_time, fg_active);
 CREATE INDEX idx_c_ai_feature_event_usage ON c_ai_feature_event (id_org, id_his_org, cd_doctor, client_version, event_time, fg_active);
 
+CREATE TABLE c_ai_emr_qc_record (
+    tenant_id            VARCHAR2(128) NOT NULL,
+    id_qc_record         VARCHAR2(32) PRIMARY KEY,
+    id_org               VARCHAR2(32) NOT NULL,
+    id_medrecdoc         VARCHAR2(64) NOT NULL,
+    his_org_id           VARCHAR2(64),
+    id_tep               VARCHAR2(64),
+    template_name        VARCHAR2(256),
+    patient_name_masked  VARCHAR2(128),
+    patient_name         VARCHAR2(128),
+    gender_code          VARCHAR2(16),
+    patient_age          VARCHAR2(32),
+    id_card_encrypted    VARCHAR2(1000),
+    archives_encrypted   VARCHAR2(1000),
+    doctor_user_id       VARCHAR2(128),
+    phis_create_time     TIMESTAMP,
+    snapshot_complete    NUMBER(1) DEFAULT 0 NOT NULL,
+    id_card_masked       VARCHAR2(64),
+    doctor_name          VARCHAR2(128),
+    dept_name            VARCHAR2(128),
+    visit_time           TIMESTAMP,
+    phis_update_time     TIMESTAMP,
+    content_hash         VARCHAR2(64) NOT NULL,
+    latest_analysis_id   VARCHAR2(32),
+    score                NUMBER(5),
+    dimensions_json      CLOB,
+    finding_count        NUMBER(5) DEFAULT 0,
+    high_severity_count  NUMBER(5) DEFAULT 0,
+    model                VARCHAR2(128),
+    rule_version         VARCHAR2(64),
+    analyzed_at          TIMESTAMP,
+    result_source        VARCHAR2(16) DEFAULT 'ai',
+    ai_score             NUMBER(5),
+    ai_analysis_id       VARCHAR2(32),
+    reviewed_by          VARCHAR2(64),
+    reviewed_by_name     VARCHAR2(128),
+    reviewed_at          TIMESTAMP,
+    review_reason        VARCHAR2(1000),
+    fg_active            CHAR(1) DEFAULT '1' NOT NULL,
+    insert_time          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    update_time          TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON COLUMN c_ai_emr_qc_record.tenant_id IS '登录租户ID';
+COMMENT ON TABLE c_ai_emr_qc_record IS '门诊病历AI质控记录投影表';
+COMMENT ON COLUMN c_ai_emr_qc_record.id_qc_record IS '质控记录主键';
+COMMENT ON COLUMN c_ai_emr_qc_record.id_org IS 'PCIE机构ID';
+COMMENT ON COLUMN c_ai_emr_qc_record.id_medrecdoc IS 'PHIS门诊文书ID';
+COMMENT ON COLUMN c_ai_emr_qc_record.his_org_id IS 'PHIS机构编码快照';
+COMMENT ON COLUMN c_ai_emr_qc_record.id_tep IS 'PHIS模板ID';
+COMMENT ON COLUMN c_ai_emr_qc_record.template_name IS '模板名称快照';
+COMMENT ON COLUMN c_ai_emr_qc_record.patient_name_masked IS '患者姓名掩码';
+COMMENT ON COLUMN c_ai_emr_qc_record.patient_name IS '患者姓名快照';
+COMMENT ON COLUMN c_ai_emr_qc_record.gender_code IS '患者性别编码快照';
+COMMENT ON COLUMN c_ai_emr_qc_record.patient_age IS '就诊时年龄快照';
+COMMENT ON COLUMN c_ai_emr_qc_record.id_card_encrypted IS '加密身份证号，用于精确查询及脱敏';
+COMMENT ON COLUMN c_ai_emr_qc_record.archives_encrypted IS '加密病案号，用于脱敏';
+COMMENT ON COLUMN c_ai_emr_qc_record.doctor_user_id IS 'PHIS开立医生查询标识';
+COMMENT ON COLUMN c_ai_emr_qc_record.phis_create_time IS 'PHIS病历创建时间';
+COMMENT ON COLUMN c_ai_emr_qc_record.snapshot_complete IS '病历基础快照是否可用于查看和重新质控';
+COMMENT ON COLUMN c_ai_emr_qc_record.id_card_masked IS '身份证号掩码';
+COMMENT ON COLUMN c_ai_emr_qc_record.doctor_name IS '开立医生姓名快照';
+COMMENT ON COLUMN c_ai_emr_qc_record.dept_name IS '开立科室名称快照';
+COMMENT ON COLUMN c_ai_emr_qc_record.visit_time IS 'PHIS就诊时间';
+COMMENT ON COLUMN c_ai_emr_qc_record.phis_update_time IS 'PHIS病历更新时间';
+COMMENT ON COLUMN c_ai_emr_qc_record.content_hash IS '归一化文本SHA-256';
+COMMENT ON COLUMN c_ai_emr_qc_record.latest_analysis_id IS '最近分析UUID';
+COMMENT ON COLUMN c_ai_emr_qc_record.score IS '最近质控总分';
+COMMENT ON COLUMN c_ai_emr_qc_record.dimensions_json IS '九维度评分JSON，score为维度得分、weight为维度满分，满分合计100';
+COMMENT ON COLUMN c_ai_emr_qc_record.finding_count IS '未忽略问题数';
+COMMENT ON COLUMN c_ai_emr_qc_record.high_severity_count IS '未忽略高严重度问题数';
+COMMENT ON COLUMN c_ai_emr_qc_record.model IS '质控模型';
+COMMENT ON COLUMN c_ai_emr_qc_record.rule_version IS '确定性规则版本';
+COMMENT ON COLUMN c_ai_emr_qc_record.analyzed_at IS '质控时间';
+COMMENT ON COLUMN c_ai_emr_qc_record.result_source IS '当前结果来源：ai、manual或proxy_refill（代配药免质控）';
+COMMENT ON COLUMN c_ai_emr_qc_record.ai_score IS 'AI原始总分';
+COMMENT ON COLUMN c_ai_emr_qc_record.ai_analysis_id IS 'AI原始分析UUID，用于追溯原始发现明细';
+COMMENT ON COLUMN c_ai_emr_qc_record.reviewed_by IS '人工调整操作人ID';
+COMMENT ON COLUMN c_ai_emr_qc_record.reviewed_by_name IS '人工调整操作人姓名';
+COMMENT ON COLUMN c_ai_emr_qc_record.reviewed_at IS '人工调整时间';
+COMMENT ON COLUMN c_ai_emr_qc_record.review_reason IS '人工调整理由';
+COMMENT ON COLUMN c_ai_emr_qc_record.fg_active IS '逻辑删除标记';
+COMMENT ON COLUMN c_ai_emr_qc_record.insert_time IS '创建时间';
+COMMENT ON COLUMN c_ai_emr_qc_record.update_time IS '更新时间';
+
+CREATE INDEX idx_c_ai_emr_qc_record_org ON c_ai_emr_qc_record (tenant_id, id_org, analyzed_at);
+CREATE INDEX idx_c_ai_emr_qc_search ON c_ai_emr_qc_record (tenant_id, id_org, phis_create_time);
+CREATE UNIQUE INDEX uk_c_ai_emr_qc_record_active ON c_ai_emr_qc_record (
+    CASE WHEN fg_active = '1' THEN tenant_id END,
+    CASE WHEN fg_active = '1' THEN id_org END,
+    CASE WHEN fg_active = '1' THEN id_medrecdoc END
+);
+
+
+CREATE TABLE c_ai_emr_qc_finding (
+    id_finding      VARCHAR2(32) PRIMARY KEY,
+    id_qc_record    VARCHAR2(32) NOT NULL,
+    id_analysis     VARCHAR2(32) NOT NULL,
+    sort_no         NUMBER(5) NOT NULL,
+    severity        VARCHAR2(16),
+    category        VARCHAR2(64),
+    rule_code       VARCHAR2(64),
+    section_name    VARCHAR2(128),
+    excerpt         VARCHAR2(2000 CHAR),
+    issue           VARCHAR2(2000 CHAR),
+    suggestion      VARCHAR2(2000 CHAR),
+    deduction       NUMBER(5) DEFAULT 0 NOT NULL,
+    ignored         NUMBER(1) DEFAULT 0 NOT NULL,
+    fg_active       CHAR(1) DEFAULT '1' NOT NULL,
+    insert_time     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    update_time     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE c_ai_emr_qc_finding IS '门诊病历AI质控发现明细表';
+COMMENT ON COLUMN c_ai_emr_qc_finding.id_finding IS '发现明细主键';
+COMMENT ON COLUMN c_ai_emr_qc_finding.id_qc_record IS '质控记录主键';
+COMMENT ON COLUMN c_ai_emr_qc_finding.id_analysis IS '分析UUID';
+COMMENT ON COLUMN c_ai_emr_qc_finding.sort_no IS '分析内排序号';
+COMMENT ON COLUMN c_ai_emr_qc_finding.severity IS '严重度 high/medium/low/info';
+COMMENT ON COLUMN c_ai_emr_qc_finding.category IS '问题分类';
+COMMENT ON COLUMN c_ai_emr_qc_finding.rule_code IS '确定性规则编码，可空';
+COMMENT ON COLUMN c_ai_emr_qc_finding.section_name IS '章节名称';
+COMMENT ON COLUMN c_ai_emr_qc_finding.excerpt IS '脱敏原文摘录';
+COMMENT ON COLUMN c_ai_emr_qc_finding.issue IS '问题说明';
+COMMENT ON COLUMN c_ai_emr_qc_finding.suggestion IS '修改建议';
+COMMENT ON COLUMN c_ai_emr_qc_finding.deduction IS '单条问题扣分';
+COMMENT ON COLUMN c_ai_emr_qc_finding.ignored IS '人工忽略标记，忽略项保留明细但不计入有效问题统计';
+COMMENT ON COLUMN c_ai_emr_qc_finding.fg_active IS '逻辑删除标记';
+COMMENT ON COLUMN c_ai_emr_qc_finding.insert_time IS '创建时间';
+COMMENT ON COLUMN c_ai_emr_qc_finding.update_time IS '更新时间';
+
+CREATE INDEX idx_c_ai_emr_qc_finding_record ON c_ai_emr_qc_finding (id_qc_record, id_analysis);
+CREATE UNIQUE INDEX uk_c_ai_emr_qc_finding_active ON c_ai_emr_qc_finding (
+    CASE WHEN fg_active = '1' THEN id_analysis END,
+    CASE WHEN fg_active = '1' THEN sort_no END
+);
+
+
+CREATE TABLE c_ai_emr_qc_task (
+    tenant_id            VARCHAR2(128) NOT NULL,
+    id_task             VARCHAR2(32) PRIMARY KEY,
+    id_org              VARCHAR2(32) NOT NULL,
+    created_by          VARCHAR2(64) NOT NULL,
+    created_by_name     VARCHAR2(128),
+    record_ids_json     CLOB NOT NULL,
+    items_json          CLOB,
+    total_count         NUMBER(5) DEFAULT 0,
+    processed_count     NUMBER(5) DEFAULT 0,
+    succeeded_count     NUMBER(5) DEFAULT 0,
+    failed_count        NUMBER(5) DEFAULT 0,
+    status              VARCHAR2(32) NOT NULL,
+    error_message       VARCHAR2(1000 CHAR),
+    started_at          TIMESTAMP,
+    finished_at         TIMESTAMP,
+    fg_active           CHAR(1) DEFAULT '1' NOT NULL,
+    insert_time         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    update_time         TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON COLUMN c_ai_emr_qc_task.tenant_id IS '登录租户ID';
+COMMENT ON TABLE c_ai_emr_qc_task IS '门诊病历AI批量质控任务表';
+COMMENT ON COLUMN c_ai_emr_qc_task.id_task IS '任务主键';
+COMMENT ON COLUMN c_ai_emr_qc_task.id_org IS 'PCIE机构ID';
+COMMENT ON COLUMN c_ai_emr_qc_task.created_by IS '创建管理员ID';
+COMMENT ON COLUMN c_ai_emr_qc_task.created_by_name IS '创建管理员姓名快照';
+COMMENT ON COLUMN c_ai_emr_qc_task.record_ids_json IS '待质控病历ID列表JSON';
+COMMENT ON COLUMN c_ai_emr_qc_task.items_json IS '逐份任务项进度JSON';
+COMMENT ON COLUMN c_ai_emr_qc_task.total_count IS '总份数';
+COMMENT ON COLUMN c_ai_emr_qc_task.processed_count IS '已处理份数';
+COMMENT ON COLUMN c_ai_emr_qc_task.succeeded_count IS '成功份数';
+COMMENT ON COLUMN c_ai_emr_qc_task.failed_count IS '失败份数';
+COMMENT ON COLUMN c_ai_emr_qc_task.status IS '任务状态';
+COMMENT ON COLUMN c_ai_emr_qc_task.error_message IS '任务级错误说明';
+COMMENT ON COLUMN c_ai_emr_qc_task.started_at IS '开始时间';
+COMMENT ON COLUMN c_ai_emr_qc_task.finished_at IS '结束时间';
+COMMENT ON COLUMN c_ai_emr_qc_task.fg_active IS '逻辑删除标记';
+COMMENT ON COLUMN c_ai_emr_qc_task.insert_time IS '创建时间';
+COMMENT ON COLUMN c_ai_emr_qc_task.update_time IS '更新时间';
+
+CREATE INDEX idx_c_ai_emr_qc_task_creator ON c_ai_emr_qc_task (tenant_id, id_org, created_by, status, insert_time);
+
+
+CREATE TABLE c_ai_emr_qc_review_log (
+    tenant_id            VARCHAR2(128) NOT NULL,
+    id_log          VARCHAR2(32) PRIMARY KEY,
+    id_org          VARCHAR2(32),
+    operator_id     VARCHAR2(64),
+    operator_name   VARCHAR2(128),
+    action          VARCHAR2(32),
+    id_medrecdoc    VARCHAR2(64),
+    id_task         VARCHAR2(32),
+    request_id      VARCHAR2(64),
+    result_status   VARCHAR2(32),
+    fg_active       CHAR(1) DEFAULT '1' NOT NULL,
+    insert_time     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    update_time     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON COLUMN c_ai_emr_qc_review_log.tenant_id IS '登录租户ID';
+COMMENT ON TABLE c_ai_emr_qc_review_log IS '门诊病历AI质控操作审计表';
+COMMENT ON COLUMN c_ai_emr_qc_review_log.id_log IS '审计日志主键';
+COMMENT ON COLUMN c_ai_emr_qc_review_log.id_org IS 'PCIE机构ID';
+COMMENT ON COLUMN c_ai_emr_qc_review_log.operator_id IS '操作人ID';
+COMMENT ON COLUMN c_ai_emr_qc_review_log.operator_name IS '操作人姓名快照';
+COMMENT ON COLUMN c_ai_emr_qc_review_log.action IS '动作 analyze/batch_analyze/view_detail';
+COMMENT ON COLUMN c_ai_emr_qc_review_log.id_medrecdoc IS 'PHIS门诊文书ID';
+COMMENT ON COLUMN c_ai_emr_qc_review_log.id_task IS '批量任务ID';
+COMMENT ON COLUMN c_ai_emr_qc_review_log.request_id IS '请求ID';
+COMMENT ON COLUMN c_ai_emr_qc_review_log.result_status IS '结果状态';
+COMMENT ON COLUMN c_ai_emr_qc_review_log.fg_active IS '逻辑删除标记';
+COMMENT ON COLUMN c_ai_emr_qc_review_log.insert_time IS '创建时间';
+COMMENT ON COLUMN c_ai_emr_qc_review_log.update_time IS '更新时间';
+
+CREATE INDEX idx_c_ai_emr_qc_review_org ON c_ai_emr_qc_review_log (tenant_id, id_org, insert_time);
+
+CREATE TABLE c_ai_ipqc_revision (
+    tenant_id VARCHAR2(128 CHAR) NOT NULL,
+    org_id VARCHAR2(128 CHAR) NOT NULL,
+    edition VARCHAR2(128 CHAR) NOT NULL,
+    revision NUMBER(10) NOT NULL,
+    item_id VARCHAR2(128 CHAR) NOT NULL,
+    check_text CLOB NOT NULL,
+    supplement CLOB,
+    editor_id VARCHAR2(128 CHAR) NOT NULL,
+    edited_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT pk_ai_ipqc_revision PRIMARY KEY (tenant_id, org_id, edition, revision)
+);
+COMMENT ON TABLE c_ai_ipqc_revision IS '住院病历质控评分项目修订历史';
+COMMENT ON COLUMN c_ai_ipqc_revision.tenant_id IS 'BBP租户';
+COMMENT ON COLUMN c_ai_ipqc_revision.org_id IS 'BBP机构';
+COMMENT ON COLUMN c_ai_ipqc_revision.edition IS '评分表版次';
+COMMENT ON COLUMN c_ai_ipqc_revision.revision IS '机构内修订号';
+COMMENT ON COLUMN c_ai_ipqc_revision.item_id IS '评分项目编号';
+COMMENT ON COLUMN c_ai_ipqc_revision.check_text IS '核对要求';
+COMMENT ON COLUMN c_ai_ipqc_revision.supplement IS '机构补充';
+COMMENT ON COLUMN c_ai_ipqc_revision.editor_id IS 'BBP修改人';
+COMMENT ON COLUMN c_ai_ipqc_revision.edited_at IS '修改时间';
+
+CREATE TABLE c_ai_ipqc_result (
+    analysis_id VARCHAR2(36 CHAR) PRIMARY KEY,
+    tenant_id VARCHAR2(128 CHAR) NOT NULL,
+    org_id VARCHAR2(128 CHAR) NOT NULL,
+    source_mode VARCHAR2(8 CHAR) NOT NULL,
+    admission_id VARCHAR2(128 CHAR) NOT NULL,
+    version_no NUMBER(10) NOT NULL,
+    revision NUMBER(10) NOT NULL,
+    edition VARCHAR2(64 CHAR) NOT NULL,
+    deductions NUMBER(12,2) NOT NULL,
+    directory_digest VARCHAR2(64 CHAR) NOT NULL,
+    reviewed_count NUMBER(10) NOT NULL,
+    issue_count NUMBER(10) NOT NULL,
+    result_data CLOB NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+COMMENT ON TABLE c_ai_ipqc_result IS '住院质控判读与复核结果版本';
+COMMENT ON COLUMN c_ai_ipqc_result.analysis_id IS '质控结果编号';
+COMMENT ON COLUMN c_ai_ipqc_result.tenant_id IS 'BBP租户';
+COMMENT ON COLUMN c_ai_ipqc_result.org_id IS 'BBP机构';
+COMMENT ON COLUMN c_ai_ipqc_result.source_mode IS '数据来源LIVE或SIM';
+COMMENT ON COLUMN c_ai_ipqc_result.admission_id IS '住院就诊标识';
+COMMENT ON COLUMN c_ai_ipqc_result.version_no IS '同次住院结果版本号';
+COMMENT ON COLUMN c_ai_ipqc_result.revision IS '评分标准修订号';
+COMMENT ON COLUMN c_ai_ipqc_result.edition IS '评分表版次';
+COMMENT ON COLUMN c_ai_ipqc_result.deductions IS '本次参考扣分';
+COMMENT ON COLUMN c_ai_ipqc_result.directory_digest IS '住院和文书目录摘要';
+COMMENT ON COLUMN c_ai_ipqc_result.reviewed_count IS '已判读文书数';
+COMMENT ON COLUMN c_ai_ipqc_result.issue_count IS '待处理问题数';
+COMMENT ON COLUMN c_ai_ipqc_result.result_data IS '加密结果快照及依据摘要';
+COMMENT ON COLUMN c_ai_ipqc_result.created_at IS '写入时间';
+CREATE UNIQUE INDEX uk_ipqc_result_version ON c_ai_ipqc_result (tenant_id, org_id, source_mode, admission_id, version_no);
+
+CREATE TABLE c_ai_ipqc_review_log (
+    analysis_id VARCHAR2(36 CHAR) PRIMARY KEY,
+    tenant_id VARCHAR2(128 CHAR) NOT NULL,
+    org_id VARCHAR2(128 CHAR) NOT NULL,
+    source_mode VARCHAR2(8 CHAR) NOT NULL,
+    admission_id VARCHAR2(128 CHAR) NOT NULL,
+    version_no NUMBER(10) NOT NULL,
+    revision NUMBER(10) NOT NULL,
+    actor_id VARCHAR2(128 CHAR) NOT NULL,
+    patient_digest VARCHAR2(64 CHAR) NOT NULL,
+    previous_id VARCHAR2(36 CHAR),
+    action_code VARCHAR2(24 CHAR) NOT NULL,
+    issue_id VARCHAR2(128 CHAR),
+    operation_name VARCHAR2(512 CHAR) NOT NULL,
+    reason_data CLOB,
+    operated_at VARCHAR2(19 CHAR) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+COMMENT ON TABLE c_ai_ipqc_review_log IS '住院质控判读和复核操作历史';
+COMMENT ON COLUMN c_ai_ipqc_review_log.analysis_id IS '质控结果编号';
+COMMENT ON COLUMN c_ai_ipqc_review_log.tenant_id IS 'BBP租户';
+COMMENT ON COLUMN c_ai_ipqc_review_log.org_id IS 'BBP机构';
+COMMENT ON COLUMN c_ai_ipqc_review_log.source_mode IS '数据来源LIVE或SIM';
+COMMENT ON COLUMN c_ai_ipqc_review_log.admission_id IS '住院就诊标识';
+COMMENT ON COLUMN c_ai_ipqc_review_log.version_no IS '同次住院结果版本号';
+COMMENT ON COLUMN c_ai_ipqc_review_log.revision IS '评分标准修订号';
+COMMENT ON COLUMN c_ai_ipqc_review_log.actor_id IS 'BBP操作人';
+COMMENT ON COLUMN c_ai_ipqc_review_log.patient_digest IS '患者归属摘要';
+COMMENT ON COLUMN c_ai_ipqc_review_log.previous_id IS '前一结果编号';
+COMMENT ON COLUMN c_ai_ipqc_review_log.action_code IS '操作类型';
+COMMENT ON COLUMN c_ai_ipqc_review_log.issue_id IS '复核问题标识';
+COMMENT ON COLUMN c_ai_ipqc_review_log.operation_name IS '操作名称';
+COMMENT ON COLUMN c_ai_ipqc_review_log.reason_data IS '加密复核理由';
+COMMENT ON COLUMN c_ai_ipqc_review_log.operated_at IS '操作时间';
+COMMENT ON COLUMN c_ai_ipqc_review_log.created_at IS '写入时间';
+CREATE UNIQUE INDEX uk_ipqc_review_version ON c_ai_ipqc_review_log (tenant_id, org_id, source_mode, admission_id, version_no);
+
+CREATE TABLE c_ai_ipqc_task (
+    task_id VARCHAR2(36 CHAR) PRIMARY KEY,
+    tenant_id VARCHAR2(128 CHAR) NOT NULL,
+    org_id VARCHAR2(128 CHAR) NOT NULL,
+    source_mode VARCHAR2(8 CHAR) NOT NULL,
+    actor_id VARCHAR2(128 CHAR) NOT NULL,
+    revision NUMBER(10) NOT NULL,
+    status VARCHAR2(24 CHAR) NOT NULL,
+    active_token VARCHAR2(36 CHAR) NOT NULL,
+    total_count NUMBER(10) NOT NULL,
+    finished_count NUMBER(10) NOT NULL,
+    partial_count NUMBER(10) NOT NULL,
+    selected_data CLOB NOT NULL,
+    failed_data CLOB NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+COMMENT ON TABLE c_ai_ipqc_task IS '住院质控单次和批量执行任务';
+COMMENT ON COLUMN c_ai_ipqc_task.task_id IS '任务编号';
+COMMENT ON COLUMN c_ai_ipqc_task.tenant_id IS 'BBP租户';
+COMMENT ON COLUMN c_ai_ipqc_task.org_id IS 'BBP机构';
+COMMENT ON COLUMN c_ai_ipqc_task.source_mode IS '数据来源LIVE或SIM';
+COMMENT ON COLUMN c_ai_ipqc_task.actor_id IS 'BBP操作人';
+COMMENT ON COLUMN c_ai_ipqc_task.revision IS '评分标准修订号';
+COMMENT ON COLUMN c_ai_ipqc_task.status IS '任务状态';
+COMMENT ON COLUMN c_ai_ipqc_task.active_token IS '执行中固定ACTIVE结束后使用任务编号';
+COMMENT ON COLUMN c_ai_ipqc_task.total_count IS '住院总次数';
+COMMENT ON COLUMN c_ai_ipqc_task.finished_count IS '已处理住院次数';
+COMMENT ON COLUMN c_ai_ipqc_task.partial_count IS '部分文书成功的住院次数';
+COMMENT ON COLUMN c_ai_ipqc_task.selected_data IS '加密住院标识列表';
+COMMENT ON COLUMN c_ai_ipqc_task.failed_data IS '加密失败项及原因';
+COMMENT ON COLUMN c_ai_ipqc_task.created_at IS '写入时间';
+COMMENT ON COLUMN c_ai_ipqc_task.updated_at IS '进度更新时间';
+CREATE UNIQUE INDEX uk_ipqc_task_active ON c_ai_ipqc_task (tenant_id, org_id, source_mode, actor_id, active_token);
+CREATE INDEX idx_ipqc_task_latest ON c_ai_ipqc_task (tenant_id, org_id, source_mode, actor_id, created_at);
+
+CREATE TABLE c_ai_ipqc_execution (
+    execution_id VARCHAR2(36 CHAR) PRIMARY KEY,
+    tenant_id VARCHAR2(128 CHAR) NOT NULL,
+    org_id VARCHAR2(128 CHAR) NOT NULL,
+    source_mode VARCHAR2(8 CHAR) NOT NULL,
+    actor_id VARCHAR2(128 CHAR) NOT NULL,
+    admission_id VARCHAR2(128 CHAR),
+    analysis_id VARCHAR2(36 CHAR),
+    task_id VARCHAR2(36 CHAR),
+    revision NUMBER(10) NOT NULL,
+    status VARCHAR2(24 CHAR) NOT NULL,
+    summary_data CLOB NOT NULL,
+    detail_data CLOB NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+COMMENT ON TABLE c_ai_ipqc_execution IS '住院质控每次执行的只读快照';
+COMMENT ON COLUMN c_ai_ipqc_execution.execution_id IS '执行编号';
+COMMENT ON COLUMN c_ai_ipqc_execution.tenant_id IS 'BBP租户';
+COMMENT ON COLUMN c_ai_ipqc_execution.org_id IS 'BBP机构';
+COMMENT ON COLUMN c_ai_ipqc_execution.source_mode IS '数据来源LIVE或SIM';
+COMMENT ON COLUMN c_ai_ipqc_execution.actor_id IS 'BBP操作人';
+COMMENT ON COLUMN c_ai_ipqc_execution.admission_id IS '已核实的住院就诊标识';
+COMMENT ON COLUMN c_ai_ipqc_execution.analysis_id IS '成功发布的结果编号';
+COMMENT ON COLUMN c_ai_ipqc_execution.task_id IS '所属任务编号';
+COMMENT ON COLUMN c_ai_ipqc_execution.revision IS '评分标准修订号';
+COMMENT ON COLUMN c_ai_ipqc_execution.status IS '执行状态';
+COMMENT ON COLUMN c_ai_ipqc_execution.summary_data IS '加密执行摘要';
+COMMENT ON COLUMN c_ai_ipqc_execution.detail_data IS '加密文书与条款执行快照';
+COMMENT ON COLUMN c_ai_ipqc_execution.created_at IS '写入时间';
+CREATE INDEX idx_ipqc_exec_owner ON c_ai_ipqc_execution (tenant_id, org_id, source_mode, actor_id, created_at);
+CREATE INDEX idx_ipqc_exec_admission ON c_ai_ipqc_execution (tenant_id, org_id, source_mode, actor_id, admission_id, created_at);
+
+
 INSERT INTO c_ai_schema_migration (migration_key)
 VALUES ('feature_event_minimization_v1');
 

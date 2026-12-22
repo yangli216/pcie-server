@@ -65,6 +65,20 @@ class ConfigServiceTest {
     }
 
     @Test
+    void resolveByScopeLimitsRegionalConfigsToTheKnownRegion() {
+        AiConfig global = buildConfig(null, null, "https://global.example.com", "key", "global");
+        AiConfig region = buildConfig(null, "REG001", "https://region.example.com", "key", "region");
+        AiConfig org = buildConfig("ORG001", null, "https://org.example.com", "key", "org");
+        when(aiConfigMapper.selectList(any())).thenReturn(Arrays.asList(region, org, global));
+
+        assertEquals("org", configService.resolveByScope("ORG001", "REG001").getModel());
+        assertEquals("region", configService.resolveByScope("ORG002", "REG001").getModel());
+        assertEquals("global", configService.resolveByScope("ORG002", null).getModel());
+        assertEquals("global", configService.resolveByScope("ORG002", "REG002").getModel());
+        assertEquals(null, configService.resolveByScope(null, "REG001"));
+    }
+
+    @Test
     void resolveByDeviceShouldPreferOrgScopedConfig() {
         AiConfig global = buildConfig(null, null, "https://global.example.com/", "global-key", "global-model");
         AiConfig region = buildConfig(null, "REG001", "https://region.example.com/", "region-key", "region-model");

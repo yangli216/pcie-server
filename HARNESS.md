@@ -35,3 +35,11 @@
 ## 分段 ASR
 
 新增语音模式/时长保留在既有 JSON 配置中，DTO、列表与 bootstrap 分别验证；后台回归仍执行标准 Maven package，不连接真实库。管理端保留 Vue 2 Options API，将语音模式字段拆为 SpeechTranscriptionFields；真实保存、合成组件预览与麦克风/模型验证分别留证，配置值预览不算实库保存。生产配置组件的临时预览位于私有部署目录，不作为后台鉴权替代入口。
+
+## 住院病历质控
+
+按[专题验收清单](docs/inpatient-qc.md#验收)验证，模拟与现场分别记录。定向测试匹配 `InpatientQc*Test`、`Phis*Test`、`BbpAuthServiceTest`，验证真实模式到本机替身的 PHIS 和 AI 传输、模型证据、模拟传输和 HTTP 请求、会话身份、目录完整性、正文归属及文书变更，涉及授权、临床计分和 SQL 执行 L3。关闭时不查询新增表。不得以模拟判读验证临床准确性。住院持久化以模拟 JDBC 覆盖跨实例对象重建、并发、任务恢复和事务失败路径，三方言做 SQL 静态契约验证。
+
+## 门诊病历质控
+
+按[门诊验收](docs/outpatient-qc.md#验收)与住院联合执行 L3，保留完整管理端构建、测试及 Java 回归。默认不接真实 PHIS、AI 或数据库。

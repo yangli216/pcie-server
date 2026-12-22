@@ -5,6 +5,7 @@
   "description": "全医慧助（PCIE）管理平台",
   "scripts": {
     "dev": "vite",
+    "test": "node --test",
     "build": "vite build",
     "preview": "vite preview"
   },

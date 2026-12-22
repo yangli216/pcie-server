@@ -1,7 +1,9 @@
 package com.regionalai.floatingball.server.modules.auth.bbp;
 
 import com.regionalai.floatingball.server.common.exception.BusinessException;
+import com.regionalai.floatingball.server.modules.auth.dto.BbpRoleView;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -15,12 +17,17 @@ public class BbpSessionRegistry {
                          String tenantId,
                          BbpCookieJar cookies,
                          long expiresAt) {
+        register(sessionId, tenantId, cookies, expiresAt, null);
+    }
+
+    public void register(String sessionId, String tenantId, BbpCookieJar cookies, long expiresAt, BbpRoleView role) {
         cleanup();
-        sessions.put(sessionId, new Session(tenantId, cookies, expiresAt));
+        sessions.put(sessionId, new Session(tenantId, cookies, expiresAt, role));
     }
 
     public Session requireSession(String sessionId) {
         cleanup();
+        if (!StringUtils.hasText(sessionId)) throw new BusinessException("BBP会话已失效，请退出后重新登录");
         Session session = sessions.get(sessionId);
         if (session == null || session.getExpiresAt() < System.currentTimeMillis()) {
             sessions.remove(sessionId);
@@ -45,10 +52,32 @@ public class BbpSessionRegistry {
         private final BbpCookieJar cookies;
         private final long expiresAt;
 
+        private final String roleTenant, orgId, userId, roleId, orgCode;
+
         Session(String tenantId, BbpCookieJar cookies, long expiresAt) {
+            this(tenantId, cookies, expiresAt, null);
+        }
+
+        Session(String tenantId, BbpCookieJar cookies, long expiresAt, BbpRoleView role) {
+            this.roleTenant = role == null ? null : role.getTenantId();
+            this.orgId = role == null ? null : role.getOrgId();
+            this.orgCode = role == null ? null : role.getOrgCode();
+            this.userId = role == null ? null : role.getUserId();
+            this.roleId = role == null ? null : role.getRoleId();
             this.tenantId = tenantId;
             this.cookies = cookies;
             this.expiresAt = expiresAt;
+        }
+
+        public boolean matches(String tenant, String org, String user, String role) {
+            return StringUtils.hasText(tenant) && tenant.equals(tenantId) && tenant.equals(roleTenant)
+                && StringUtils.hasText(org) && org.equals(orgId)
+                && StringUtils.hasText(user) && user.equals(userId)
+                && StringUtils.hasText(role) && role.equals(roleId);
+        }
+
+        public String getHisOrgId() {
+            return StringUtils.hasText(orgCode) ? orgCode.trim() : orgId;
         }
 
         public String getTenantId() {

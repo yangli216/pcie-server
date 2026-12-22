@@ -4052,3 +4052,13 @@ AI 配置新增 `speechTranscriptionMode`（`batch` / `segmented`，默认 `batc
 配置存于既有 `featuresJson.speechTranscription={"mode":"segmented","segmentDurationMs":4000}`，不新增数据库列、不迁移现场对象；该保留对象不进入 bootstrap 的 Boolean `features`。其余功能开关保持 Boolean，非对象根节点、未知模式、非法时长均拒绝；管理端显式字段覆盖同一请求中的保留对象，缺省时兼容已有值。实时 WebSocket 提供方继续走原协议。
 
 分段模式串行识别有界音频窗口，固定保留 500ms 重叠，合并结果仅作为停止前草稿；慢请求不建立无界队列，停止时对完整录音再转写一次并替换草稿。暂停不提交新音频，关闭/切换会话隔离迟到回调；分段失败仍可最终整段转写，不把草稿冒充最终医学事实。仅消费最终文本的聊天录音调用方不额外请求分段草稿。增加短音频调用量，响应时间取决于模型与网络，属于准实时而非原生流式 ASR。
+
+## 住院病历质控
+
+管理端 `/admin/api/emr-qc/inpatient` 使用现有 Bearer 和有效 BBP 会话，机构取自登录身份。接口、版本冲突、试评及任务约束见[住院质控接口](docs/inpatient-qc.md#接口)。服务端按 [PHIS 查询协议](docs/inpatient-qc.md#phis-查询复用方案)以一次住院分页，姓名前缀匹配、住院号精确匹配。目录和单份正文走 `phis.aiAdapterService`，固定 `idApp="41"`。正文按需读取，返回纯文本。session.simulation 区分预设判读与真实 PHIS 和 AI。真实模式在人工发起时逐份调用模型，服务端核实原文与计分。列表与详情的行字段 `canAnalyze` 表示存在可评文书且不需另评。详情 `failedDocumentIds` 标记本次未成功的文书，任务按住院计入失败重试。目录或版本变化时旧复核返回 IPQC_STALE。无设备 API 变化。
+
+同一前缀下，`GET /execution-logs` 分页返回登录租户、机构内本人的执行摘要，`GET /execution-logs/{executionId}` 按唯一执行编号读取当次只读快照。筛选、字段和保留范围见[执行日志](docs/inpatient-qc.md#执行日志)。两者均要求住院功能已开启且有有效管理身份，禁止缓存。住院结果和操作按版本保存，重启后按登录范围恢复。任务新增 status 和 partialCount，分别表示任务状态和部分成功的住院次数。interrupted 表示服务中断，返回已完成进度与可重试项，详见[存储及交互](docs/inpatient-qc.md#存储及交互)。
+
+## 门诊病历质控
+
+管理端 `/admin/api/emr-qc` 与 `/admin/api/emr-qc-logs` 遵循[门诊接口与白云访问范围](docs/outpatient-qc.md#接口)。门诊开关默认关闭，住院开关独立。

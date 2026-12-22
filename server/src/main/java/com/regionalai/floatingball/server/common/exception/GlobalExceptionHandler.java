@@ -4,8 +4,11 @@ import com.regionalai.floatingball.server.common.api.ApiResponse;
 import com.regionalai.floatingball.server.common.util.RequestIdUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -31,6 +34,12 @@ public class GlobalExceptionHandler {
             resolveRequestId(request),
             ex.getCode(),
             ex.getMessage());
+        return ApiResponse.error(ex.getCode(), sanitizeBusinessMessage(ex.getMessage()), resolveRequestId(request));
+    }
+
+    @ExceptionHandler(NotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ApiResponse<Void> handleNotFound(NotFoundException ex, HttpServletRequest request) {
         return ApiResponse.error(ex.getCode(), sanitizeBusinessMessage(ex.getMessage()), resolveRequestId(request));
     }
 
@@ -104,6 +113,19 @@ public class GlobalExceptionHandler {
             resolveRequestId(request),
             ex.getMessage());
         return ApiResponse.error("VALIDATION-002", "请求内容格式不正确，请检查后重试", resolveRequestId(request));
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUnsupportedMethod(HttpRequestMethodNotSupportedException ex,
+                                                                    HttpServletRequest request) {
+        // Method mismatches are raised before Spring selects a controller. Keep other API contracts unchanged.
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        if (path.equals("/admin/api/emr-qc-logs") || path.startsWith("/admin/api/emr-qc-logs/")) {
+            return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .allow(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS)
+                .body(ApiResponse.error("EMR-QC-405", "门诊质控日志仅支持读取", resolveRequestId(request)));
+        }
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(handleException(ex, request));
     }
 
     @ExceptionHandler(Exception.class)

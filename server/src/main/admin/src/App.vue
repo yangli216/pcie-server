@@ -79,7 +79,7 @@ import {
   getAdminUser,
   setAdminUser
 } from './utils/auth'
-import { isStatisticsOnlyUser } from './utils/access'
+import { canUseMedicalQc, isStatisticsOnlyUser } from './utils/access'
 
 const menuItems = [
   { path: '/overview', label: '概览', icon: 'el-icon-s-home' },
@@ -93,10 +93,13 @@ const menuItems = [
   { path: '/configs', label: '配置', icon: 'el-icon-setting' },
   { path: '/prompts', label: '提示词', icon: 'el-icon-edit-outline' },
   { path: '/symptom-templates', label: '症状模板', icon: 'el-icon-document-checked' },
+  { path: '/emr-qc', label: '门诊病历质控', icon: 'el-icon-document-checked' },
+  { path: '/inpatient-qc', label: '住院病历质控', icon: 'el-icon-document-checked' },
   { path: '/emr-templates', label: '病历模板', icon: 'el-icon-document-copy' },
   { path: '/exam-result-entry', label: '检验检查回写', icon: 'el-icon-edit-outline' },
   { path: '/releases', label: '版本发布', icon: 'el-icon-upload' },
   { path: '/logs', label: '日志', icon: 'el-icon-document' },
+  { path: '/emr-qc-logs', label: '门诊质控日志', icon: 'el-icon-document-copy' },
   { path: '/inpatient-emr-logs', label: '住院病历日志', icon: 'el-icon-document-copy' },
   { path: '/medical-assistant-logs', label: '医学助手日志', icon: 'el-icon-chat-dot-round' },
   { path: '/user-logs', label: '用户日志', icon: 'el-icon-notebook-2' },
@@ -120,6 +123,9 @@ export default {
       menuItems,
       hasToken: false,
       currentUser: null,
+      inpatientQcEnabled: false,
+      outpatientQcEnabled: false,
+      qcIdentity: null,
       syncingCurrentUser: false,
       visitedTags: [],
       passwordDialogVisible: false,
@@ -162,10 +168,11 @@ export default {
       if (this.statisticsOnly) {
         return this.menuItems.filter(item => ['/analytics', '/function-usage', '/user-activity'].includes(item.path))
       }
-      if (this.currentUser && this.currentUser.authProvider === 'BBP') {
-        return this.menuItems
-      }
-      return this.menuItems.filter(item => item.path !== '/ai-user-permissions')
+      return this.menuItems.filter(item => {
+        if (item.path === '/inpatient-qc') return this.inpatientQcEnabled
+        if (item.path === '/emr-qc' || item.path === '/emr-qc-logs') return this.outpatientQcEnabled
+        return item.path !== '/ai-user-permissions' || (this.currentUser && this.currentUser.authProvider === 'BBP')
+      })
     }
   },
   created() {
@@ -193,6 +200,23 @@ export default {
     syncAuthState() {
       this.hasToken = Boolean(getAdminToken())
       this.currentUser = getAdminUser()
+      const identity = canUseMedicalQc(this.currentUser) ? getAdminToken() : null
+      if (this.qcIdentity !== identity) {
+        this.qcIdentity = identity
+        this.inpatientQcEnabled = false
+        this.outpatientQcEnabled = false
+        if (identity) {
+          const probe = (path, flag) => {
+            http.get(path).then(session => {
+              if (identity === this.qcIdentity) this[flag] = Boolean(session && session.enabled)
+            }).catch(() => {
+              if (identity === this.qcIdentity) this[flag] = false
+            })
+          }
+          probe('/admin/api/emr-qc/inpatient/session', 'inpatientQcEnabled')
+          probe('/admin/api/emr-qc/session', 'outpatientQcEnabled')
+        }
+      }
       if (isStatisticsOnlyUser(this.currentUser)) {
         const allowedPaths = ['/analytics', '/function-usage', '/user-activity']
         this.visitedTags = this.visitedTags.filter(tag => allowedPaths.includes(tag.path))

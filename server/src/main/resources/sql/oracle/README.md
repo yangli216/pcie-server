@@ -131,3 +131,7 @@ Oracle 通常不会像 MySQL 一样在应用脚本里直接执行 `CREATE DATABA
 门诊模板版本行保存字段书写配置、启停状态和修订号。既有快照按启用、修订 0 读取。现场增列由 DBA 对照本目录初始化基线执行。
 
 已有快照表的五个字段策略列可按需使用同目录的 [update_outpatient_emr_field_policy.sql](update_outpatient_emr_field_policy.sql) 增补。该脚本仅增加列，历史版本从启用、修订号 0 开始。
+
+住院质控评分标准修订表 `c_ai_ipqc_revision` 按 BBP 租户、机构、评分表版次和修订号追加，保存核对要求和机构补充，不存病历。住院结果版本、复核操作、任务和执行快照分别存于 `c_ai_ipqc_result`、`c_ai_ipqc_review_log`、`c_ai_ipqc_task` 和 `c_ai_ipqc_execution`。按租户、机构及运行模式隔离。存量库启用住院质控前由 DBA 对照本基线建表并核对索引和密钥。
+
+门诊质控使用 `c_ai_emr_qc_record`、`c_ai_emr_qc_finding`、`c_ai_emr_qc_task`、`c_ai_emr_qc_review_log`。9 维度评分满分合计 100，问题保留 `deduction` 和 `ignored`。代配药使用来源值 proxy_refill，在本基线上无需新增表/字段。白云结果、任务和审计含 tenant_id，存量库启用前须由 DBA 核对历史租户归属及唯一索引。没有新增授权角色或种子。

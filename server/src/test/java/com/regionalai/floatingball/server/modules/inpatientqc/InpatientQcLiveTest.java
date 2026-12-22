@@ -1,0 +1,205 @@
+package com.regionalai.floatingball.server.modules.inpatientqc;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.regionalai.floatingball.server.security.AdminContextHolder;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import java.util.Collections;
+import java.util.concurrent.TimeUnit;
+
+import static com.regionalai.floatingball.server.modules.inpatientqc.InpatientQcFixture.ROOT;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class InpatientQcLiveTest {
+    private static final String STAY = ROOT + "/records/STAY-10001";
+    private CombinedQcFixture fixture;
+    private MockMvc mvc;
+    private InpatientQcLoopback wire;
+
+    @BeforeEach
+    void setup() throws Exception {
+        fixture = new CombinedQcFixture(true);
+        wire = fixture.loopback;
+        mvc = fixture.mvc;
+        AdminContextHolder.set(fixture.inpatient.user);
+    }
+
+    @AfterEach
+    void cleanup() {
+        if (fixture != null) {
+            fixture.close();
+            assertNull(wire.protocolFailure, "unexpected method, authorization, identifier or request");
+        }
+    }
+
+    private ResultActions analyze() throws Exception {
+        return mvc.perform(post(STAY + "/analyze").contentType("application/json")
+            .content("{\"documentId\":\"STAY-10001-0\",\"score\":99}"));
+    }
+
+    private JsonNode data(ResultActions response) throws Exception {
+        return fixture.inpatient.json.readTree(response.andExpect(status().isOk()).andReturn()
+            .getResponse().getContentAsByteArray()).path("data");
+    }
+
+    @Test
+    void realSpringWiringAndSameLoginFromHistoryToEvidenceReviewAndLog() throws Exception {
+        assertEquals(PhisQcSource.class, wire.context.getBean(QcSource.class).getClass());
+        assertEquals(AiQcReader.class, wire.context.getBean(QcReader.class).getClass());
+        assertThrows(IllegalStateException.class, () -> new QcAccess(true, true, fixture.inpatient.sessions, null));
+        mvc.perform(get(ROOT + "/session")).andExpect(jsonPath("$.data.enabled").value(true))
+            .andExpect(jsonPath("$.data.simulation").value(false));
+        mvc.perform(get("/admin/api/emr-qc/records")).andExpect(jsonPath("$.data.records[0].idMedrecdoc").value("OP-SIM"));
+        mvc.perform(get(ROOT + "/records")).andExpect(jsonPath("$.data.total").value(2))
+            .andExpect(jsonPath("$.data.records[0].expected").value(4))
+            .andExpect(jsonPath("$.data.records[0].record.documents[0].body").doesNotExist());
+        assertFalse(wire.reads.contains("getMedContentLook"));
+        mvc.perform(get(STAY + "/documents/STAY-10002-0")).andExpect(status().isBadRequest());
+        assertFalse(wire.reads.contains("getMedContentLook"));
+        mvc.perform(get(STAY + "/documents/STAY-10001-0")).andExpect(status().isOk());
+        assertTrue(wire.prompts.isEmpty());
+        JsonNode detail = data(analyze());
+        assertEquals(0.5, detail.at("/result/deductions").asDouble());
+        assertEquals("昨日在社区门诊口服止咳药", detail.at("/result/issues/0/evidence/0/evidence").asText());
+        assertEquals("待核实", detail.at("/checks/0/verdict").asText());
+        assertEquals(1, wire.prompts.size());
+        JsonNode prompt = wire.prompts.get(0);
+        assertEquals("D1", prompt.path("target").asText());
+        assertEquals("43岁", prompt.at("/visit/inHosAge").asText());
+        assertEquals("合成诊断", prompt.at("/visit/hosDiag").asText());
+        assertFalse(detail.toString().contains("合成诊断"));
+        assertEquals(5, prompt.path("documents").size());
+        assertTrue(prompt.at("/documents/D5/text").asText().contains("检验报告"));
+        assertTrue(prompt.at("/documents/D1/text").asText().contains("[姓名]"));
+        assertTrue(prompt.at("/rules/04.3").has("TREATMENT_EFFECT"));
+        assertFalse(prompt.path("rules").has("13.1"));
+        assertTrue(prompt.path("standard").asText().contains("入院前"));
+        String url = STAY + "/issues/" + detail.at("/result/issues/0/id").asText() + "/ignore";
+        String review = fixture.inpatient.json.createObjectNode().put("baseAnalysisId", detail.path("analysisId").asText())
+            .put("reason", "合成复核").toString();
+        mvc.perform(post(url).contentType("application/json").content(review))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.result.deductions").value(0));
+        mvc.perform(post(url).contentType("application/json").content(review)).andExpect(status().isConflict());
+        mvc.perform(get(ROOT + "/execution-logs")).andExpect(jsonPath("$.data.records[0].status").value("成功"));
+        assertEquals(1, wire.prompts.size());
+        wire.changedBody = "更新了依据";
+        mvc.perform(get(STAY)).andExpect(jsonPath("$.data.analysisId").doesNotExist());
+    }
+
+    @Test
+    void batchUsesAllFourDocumentTypesWithoutScoringSupportingReport() throws Exception {
+        JsonNode task = data(mvc.perform(post(ROOT + "/tasks").contentType("application/json")
+            .content("{\"admissionIds\":[\"STAY-10001\",\"STAY-10002\"]}")));
+        String taskId = task.path("taskId").asText();
+        long before = System.nanoTime();
+        while (task.path("running").asBoolean() && System.nanoTime() - before < TimeUnit.SECONDS.toNanos(15)) {
+            Thread.sleep(100);
+            task = data(mvc.perform(get(ROOT + "/tasks/" + taskId)));
+        }
+        assertEquals(2, task.path("finished").asInt());
+        assertEquals(0, task.path("failed").size());
+        assertEquals(8, wire.prompts.size());
+        assertEquals(35, wire.prompts.stream().limit(4).mapToInt(p -> p.path("rules").size()).sum());
+        mvc.perform(get(STAY)).andExpect(jsonPath("$.data.row.reviewed").value(4))
+            .andExpect(jsonPath("$.data.row.status").value("已质控"));
+        mvc.perform(get(ROOT + "/execution-logs")).andExpect(jsonPath("$.data.total").value(2));
+    }
+
+    @Test
+    void partialFailureRetriesOnlyFailedTargetAndDoesNotDuplicateDeductions() throws Exception {
+        wire.changeAnswer = answer -> {
+            if ("D2".equals(answer.path("target").asText())) answer.remove("checks");
+        };
+        JsonNode first = runOneStay();
+        assertEquals(1, first.path("failed").size());
+        assertEquals("partial", first.path("status").asText());
+        assertEquals(1, first.path("partialCount").asInt());
+        assertEquals(4, wire.prompts.size());
+        mvc.perform(get(STAY)).andExpect(jsonPath("$.data.row.reviewed").value(3))
+            .andExpect(jsonPath("$.data.row.canResume").value(true));
+        wire.changeAnswer = answer -> {};
+        assertEquals(0, runOneStay().path("failed").size());
+        assertEquals(5, wire.prompts.size());
+        assertEquals("D2", wire.prompts.get(4).path("target").asText());
+        mvc.perform(get(STAY)).andExpect(jsonPath("$.data.row.reviewed").value(4))
+            .andExpect(jsonPath("$.data.result.deductions").value(0.5));
+    }
+
+    private JsonNode runOneStay() throws Exception {
+        JsonNode task = data(mvc.perform(post(ROOT + "/tasks").contentType("application/json")
+            .content("{\"admissionIds\":[\"STAY-10001\"]}")));
+        String id = task.path("taskId").asText();
+        long start = System.nanoTime();
+        while (task.path("running").asBoolean() && System.nanoTime() - start < TimeUnit.SECONDS.toNanos(10)) {
+            Thread.sleep(100);
+            task = data(mvc.perform(get(ROOT + "/tasks/" + id)));
+        }
+        assertEquals(1, task.path("finished").asInt());
+        return task;
+    }
+
+    @Test
+    void malformedModelOutputOrSupplierFailureCannotAwardPointsOrUsePresetResults() throws Exception {
+        wire.changeAnswer = answer -> answer.put("score", 100);
+        analyze().andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("IPQC_AI_RESPONSE"));
+        wire.changeAnswer = answer -> ((ArrayNode) answer.get("checks")).remove(0);
+        analyze().andExpect(status().isServiceUnavailable());
+        wire.changeAnswer = answer -> answer.put("target", "D3");
+        analyze().andExpect(status().isServiceUnavailable());
+        wire.changeAnswer = answer -> ((ObjectNode) answer.at("/checks/0")).put("evidence", "伪造的原文");
+        analyze().andExpect(status().isServiceUnavailable());
+        wire.changeAnswer = answer -> answer.get("checks").forEach(row -> {
+            if (row.has("defect")) ((ObjectNode) row).put("defect", "CRITICAL");
+        });
+        analyze().andExpect(status().isServiceUnavailable());
+        wire.unavailable = true;
+        analyze().andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("IPQC_AI_UNAVAILABLE"));
+        assertEquals(6, wire.prompts.size());
+        wire.model.setApiKey(null);
+        analyze().andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("IPQC_AI_CONFIG"));
+        assertEquals(6, wire.prompts.size());
+        mvc.perform(get(STAY)).andExpect(jsonPath("$.data.result").doesNotExist());
+    }
+
+    @Test
+    void invalidSessionOrContradictoryDocumentCannotReachModel() throws Exception {
+        wire.empty = true;
+        mvc.perform(get(ROOT + "/records")).andExpect(jsonPath("$.data.total").value(0));
+        assertEquals(Collections.singletonList("queryHosVisitHistory"), wire.reads);
+        wire.empty = false;
+        wire.foreign = true;
+        analyze().andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("IPQC_DIRECTORY"));
+        fixture.inpatient.user.setBbpRoleId("OTHER");
+        mvc.perform(get(ROOT + "/records")).andExpect(status().isForbidden());
+        assertTrue(wire.prompts.isEmpty());
+    }
+
+    @Test
+    void rechecksEvenIfDirectoryUnchangedAndStopsAfterLogout() throws Exception {
+        wire.changeAnswer = answer -> wire.changedBody = "分析期间已变更";
+        analyze().andExpect(status().isConflict());
+        mvc.perform(get(STAY)).andExpect(jsonPath("$.data.result").doesNotExist());
+        wire.changeAnswer = answer -> fixture.inpatient.sessions.removeSession(fixture.inpatient.user.getAuthSessionId());
+        analyze().andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EMR-PHIS-SESSION"));
+    }
+
+    @Test
+    void previewUsesSyntheticEvidenceWithRealReaderAndInstitutionDraftOnly() throws Exception {
+        ObjectNode edit = fixture.inpatient.json.createObjectNode().put("baseRevision", 0).put("itemId", "04")
+            .put("how", "逐段核对既往诊疗").put("supplement", "机构补充示例");
+        mvc.perform(post(ROOT + "/standard/preview").contentType("application/json").content(edit.toString()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.admissionId").value("SIM-101"));
+        assertTrue(wire.reads.isEmpty());
+        assertEquals(1, wire.prompts.size());
+        assertTrue(wire.prompts.get(0).path("standard").asText().contains("机构补充示例"));
+        mvc.perform(get(ROOT + "/execution-logs")).andExpect(jsonPath("$.data.total").value(0));
+    }
+}

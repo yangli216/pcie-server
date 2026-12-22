@@ -21,6 +21,9 @@ const EmrTemplateView = () => import('../views/EmrTemplateView.vue')
 const LisResultEntryView = () => import('../views/LisResultEntryView.vue')
 const ReleaseView = () => import('../views/ReleaseView.vue')
 const LogView = () => import('../views/LogView.vue')
+const EmrQcView = () => import('../views/EmrQcView.vue')
+const EmrQcLogView = () => import('../views/EmrQcLogView.vue')
+const InpatientQcView = () => import('../views/InpatientQcView.vue')
 const InpatientEmrLogView = () => import('../views/InpatientEmrLogView.vue')
 const MedicalAssistantLogView = () => import('../views/MedicalAssistantLogView.vue')
 const UserLogView = () => import('../views/UserLogView.vue')
@@ -55,6 +58,9 @@ const router = new Router({
     { path: '/configs', component: ConfigView, meta: { title: '模型配置' } },
     { path: '/prompts', component: PromptView, meta: { title: '提示词配置' } },
     { path: '/symptom-templates', component: SymptomTemplateView, meta: { title: '症状模板' } },
+    { path: '/emr-qc', component: EmrQcView, meta: { title: '门诊病历质控', bbpOnly: true, outpatientQc: true } },
+    { path: '/emr-qc-logs', component: EmrQcLogView, meta: { title: '门诊质控日志', bbpOnly: true, outpatientQc: true } },
+    { path: '/inpatient-qc', component: InpatientQcView, meta: { title: '住院病历质控', bbpOnly: true, inpatientQc: true } },
     { path: '/emr-templates', component: EmrTemplateView, meta: { title: '病历模板' } },
     { path: '/lis-result-entry', redirect: '/exam-result-entry' },
     { path: '/exam-result-entry', component: LisResultEntryView, meta: { title: '检验检查回写' } },

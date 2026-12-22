@@ -1,0 +1,47 @@
+.ipqc, .ipqc > *, .ipqc .page-surface { min-width: 0; }
+.ipqc { line-height: 1.65; }
+.ipqc h3, .ipqc h4 { margin: 8px 0; font-weight: 600; }
+.ipqc h3 { font-size: 15px; }
+.ipqc p { margin: 8px 0; }
+.ipqc .filter-item .el-select, .ipqc .filter-item > .el-input { width: 132px; }
+.ipqc .admin-filter-bar { margin-bottom: 14px; }
+.ipqc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.ipqc-spacer { flex: 1; }
+.ipqc-muted, .ipqc-nav button span { color: var(--color-text-regular); font-size: 12px; }
+.ipqc-warn { color: #975912; }
+.ipqc-space { margin: 18px 0; }
+.ipqc-summary, .ipqc .task { padding: 10px 16px; border-radius: 8px; background: white; }
+.ipqc-grid { display: grid; grid-template-columns: 185px minmax(240px, 1fr) minmax(315px, .95fr); min-height: 440px; }
+.ipqc-standard { grid-template-columns: minmax(210px, 23%) minmax(0, 1fr); }
+.ipqc-nav, .ipqc-pane { max-height: max(470px, calc(100vh - 305px)); overflow: auto; padding: 14px 20px; min-width: 0; overflow-wrap: anywhere; }
+.ipqc-standard .ipqc-pane, .ipqc-standard .ipqc-nav { max-height: max(470px, calc(100vh - 240px)); }
+.ipqc-nav { background: var(--background-color-base); padding: 10px 8px; border-radius: 8px 0 0 8px; }
+.ipqc-nav h3 { padding: 0 10px; }
+.ipqc-nav button { display: grid; gap: 4px; border: 0; width: 100%; text-align: left; line-height: 1.65; padding: 11px;
+  color: inherit; background: none; border-radius: 6px; cursor: pointer; }
+.ipqc-nav button:hover { background: var(--border-color-light); }
+.ipqc-nav button.active { color: var(--color-primary-hover); background: var(--color-primary-soft); }
+.ipqc-pane { border-left: 1px solid var(--border-color-base); }
+.ipqc-pane .el-tabs__item { font-size: 13px; padding: 0 12px; }
+.ipqc-block { border-bottom: 1px solid var(--border-color-base); padding: 14px 0; }
+.ipqc-check { padding: 8px 0; border-top: 1px solid var(--border-color-base); }
+.ipqc-note { background: #f3f7f8; border-radius: 6px; padding: 12px 14px; }
+.ipqc-text { min-height: 180px; white-space: pre-wrap; line-height: 2; font-size: 15px; margin: 24px 0; }
+.ipqc mark { color: #734706; background: #ffebaf; }
+.ipqc-pre, .ipqc-prompt { white-space: pre-wrap; }
+.ipqc-prompt { font-size: 13px; padding: 14px; background: white; max-height: 260px; overflow: auto; }
+.ipqc summary { cursor: pointer; padding: 10px 0; color: var(--color-primary-hover); }
+.ipqc-scan { max-height: 56vh; overflow: auto; }
+.ipqc-scan img { display: block; width: max(100%, 1100px); }
+.ipqc :focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+@media (max-width: 1100px) {
+  .ipqc-grid:not(.ipqc-standard) { grid-template-columns: 165px minmax(0, 1fr); }
+  .ipqc-details { grid-column: 1 / -1; border-top: 1px solid var(--border-color-base); }
+}
+@media (max-width: 700px) {
+  .ipqc .ipqc-grid { display: block; }
+  .ipqc .ipqc-grid .ipqc-nav { display: flex; max-height: 155px; }
+  .ipqc-nav button { min-width: 155px; }
+  .ipqc .ipqc-pane { padding: 10px 12px; max-height: none; }
+  .ipqc .el-range-editor { max-width: 260px; }
+}

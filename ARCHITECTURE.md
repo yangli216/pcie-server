@@ -712,3 +712,13 @@ GaussDB/openGauss 初始化：
 ## 分段语音转写
 
 OpenAI 兼容语音配置可选择 `batch` 或 `segmented`；模式与分段时长复用 `AiConfig.featuresJson` 的保留对象存储，ConfigService 在管理 DTO 与 bootstrap speech 中投影。Boolean 功能开关单独解析，禁止向客户端投影供应商连接信息。现有批量代理和签名入口复用，数据库无新增对象。
+
+## 住院病历质控
+
+[住院质控](docs/inpatient-qc.md)由管理端和 Server 的独立 inpatientqc 模块实现。包内评分表与按租户、机构追加的项目修订合成有效标准。文书来源、判读和计分分离。住院结果按版本追加，事务同时发布操作记录、执行快照和任务进度。持久化范围和重启处理见[住院存储契约](docs/inpatient-qc.md#存储及交互)。模拟数据不接生成日志、设备 Bridge、真实模型或回写。真实模式成对装配 PhisQcSource 和 AiQcReader，核对登录身份和原文版本，通过出站防护调用机构 AI，医生操作边界保持原状。
+
+[PHIS 只读客户端](docs/inpatient-qc.md#phis-查询复用方案)沿用 BBP 会话和出站防护。住院统一调用 `phis.aiAdapterService` 的 `queryHosVisitHistory`、`getLookMedList` 和 `getMedContentLook`，按 `idAdsn → idHospital → idMedrecdoc` 核对住院与文书。目录和正文固定 `idApp="41"`，门诊保留 `"42"`。住院工作台只装配模拟传输，真实 BBP 会话不进入模拟传输。
+
+## 门诊病历质控
+
+[门诊质控](docs/outpatient-qc.md)由 emrqc 模块负责。与住院共用 phisemr 只读客户端和白云原会话，门诊独立判读、持久化、复核和审计。白云的 BBP 登录、角色及全局过滤器保持不变。

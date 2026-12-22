@@ -256,6 +256,24 @@ public class ConfigService {
         }
     }
 
+    /** Server-side QC has a trusted organization but may have no region mapping. */
+    public ResolvedAiConfig resolveByScope(String orgId, String regionId) {
+        if (!StringUtils.hasText(orgId)) return null;
+        List<AiConfig> candidates = aiConfigMapper.selectList(new LambdaQueryWrapper<AiConfig>()
+            .eq(AiConfig::getFgActive, "1")
+            .eq(AiConfig::getSdStatus, "1")
+            .and(q -> q.eq(AiConfig::getIdOrg, orgId)
+                .or(g -> g.isNull(AiConfig::getIdOrg)
+                    .and(r -> r.isNull(AiConfig::getIdRegion)
+                        .or(StringUtils.hasText(regionId)).eq(StringUtils.hasText(regionId), AiConfig::getIdRegion, regionId))))
+            .orderByDesc(AiConfig::getUpdateTime));
+        return candidates.stream()
+            .filter(c -> orgId.equals(c.getIdOrg()) || (c.getIdOrg() == null && (c.getIdRegion() == null
+                || (StringUtils.hasText(regionId) && regionId.equals(c.getIdRegion())))))
+            .max(java.util.Comparator.comparingInt(c -> score(c, orgId, regionId)))
+            .map(this::toResolved).orElse(null);
+    }
+
     private AiConfig resolveVisibleConfig(String orgId, String regionId) {
         List<AiConfig> configs = aiConfigMapper.selectList(new LambdaQueryWrapper<AiConfig>()
             .eq(AiConfig::getFgActive, "1")

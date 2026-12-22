@@ -8,7 +8,7 @@ let server, outpatientView, historyDialog, http, example, historyFieldRow
 before(async () => {
   server = await createServer({
     root: fileURLToPath(new URL('..', import.meta.url)),
-    server: { middlewareMode: true, hmr: false },
+    server: { middlewareMode: true, hmr: false, ws: false },
     optimizeDeps: { noDiscovery: true }
   })
   outpatientView = (await server.ssrLoadModule('/src/views/OutpatientEmrTemplatePanel.vue')).default
