@@ -1,5 +1,8 @@
 package com.regionalai.floatingball.server.modules.emrtemplate.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.regionalai.floatingball.server.common.exception.BusinessException;
 import com.regionalai.floatingball.server.modules.emrtemplate.dto.InpatientEmrTemplateCacheVO;
@@ -10,13 +13,16 @@ import com.regionalai.floatingball.server.modules.emrtemplate.dto.InpatientEmrTe
 import com.regionalai.floatingball.server.modules.emrtemplate.dto.InpatientEmrTemplateResolveRequest;
 import com.regionalai.floatingball.server.modules.emrtemplate.entity.AiInpatientEmrTemplateCache;
 import com.regionalai.floatingball.server.modules.emrtemplate.mapper.AiInpatientEmrTemplateCacheMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,12 +31,16 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -104,6 +114,9 @@ class InpatientEmrTemplateCacheServiceTest {
         assertEquals(Boolean.FALSE, storedFields.get(1).get("aiSuitable"));
         assertEquals("unknown", requestFields.get(0).get("presetStatus"));
         assertEquals("exclude", requestFields.get(1).get("presetStatus"));
+        assertEquals(request.getHtmlContent(), service.get("cache-1").getHtmlContent());
+        assertNull(result.getHtmlContent());
+        verify(cacheMapper).lockRegistration();
         verify(cacheMapper).insert(any(AiInpatientEmrTemplateCache.class));
     }
 
@@ -132,55 +145,93 @@ class InpatientEmrTemplateCacheServiceTest {
     }
 
     @Test
-    void resolveUpdatesTemplateNameWhenCacheHit() throws Exception {
-        AiInpatientEmrTemplateCache cached = new AiInpatientEmrTemplateCache();
-        cached.setIdCache("cache-4");
-        cached.setTemplateId("emr_tpl_daily_course");
-        cached.setTemplateHash("tpl_hash");
-        cached.setTemplateName("旧模板名");
-        cached.setFieldsJson(new ObjectMapper().writeValueAsString(aiFieldsWithPrompt(null)));
-        cached.setFieldCount(Integer.valueOf(1));
-        cached.setFgActive("1");
-        cached.setSdStatus("1");
+    void historicalTemplateCannotReplaceStoredContentOrDropConfiguredFields() throws Exception {
+        List<Map<String, Object>> fields = aiFieldsWithPrompt("管理员要求逐项列出合成依据");
+        Map<String, Object> first = fields.get(0);
+        first.put("visible", false);
+        first.put("defaultValue", "上次病历原值");
+        first.put("templateText", Collections.singletonMap("rendered", "上次病历正文"));
+        ((Map<String, Object>) first.get("rule")).put("promptGeneratorInstruction", "保留管理员约束");
+        Map<String, Object> second = aiFieldsWithPrompt("管理员要求区分合成鉴别要点").get(0);
+        second.put("id", "鉴别诊断文本");
+        fields.add(second);
+        AiInpatientEmrTemplateCache cached = cacheWithFields(fields);
+        cached.setHtmlContent("<div>上次病历原文</div>");
+        String original = cached.getFieldsJson();
         when(cacheMapper.selectList(any())).thenReturn(Collections.singletonList(cached));
 
-        InpatientEmrTemplateResolveRequest request = new InpatientEmrTemplateResolveRequest();
-        request.setTemplateId("emr_tpl_daily_course");
-        request.setTemplateHash("tpl_hash");
-        request.setTemplateName("日常病程记录");
+        InpatientEmrTemplateResolveRequest historical = templateRequest(cached, aiFieldsWithPrompt("旧提示词"));
+        historical.getFields().get(0).put("aiSuitable", false);
+        historical.setTemplateName("历史模板名");
+        InpatientEmrTemplateCacheVO hit = service.resolve(historical);
+        assertTrue(hit.getCacheHit());
+        assertEquals("日常病程记录", hit.getTemplateName());
+        assertEquals("tpl_hash", hit.getTemplateHash());
+        assertEquals(2, hit.getFieldCount());
+        assertNull(hit.getHtmlContent());
+        Map<String, Object> effective = hit.getFields().get(0);
+        assertFalse(effective.containsKey("defaultValue"));
+        assertFalse(effective.containsKey("templateText"));
+        assertEquals(false, effective.get("visible"));
+        assertEquals(true, effective.get("aiSuitable"));
+        Map<?, ?> rule = (Map<?, ?>) effective.get("rule");
+        assertEquals("管理员要求逐项列出合成依据", rule.get("prompt"));
+        assertEquals("管理员要求逐项列出合成依据", rule.get("resolvedPrompt"));
+        assertEquals("保留管理员约束", rule.get("promptGeneratorInstruction"));
 
-        InpatientEmrTemplateCacheVO result = service.resolve(request);
-
-        assertEquals("日常病程记录", result.getTemplateName());
-        verify(cacheMapper).updateById(cached);
+        List<Map<String, Object>> reparsed = aiFieldsWithPrompt(null);
+        Map<String, Object> returnedField = aiFieldsWithPrompt(null).get(0);
+        returnedField.put("id", "鉴别诊断文本");
+        reparsed.add(returnedField);
+        InpatientEmrTemplateCacheVO current = service.resolve(templateRequest(cached, reparsed));
+        assertEquals("鉴别诊断文本", current.getFields().get(1).get("id"));
+        assertEquals("管理员要求区分合成鉴别要点", ((Map<?, ?>) current.getFields().get(1).get("rule")).get("prompt"));
+        assertEquals(original, cached.getFieldsJson());
+        assertEquals(2, cached.getFieldCount());
+        assertEquals("日常病程记录", cached.getTemplateName());
+        assertEquals("tpl_hash", cached.getTemplateHash());
+        assertEquals("<div>上次病历原文</div>", cached.getHtmlContent());
+        verify(cacheMapper, times(2)).selectList(any());
+        verifyNoMoreInteractions(cacheMapper);
     }
 
     @Test
-    void resolveMergesCachedPromptIntoCurrentClientFields() throws Exception {
-        AiInpatientEmrTemplateCache cached = new AiInpatientEmrTemplateCache();
-        cached.setIdCache("cache-5");
-        cached.setTemplateId("emr_tpl_daily_course");
-        cached.setTemplateHash("tpl_hash");
-        cached.setTemplateName("日常病程记录");
-        cached.setFieldsJson(new ObjectMapper().writeValueAsString(aiFieldsWithPrompt("请按今日住院资料生成病程记录。")));
-        cached.setFieldCount(Integer.valueOf(1));
-        cached.setFgActive("1");
-        cached.setSdStatus("1");
+    void emptyLegacyConfigurationIsNeverRepairedFromClientFields() throws Exception {
+        AiInpatientEmrTemplateCache cached = cacheWithFields(sampleFields());
         when(cacheMapper.selectList(any())).thenReturn(Collections.singletonList(cached));
+        for (String original : Arrays.asList("null", "[]", "无法解析的原文")) {
+            cached.setFieldsJson(original);
+            InpatientEmrTemplateCacheVO hit = service.resolve(templateRequest(cached, sampleFields()));
+            assertTrue(hit.getCacheHit());
+            assertTrue(hit.getFields().isEmpty());
+            assertEquals(original, cached.getFieldsJson());
+        }
+        verify(cacheMapper, times(3)).selectList(any());
+        verifyNoMoreInteractions(cacheMapper);
+    }
 
-        InpatientEmrTemplateResolveRequest request = new InpatientEmrTemplateResolveRequest();
-        request.setTemplateId("emr_tpl_daily_course");
-        request.setTemplateHash("tpl_hash");
-        request.setFields(sampleFields());
+    @Test
+    void clientCannotRestoreAManuallyClearedPromptOrRegisterExtraFields() throws Exception {
+        AiInpatientEmrTemplateCache cached = cacheWithFields(aiFieldsWithPrompt("已清空的提示词"));
+        when(cacheMapper.selectById(cached.getIdCache())).thenReturn(cached);
+        when(cacheMapper.selectList(any())).thenReturn(Collections.singletonList(cached));
+        service.updateFieldPrompt(cached.getIdCache(), "病程记录文本", new InpatientEmrTemplatePromptRequest());
+        String afterEdit = cached.getFieldsJson();
+        List<Map<String, Object>> incoming = sampleFields();
+        Map<String, Object> oldRule = (Map<String, Object>) incoming.get(0).get("rule");
+        oldRule.put("prompt", "已清空的提示词");
+        oldRule.put("promptGeneratorInstruction", "旧指令");
 
-        InpatientEmrTemplateCacheVO result = service.resolve(request);
+        InpatientEmrTemplateCacheVO hit = service.resolve(templateRequest(cached, incoming));
 
-        assertEquals(2, result.getFields().size());
-        Map<?, ?> rule = (Map<?, ?>) result.getFields().get(0).get("rule");
-        assertEquals("请按今日住院资料生成病程记录。", rule.get("prompt"));
-        assertEquals("请按今日住院资料生成病程记录。", rule.get("resolvedPrompt"));
-        assertEquals("custom", rule.get("promptSource"));
-        assertEquals("页眉姓名", result.getFields().get(1).get("id"));
+        assertEquals(1, hit.getFields().size());
+        Map<?, ?> rule = (Map<?, ?>) hit.getFields().get(0).get("rule");
+        assertFalse(rule.containsKey("prompt"));
+        assertEquals("default", rule.get("promptSource"));
+        assertFalse(rule.containsValue("旧指令"));
+        assertEquals(afterEdit, cached.getFieldsJson());
+        verify(cacheMapper, times(1)).updateById(cached);
+        verify(cacheMapper, never()).insert(any());
     }
 
     @Test
@@ -208,7 +259,7 @@ class InpatientEmrTemplateCacheServiceTest {
             assertEquals(legacyStatus, localFields.get(0).get("presetStatus"), "Do not mutate the request's parser result");
             List<?> storedFields = new ObjectMapper().readValue(cached.getFieldsJson(), List.class);
             Map<?, ?> stored = (Map<?, ?>) storedFields.get(0);
-            assertFalse(stored.containsKey("presetStatus"));
+            assertEquals("exclude", stored.get("presetStatus"));
             assertEquals(Boolean.TRUE, stored.get("aiSuitable"));
             assertEquals("请根据事实书写诊断依据。", ((Map<?, ?>) stored.get("rule")).get("prompt"));
         }
@@ -236,8 +287,8 @@ class InpatientEmrTemplateCacheServiceTest {
             assertFalse(((Map<?, ?>) effective.get("rule")).containsKey("resolvedPrompt"));
             List<?> storedFields = new ObjectMapper().readValue(cached.getFieldsJson(), List.class);
             Map<?, ?> stored = (Map<?, ?>) storedFields.get(0);
-            assertEquals(Boolean.FALSE, stored.get("aiSuitable"));
-            assertFalse(stored.containsKey("presetStatus"));
+            assertEquals(disabled, stored.get("aiSuitable"));
+            assertEquals("ai", stored.get("presetStatus"));
         }
     }
 
@@ -260,53 +311,70 @@ class InpatientEmrTemplateCacheServiceTest {
     }
 
     @Test
-    void resolveRefreshesStoredFieldsToCurrentFullFieldsAndKeepsPrompt() throws Exception {
-        ObjectMapper objectMapper = new ObjectMapper();
-        List<Map<String, Object>> legacyFields = aiFieldsWithPrompt("沿用已维护提示词。");
-        legacyFields.get(0).put("presetStatus", "exclude");
-        Map<String, Object> removedField = aiFieldsWithPrompt("已经从模板移除的字段规则。").get(0);
-        removedField.put("id", "已移除字段");
-        removedField.put("presetStatus", "unknown");
-        legacyFields.add(removedField);
+    void disabledTemplateStaysDisabledUntilAnAdministratorEnablesIt() throws Exception {
+        AiInpatientEmrTemplateCache cached = cacheWithFields(aiFieldsWithPrompt("已保存的提示词"));
+        when(cacheMapper.selectById(cached.getIdCache())).thenReturn(cached);
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""),
+            AiInpatientEmrTemplateCache.class);
+        when(cacheMapper.selectList(any())).thenAnswer(invocation -> {
+            LambdaQueryWrapper<?> query = invocation.getArgument(0);
+            String sql = query.getSqlSegment().toLowerCase(java.util.Locale.ROOT);
+            assertTrue(sql.contains("template_id =") && sql.contains("fg_active ="), sql);
+            assertTrue(query.getParamNameValuePairs().containsValue(cached.getTemplateId()));
+            assertTrue(query.getParamNameValuePairs().containsValue("1"));
+            assertFalse(sql.contains("sd_status") || sql.contains("template_hash"), sql);
+            return Collections.singletonList(cached);
+        });
+        InpatientEmrTemplateResolveRequest request = templateRequest(cached, sampleFields());
+        service.disable(cached.getIdCache());
 
-        AiInpatientEmrTemplateCache cached = new AiInpatientEmrTemplateCache();
-        cached.setIdCache("cache-7");
-        cached.setTemplateId("emr_tpl_daily_course");
-        cached.setTemplateHash("tpl_hash");
-        cached.setTemplateName("日常病程记录");
-        cached.setFieldsJson(objectMapper.writeValueAsString(legacyFields));
-        cached.setFieldCount(Integer.valueOf(2));
-        cached.setFgActive("1");
-        cached.setSdStatus("1");
-        when(cacheMapper.selectList(any())).thenReturn(Collections.singletonList(cached));
+        InpatientEmrTemplateCacheVO disabled = service.resolve(request);
 
-        InpatientEmrTemplateResolveRequest request = new InpatientEmrTemplateResolveRequest();
-        request.setTemplateId("emr_tpl_daily_course");
-        request.setTemplateHash("tpl_hash");
-        List<Map<String, Object>> currentFields = sampleFields();
-        currentFields.get(0).put("aiSuitable", Boolean.FALSE);
-        currentFields.get(0).put("presetStatus", "exclude");
-        currentFields.get(1).put("presetStatus", "unknown");
-        request.setFields(currentFields);
-
-        InpatientEmrTemplateCacheVO result = service.resolve(request);
-
-        assertEquals(2, result.getFields().size());
-        Map<?, ?> responseRule = (Map<?, ?>) result.getFields().get(0).get("rule");
-        assertEquals("沿用已维护提示词。", responseRule.get("prompt"));
-        assertEquals(Boolean.TRUE, result.getFields().get(0).get("aiSuitable"));
-
-        List<Map<String, Object>> storedFields = objectMapper.readValue(cached.getFieldsJson(), List.class);
-        assertEquals(2, storedFields.size());
-        assertEquals("病程记录文本", storedFields.get(0).get("id"));
-        assertEquals("页眉姓名", storedFields.get(1).get("id"));
-        assertEquals("沿用已维护提示词。", ((Map<?, ?>) storedFields.get(0).get("rule")).get("prompt"));
-        assertEquals(Boolean.TRUE, storedFields.get(0).get("aiSuitable"));
-        for (int index = 0; index < storedFields.size(); index++) {
-            assertFalse(storedFields.get(index).containsKey("presetStatus"));
-            assertFalse(result.getFields().get(index).containsKey("presetStatus"));
-        }
+        assertFalse(disabled.getCacheHit());
+        assertEquals("0", disabled.getSdStatus());
+        assertTrue(disabled.getFields().isEmpty());
+        assertEquals("0", cached.getSdStatus());
+        verify(cacheMapper, never()).insert(any());
+        verify(cacheMapper, never()).lockRegistration();
         verify(cacheMapper).updateById(cached);
+        service.enable(cached.getIdCache());
+        InpatientEmrTemplateCacheVO enabled = service.resolve(request);
+        assertTrue(enabled.getCacheHit());
+        assertEquals("已保存的提示词", ((Map<?, ?>) enabled.getFields().get(0).get("rule")).get("prompt"));
+        verify(cacheMapper, times(2)).updateById(cached);
+    }
+
+    @Test
+    void existingEnabledTemplateTakesPriorityOverANewerDisabledRow() throws Exception {
+        AiInpatientEmrTemplateCache disabled = cacheWithFields(sampleFields());
+        disabled.setSdStatus("0");
+        AiInpatientEmrTemplateCache enabled = cacheWithFields(aiFieldsWithPrompt("使用启用版本"));
+        enabled.setIdCache("enabled");
+        when(cacheMapper.selectList(any())).thenReturn(Arrays.asList(disabled, enabled));
+
+        InpatientEmrTemplateCacheVO hit = service.resolve(templateRequest(enabled, sampleFields()));
+
+        assertEquals("enabled", hit.getId());
+        assertEquals("1", hit.getSdStatus());
+        verify(cacheMapper).selectList(any());
+        verifyNoMoreInteractions(cacheMapper);
+    }
+
+    @Test
+    void concurrentFirstRegistrationRechecksAfterLockAndUsesTheWinner() throws Exception {
+        AiInpatientEmrTemplateCache winner = cacheWithFields(aiFieldsWithPrompt("首个请求登记的规则"));
+        when(cacheMapper.selectList(any())).thenReturn(Collections.emptyList()).thenReturn(Collections.singletonList(winner));
+
+        InpatientEmrTemplateCacheVO hit = service.resolve(templateRequest(winner, sampleFields()));
+
+        assertTrue(hit.getCacheHit());
+        assertEquals(winner.getIdCache(), hit.getId());
+        assertEquals("首个请求登记的规则", ((Map<?, ?>) hit.getFields().get(0).get("rule")).get("prompt"));
+        InOrder order = inOrder(cacheMapper);
+        order.verify(cacheMapper).selectList(any());
+        order.verify(cacheMapper).lockRegistration();
+        order.verify(cacheMapper).selectList(any());
+        verifyNoMoreInteractions(cacheMapper);
     }
 
     @Test
@@ -733,6 +801,16 @@ class InpatientEmrTemplateCacheServiceTest {
         assertEquals(false, service.updateFieldGeneration(cache.getIdCache(), "病程记录文本", edit).getFields().get(0).get("visible"));
         edit.setVisible(true);
         assertEquals(true, service.updateFieldGeneration(cache.getIdCache(), "病程记录文本", edit).getFields().get(0).get("visible"));
+    }
+
+    private InpatientEmrTemplateResolveRequest templateRequest(AiInpatientEmrTemplateCache cached,
+                                                               List<Map<String, Object>> fields) {
+        InpatientEmrTemplateResolveRequest request = new InpatientEmrTemplateResolveRequest();
+        request.setTemplateId(cached.getTemplateId());
+        request.setTemplateHash("different_hash");
+        request.setHtmlContent("<span data-id=\"病程记录文本\" data-type=\"text\"></span>");
+        request.setFields(fields);
+        return request;
     }
 
     private AiInpatientEmrTemplateCache cacheWithFields(List<Map<String, Object>> fields) throws Exception {

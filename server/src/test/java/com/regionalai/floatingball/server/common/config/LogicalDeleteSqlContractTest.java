@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.config.GlobalConfig;
 import com.baomidou.mybatisplus.core.toolkit.GlobalConfigUtils;
 import com.regionalai.floatingball.server.modules.device.mapper.AiDeviceMapper;
+import com.regionalai.floatingball.server.modules.emrtemplate.mapper.AiInpatientEmrTemplateCacheMapper;
 import com.regionalai.floatingball.server.modules.user.mapper.AiUserRoleMapper;
 import org.junit.jupiter.api.Test;
 import com.regionalai.floatingball.server.modules.emrtemplate.mapper.AiOutpatientEmrTemplateMappingMapper;
@@ -44,6 +45,22 @@ class LogicalDeleteSqlContractTest {
         String reset = sql(configuration, AiDeviceMapper.class, "deleteForResetById", parameters);
         assertTrue(reset.startsWith("DELETE FROM c_ai_device WHERE id_device = ?"), reset);
         assertFalse(reset.contains("fg_active"), reset);
+    }
+
+    @Test
+    void inpatientTemplateDeletionIsLogicalAndRegistrationLockClearsTheCachedMiss() {
+        MybatisConfiguration configuration = configuration();
+        Class<AiInpatientEmrTemplateCacheMapper> mapper = AiInpatientEmrTemplateCacheMapper.class;
+        configuration.addMapper(mapper);
+        String deletion = sql(configuration, mapper, "deleteById", "SYN-CACHE");
+        assertTrue(deletion.startsWith("UPDATE c_ai_inpatient_emr_tpl_cache"), deletion);
+        assertTrue(deletion.contains("fg_active='0'"), deletion);
+        assertTrue(deletion.contains("id_cache=?"), deletion);
+        assertTrue(deletion.contains("fg_active='1'"), deletion);
+
+        String lock = sql(configuration, mapper, "lockRegistration", null);
+        assertTrue(lock.equals("LOCK TABLE c_ai_inpatient_emr_tpl_cache IN SHARE ROW EXCLUSIVE MODE"), lock);
+        assertTrue(configuration.getMappedStatement(mapper.getName() + ".lockRegistration").isFlushCacheRequired());
     }
 
     @Test

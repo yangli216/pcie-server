@@ -19,6 +19,7 @@ import com.regionalai.floatingball.server.modules.emrtemplate.mapper.AiInpatient
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
@@ -94,7 +95,7 @@ public class InpatientEmrTemplateCacheService {
         Page<AiInpatientEmrTemplateCache> result = cacheMapper.selectPage(page, wrapper);
         List<InpatientEmrTemplateCacheVO> records = new ArrayList<InpatientEmrTemplateCacheVO>();
         for (AiInpatientEmrTemplateCache item : result.getRecords()) {
-            records.add(toAdminView(item, false));
+            records.add(toAdminView(item));
         }
         return new PageResponse<InpatientEmrTemplateCacheVO>(
             result.getCurrent(),
@@ -105,20 +106,18 @@ public class InpatientEmrTemplateCacheService {
     }
 
     public InpatientEmrTemplateCacheVO get(String idCache) {
-        return toAdminView(requireCache(idCache), false);
+        return toAdminView(requireCache(idCache));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public InpatientEmrTemplateCacheVO resolve(InpatientEmrTemplateResolveRequest request) {
         if (request == null) {
             throw new BusinessException("请求体不能为空");
         }
         String templateId = resolveTemplateId(request);
         String templateHash = resolveTemplateHash(request);
-        AiInpatientEmrTemplateCache cached = findEnabledByTemplateId(templateId);
+        AiInpatientEmrTemplateCache cached = findRegisteredTemplate(templateId);
         if (cached != null) {
-            updateCachedTemplateMetadata(cached, request, templateHash);
-            updateCachedFieldsFromRequest(cached, request.getFields());
             return toClientView(cached, request, true);
         }
 
@@ -129,58 +128,25 @@ public class InpatientEmrTemplateCacheService {
             throw new BusinessException("fields 不能为空");
         }
 
+        String fieldsJson = writeFields(request.getFields());
+        cacheMapper.lockRegistration();
+        cached = findRegisteredTemplate(templateId);
+        if (cached != null) {
+            return toClientView(cached, request, true);
+        }
+
         AiInpatientEmrTemplateCache entity = new AiInpatientEmrTemplateCache();
-        List<Map<String, Object>> fields = copyFields(request.getFields());
         entity.setTemplateId(templateId);
         entity.setTemplateHash(templateHash);
         entity.setTemplateName(trimToNull(request.getTemplateName()));
         entity.setHtmlContent(request.getHtmlContent());
-        entity.setFieldsJson(writeFields(fields));
-        entity.setFieldCount(Integer.valueOf(fields.size()));
+        entity.setFieldsJson(fieldsJson);
+        entity.setFieldCount(request.getFields().size());
         entity.setSdStatus(STATUS_ENABLED);
         entity.setFgActive(ACTIVE_ENABLED);
         cacheMapper.insert(entity);
         log.info("inpatient emr template cache saved. idCache={}, templateId={}", entity.getIdCache(), templateId);
         return toClientView(cacheMapper.selectById(entity.getIdCache()), request, false);
-    }
-
-    private void updateCachedTemplateMetadata(AiInpatientEmrTemplateCache cached,
-                                              InpatientEmrTemplateResolveRequest request,
-                                              String templateHash) {
-        boolean changed = false;
-        String templateName = trimToNull(request.getTemplateName());
-        if (templateName != null && !templateName.equals(cached.getTemplateName())) {
-            cached.setTemplateName(templateName);
-            changed = true;
-        }
-        if (StringUtils.hasText(templateHash) && !templateHash.equals(cached.getTemplateHash())) {
-            cached.setTemplateHash(templateHash);
-            changed = true;
-        }
-        if (StringUtils.hasText(request.getHtmlContent()) && !request.getHtmlContent().equals(cached.getHtmlContent())) {
-            cached.setHtmlContent(request.getHtmlContent());
-            changed = true;
-        }
-        if (changed) {
-            cacheMapper.updateById(cached);
-        }
-    }
-
-    private void updateCachedFieldsFromRequest(AiInpatientEmrTemplateCache cached,
-                                               List<Map<String, Object>> requestFields) {
-        if (requestFields == null || requestFields.isEmpty()) {
-            return;
-        }
-        List<Map<String, Object>> cachedFields = parseFields(cached.getFieldsJson());
-        List<Map<String, Object>> mergedFields = mergeCachedFields(requestFields, cachedFields);
-        String nextFieldsJson = writeFields(mergedFields);
-        Integer nextFieldCount = Integer.valueOf(mergedFields.size());
-        String currentFieldsJson = StringUtils.hasText(cached.getFieldsJson()) ? cached.getFieldsJson() : "[]";
-        if (!nextFieldsJson.equals(currentFieldsJson) || !nextFieldCount.equals(cached.getFieldCount())) {
-            cached.setFieldsJson(nextFieldsJson);
-            cached.setFieldCount(nextFieldCount);
-            cacheMapper.updateById(cached);
-        }
     }
 
     @Transactional
@@ -224,7 +190,7 @@ public class InpatientEmrTemplateCacheService {
         cache.setFieldCount(Integer.valueOf(fields.size()));
         cacheMapper.updateById(cache);
         log.info("inpatient emr template prompt updated. idCache={}, fieldId={}", idCache, fieldId);
-        return toAdminView(cacheMapper.selectById(idCache), false);
+        return toAdminView(cacheMapper.selectById(idCache));
     }
 
     @Transactional
@@ -257,7 +223,7 @@ public class InpatientEmrTemplateCacheService {
         cacheMapper.updateById(cache);
         log.info("inpatient emr template generation updated. idCache={}, fieldId={}, aiSuitable={}",
             idCache, fieldId, request.getAiSuitable());
-        return toAdminView(cacheMapper.selectById(idCache), false);
+        return toAdminView(cacheMapper.selectById(idCache));
     }
 
     public InpatientEmrTemplatePromptGenerateVO generateFieldPrompt(String idCache,
@@ -290,7 +256,7 @@ public class InpatientEmrTemplateCacheService {
         AiInpatientEmrTemplateCache cache = requireCache(idCache);
         cache.setSdStatus(STATUS_ENABLED);
         cacheMapper.updateById(cache);
-        return toAdminView(cacheMapper.selectById(idCache), false);
+        return toAdminView(cacheMapper.selectById(idCache));
     }
 
     @Transactional
@@ -298,7 +264,7 @@ public class InpatientEmrTemplateCacheService {
         AiInpatientEmrTemplateCache cache = requireCache(idCache);
         cache.setSdStatus(STATUS_DISABLED);
         cacheMapper.updateById(cache);
-        return toAdminView(cacheMapper.selectById(idCache), false);
+        return toAdminView(cacheMapper.selectById(idCache));
     }
 
     @Transactional
@@ -311,14 +277,19 @@ public class InpatientEmrTemplateCacheService {
         log.info("inpatient emr template cache invalidated. idCache={}", idCache);
     }
 
-    private AiInpatientEmrTemplateCache findEnabledByTemplateId(String templateId) {
+    private AiInpatientEmrTemplateCache findRegisteredTemplate(String templateId) {
         List<AiInpatientEmrTemplateCache> records = cacheMapper.selectList(
             new LambdaQueryWrapper<AiInpatientEmrTemplateCache>()
                 .eq(AiInpatientEmrTemplateCache::getTemplateId, templateId)
                 .eq(AiInpatientEmrTemplateCache::getFgActive, ACTIVE_ENABLED)
-                .eq(AiInpatientEmrTemplateCache::getSdStatus, STATUS_ENABLED)
                 .orderByDesc(AiInpatientEmrTemplateCache::getUpdateTime)
         );
+        // Older installations may have both enabled and disabled rows for the same ID.
+        for (AiInpatientEmrTemplateCache record : records) {
+            if (STATUS_ENABLED.equals(record.getSdStatus())) {
+                return record;
+            }
+        }
         return records.isEmpty() ? null : records.get(0);
     }
 
@@ -333,33 +304,59 @@ public class InpatientEmrTemplateCacheService {
         return cache;
     }
 
-    private InpatientEmrTemplateCacheVO toAdminView(AiInpatientEmrTemplateCache entity, boolean cacheHit) {
-        List<Map<String, Object>> fields = enrichPromptInfo(parseFields(entity.getFieldsJson()), entity.getTemplateName());
-        return toView(entity, cacheHit, fields, Integer.valueOf(fields.size()));
+    private InpatientEmrTemplateCacheVO toAdminView(AiInpatientEmrTemplateCache entity) {
+        InpatientEmrTemplateCacheVO vo = toView(entity, parseFields(entity.getFieldsJson()), false);
+        vo.setHtmlContent(entity.getHtmlContent());
+        return vo;
     }
 
     private InpatientEmrTemplateCacheVO toClientView(AiInpatientEmrTemplateCache entity,
                                                      InpatientEmrTemplateResolveRequest request,
                                                      boolean cacheHit) {
-        List<Map<String, Object>> cachedFields = parseFields(entity.getFieldsJson());
-        List<Map<String, Object>> responseFields = request == null || request.getFields() == null || request.getFields().isEmpty()
-            ? enrichPromptInfo(cachedFields, entity.getTemplateName())
-            : enrichPromptInfo(mergeCachedFields(request.getFields(), cachedFields), entity.getTemplateName());
-        return toView(entity, cacheHit, responseFields, Integer.valueOf(responseFields.size()));
+        if (!STATUS_ENABLED.equals(entity.getSdStatus())) {
+            InpatientEmrTemplateCacheVO disabled = new InpatientEmrTemplateCacheVO();
+            disabled.setTemplateId(entity.getTemplateId());
+            disabled.setSdStatus(STATUS_DISABLED);
+            disabled.setCacheHit(false);
+            disabled.setFieldCount(0);
+            return disabled;
+        }
+
+        // Only the current control type affects numeric output formatting. Never
+        // merge client rules or send a previous encounter's rendered values.
+        Map<String, String> currentTypes = new LinkedHashMap<>();
+        if (request.getFields() != null) {
+            for (Map<String, Object> field : request.getFields()) {
+                if (field != null && StringUtils.hasText(stringValue(field.get("type")))) {
+                    currentTypes.put(stringValue(field.get("id")), stringValue(field.get("type")));
+                }
+            }
+        }
+        List<Map<String, Object>> fields = parseFields(entity.getFieldsJson());
+        for (Map<String, Object> field : fields) {
+            if (field == null) {
+                continue;
+            }
+            field.remove("defaultValue");
+            field.remove("templateText");
+            String currentType = currentTypes.get(stringValue(field.get("id")));
+            if (currentType != null) {
+                field.put("type", currentType);
+            }
+        }
+        return toView(entity, fields, cacheHit);
     }
 
     private InpatientEmrTemplateCacheVO toView(AiInpatientEmrTemplateCache entity,
-                                               boolean cacheHit,
                                                List<Map<String, Object>> fields,
-                                               Integer fieldCount) {
+                                               boolean cacheHit) {
         InpatientEmrTemplateCacheVO vo = new InpatientEmrTemplateCacheVO();
         vo.setId(entity.getIdCache());
         vo.setTemplateId(entity.getTemplateId());
         vo.setTemplateHash(entity.getTemplateHash());
         vo.setTemplateName(entity.getTemplateName());
-        vo.setHtmlContent(entity.getHtmlContent());
-        vo.setFields(fields == null ? Collections.emptyList() : fields);
-        vo.setFieldCount(fieldCount);
+        vo.setFields(enrichPromptInfo(fields, entity.getTemplateName()));
+        vo.setFieldCount(vo.getFields().size());
         vo.setSdStatus(entity.getSdStatus());
         vo.setCacheHit(Boolean.valueOf(cacheHit));
         vo.setCreatedAt(toMillis(entity.getInsertTime()));
@@ -389,51 +386,6 @@ public class InpatientEmrTemplateCacheService {
             return objectMapper.writeValueAsString(copyFields(fields));
         } catch (JsonProcessingException ex) {
             throw new BusinessException("字段结构无法序列化");
-        }
-    }
-
-    private List<Map<String, Object>> mergeCachedFields(List<Map<String, Object>> requestFields,
-                                                        List<Map<String, Object>> cachedFields) {
-        if (requestFields == null || requestFields.isEmpty()) {
-            return copyFields(cachedFields);
-        }
-        Map<String, Map<String, Object>> cachedById = new LinkedHashMap<String, Map<String, Object>>();
-        for (Map<String, Object> cachedField : cachedFields) {
-            String id = stringValue(cachedField.get("id"));
-            if (StringUtils.hasText(id)) {
-                cachedById.put(id, cachedField);
-            }
-        }
-        List<Map<String, Object>> merged = new ArrayList<Map<String, Object>>();
-        for (Map<String, Object> requestField : requestFields) {
-            Map<String, Object> field = copyField(requestField);
-            Map<String, Object> cachedField = cachedById.get(stringValue(field.get("id")));
-            if (cachedField != null) {
-                mergeCachedFieldConfig(field, cachedField);
-            }
-            merged.add(field);
-        }
-        return merged;
-    }
-
-    private void mergeCachedFieldConfig(Map<String, Object> targetField, Map<String, Object> cachedField) {
-        Map<String, Object> targetRule = ensureRule(targetField);
-        Map<String, Object> cachedRule = readRule(cachedField);
-        boolean cachedAiSuitable = isAiGenerationField(cachedField);
-        targetField.put("aiSuitable", Boolean.valueOf(cachedAiSuitable));
-        targetField.put("visible", !Boolean.FALSE.equals(cachedField.get("visible")));
-        copyRuleValue(cachedRule, targetRule, "source");
-        copyRuleValue(cachedRule, targetRule, "prompt");
-        copyRuleValue(cachedRule, targetRule, "promptGeneratorInstruction");
-        copyRuleValue(cachedRule, targetRule, "promptIntent");
-        copyRuleValue(cachedRule, targetRule, "dependencies");
-        copyRuleValue(cachedRule, targetRule, "constraints");
-        normalizeFieldGeneration(targetField);
-    }
-
-    private void copyRuleValue(Map<String, Object> source, Map<String, Object> target, String key) {
-        if (source.containsKey(key)) {
-            target.put(key, source.get(key));
         }
     }
 
@@ -753,7 +705,8 @@ public class InpatientEmrTemplateCacheService {
             return Collections.emptyList();
         }
         try {
-            return objectMapper.readValue(fieldsJson, FIELD_LIST_TYPE);
+            List<Map<String, Object>> fields = objectMapper.readValue(fieldsJson, FIELD_LIST_TYPE);
+            return fields == null ? Collections.emptyList() : fields;
         } catch (Exception ex) {
             log.warn("invalid inpatient emr template fields json", ex);
             return Collections.emptyList();
