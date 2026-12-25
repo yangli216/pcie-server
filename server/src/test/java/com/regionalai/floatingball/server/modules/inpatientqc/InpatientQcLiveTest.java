@@ -60,6 +60,8 @@ class InpatientQcLiveTest {
         mvc.perform(get("/admin/api/emr-qc/records")).andExpect(jsonPath("$.data.records[0].idMedrecdoc").value("OP-SIM"));
         mvc.perform(get(ROOT + "/records")).andExpect(jsonPath("$.data.total").value(2))
             .andExpect(jsonPath("$.data.records[0].expected").value(4))
+            .andExpect(jsonPath("$.data.records[0].canAnalyze").value(true))
+            .andExpect(jsonPath("$.data.records[0].record.documents[0].type").value("入院记录"))
             .andExpect(jsonPath("$.data.records[0].record.documents[0].body").doesNotExist());
         assertFalse(wire.reads.contains("getMedContentLook"));
         mvc.perform(get(STAY + "/documents/STAY-10002-0")).andExpect(status().isBadRequest());
@@ -77,6 +79,7 @@ class InpatientQcLiveTest {
         assertEquals("合成诊断", prompt.at("/visit/hosDiag").asText());
         assertFalse(detail.toString().contains("合成诊断"));
         assertEquals(5, prompt.path("documents").size());
+        assertEquals("入院记录", prompt.at("/documents/D1/type").asText());
         assertTrue(prompt.at("/documents/D5/text").asText().contains("检验报告"));
         assertTrue(prompt.at("/documents/D1/text").asText().contains("[姓名]"));
         assertTrue(prompt.at("/rules/04.3").has("TREATMENT_EFFECT"));
@@ -108,6 +111,11 @@ class InpatientQcLiveTest {
         assertEquals(0, task.path("failed").size());
         assertEquals(8, wire.prompts.size());
         assertEquals(35, wire.prompts.stream().limit(4).mapToInt(p -> p.path("rules").size()).sum());
+        for (JsonNode prompt : wire.prompts) {
+            ArrayNode expected = fixture.inpatient.json.createArrayNode();
+            prompt.path("rules").fieldNames().forEachRemaining(expected::add);
+            assertEquals(expected, prompt.path("requiredClauses"));
+        }
         mvc.perform(get(STAY)).andExpect(jsonPath("$.data.row.reviewed").value(4))
             .andExpect(jsonPath("$.data.row.status").value("已质控"));
         mvc.perform(get(ROOT + "/execution-logs")).andExpect(jsonPath("$.data.total").value(2));
@@ -144,6 +152,61 @@ class InpatientQcLiveTest {
         }
         assertEquals(1, task.path("finished").asInt());
         return task;
+    }
+
+    @Test
+    void admissionPromptCoversTheFullChecklistAndLeavesCountingToTheServer() throws Exception {
+        data(analyze());
+        JsonNode input = wire.prompts.get(0);
+        JsonNode clauses = input.path("requiredClauses");
+        assertEquals(18, clauses.size());
+        assertEquals("02.1", clauses.get(0).asText());
+        assertEquals("10.2", clauses.get(17).asText());
+        JsonNode quotes = input.path("quoteOptions");
+        assertTrue(quotes.isObject() && quotes.size() > 0);
+        assertTrue(quotes.toString().contains("昨日在社区门诊口服止咳药"));
+        assertFalse(quotes.toString().contains("[姓名]"));
+        assertFalse(quotes.toString().contains("检验报告"));
+        for (JsonNode quote : quotes) assertTrue(input.at("/documents/D1/text").asText().contains(quote.asText()));
+        String standard = input.path("standard").asText();
+        assertEquals(1, standard.split("评审范围", -1).length - 1);
+        assertFalse(standard.contains("单位和次数"));
+        assertFalse(standard.contains("扣分短句和次数"));
+        for (JsonNode clause : clauses) assertTrue(standard.contains(clause.asText() + " "));
+    }
+
+    @Test
+    void evidenceReferencesOnlyResolveWithinTheCurrentTargetAndPublishVerbatimText() throws Exception {
+        wire.changeAnswer = answer -> {
+            JsonNode options = wire.prompts.get(0).path("quoteOptions");
+            answer.path("checks").forEach(check -> {
+                if (!check.has("defect")) return;
+                ObjectNode row = (ObjectNode) check;
+                String text = row.remove("evidence").asText();
+                options.fields().forEachRemaining(entry -> {
+                    if (text.equals(entry.getValue().asText())) row.put("evidenceId", entry.getKey());
+                });
+            });
+        };
+        JsonNode result = data(analyze());
+        assertEquals("昨日在社区门诊口服止咳药", result.at("/result/issues/0/evidence/0/evidence").asText());
+        assertEquals(0.5, result.at("/result/deductions").asDouble());
+        assertFalse(result.toString().contains("evidenceId"));
+    }
+
+    @Test
+    void invalidOrAmbiguousReferencesCannotReplaceMissingOrFabricatedEvidence() throws Exception {
+        for (String id : new String[]{"D2-Q1", "D1-Q9999", "", "D1-Q1"}) {
+            wire.changeAnswer = answer -> answer.get("checks").forEach(check -> {
+                if (!check.has("defect")) return;
+                ObjectNode row = (ObjectNode) check;
+                row.put("evidenceId", id);
+                if ("D1-Q1".equals(id)) row.put("evidence", "伪造的原文");
+                else row.remove("evidence");
+            });
+            analyze().andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("IPQC_AI_RESPONSE"));
+        }
+        mvc.perform(get(STAY)).andExpect(jsonPath("$.data.result").doesNotExist());
     }
 
     @Test

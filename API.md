@@ -4071,7 +4071,7 @@ AI 配置新增 `speechTranscriptionMode`（`batch` / `segmented`，默认 `batc
 
 ## 住院病历质控
 
-管理端 `/admin/api/emr-qc/inpatient` 使用现有 Bearer 和有效 BBP 会话，机构取自登录身份。接口、版本冲突、试评及任务约束见[住院质控接口](docs/inpatient-qc.md#接口)。服务端按 [PHIS 查询协议](docs/inpatient-qc.md#phis-查询复用方案)以一次住院分页，姓名前缀匹配、住院号精确匹配。目录和单份正文走 `phis.aiAdapterService`，固定 `idApp="41"`。正文按需读取，返回纯文本。session.simulation 区分预设判读与真实 PHIS 和 AI。真实模式在人工发起时逐份调用模型，服务端核实原文与计分。列表与详情的行字段 `canAnalyze` 表示存在可评文书且不需另评。详情 `failedDocumentIds` 标记本次未成功的文书，任务按住院计入失败重试。目录或版本变化时旧复核返回 IPQC_STALE。无设备 API 变化。
+管理端 `/admin/api/emr-qc/inpatient` 使用现有 Bearer 和有效 BBP 会话，机构取自登录身份。接口、版本冲突、试评及任务约束见[住院质控接口](docs/inpatient-qc.md#接口)。服务端按 [PHIS 查询协议](docs/inpatient-qc.md#phis-查询复用方案)以一次住院分页，姓名前缀匹配、住院号精确匹配。目录和单份正文走 `phis.aiAdapterService`，固定 `idApp="41"`。住院历史和文书接口分别核对机构主键和 HIS 机构编码。文书 `type` 按[标题分类规则](docs/inpatient-qc.md#机构回显与文书分类)识别，兼容带月日、时间前缀的标准文书。正文按需读取，返回纯文本。session.simulation 区分预设判读与真实 PHIS 和 AI。真实模式在人工发起时逐份调用模型，服务端核实原文与计分。列表与详情的行字段 `canAnalyze` 表示存在可评文书且不需另评。详情 `failedDocumentIds` 标记本次未成功的文书，任务按住院计入失败重试。目录或版本变化时旧复核返回 IPQC_STALE。无设备 API 变化。
 
 同一前缀下，`GET /execution-logs` 分页返回登录租户、机构内本人的执行摘要，`GET /execution-logs/{executionId}` 按唯一执行编号读取当次只读快照。筛选、字段和保留范围见[执行日志](docs/inpatient-qc.md#执行日志)。两者均要求住院功能已开启且有有效管理身份，禁止缓存。住院结果和操作按版本保存，重启后按登录范围恢复。任务新增 status 和 partialCount，分别表示任务状态和部分成功的住院次数。interrupted 表示服务中断，返回已完成进度与可重试项，详见[存储及交互](docs/inpatient-qc.md#存储及交互)。
 

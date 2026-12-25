@@ -142,6 +142,86 @@ class InpatientQcPhisTest {
     }
 
     @Test
+    void historyUsesLoginOrgIdWhileDocumentsUseHisCode() {
+        ObjectNode query = json.createObjectNode().put("start", 0).put("limit", 1);
+        query.putObject("params");
+        expect(HISTORY, query, page(1, stay("A").put("idOrg", "ORG")));
+        history("A", stay("A").put("idOrg", "ORG"));
+        ObjectNode param = json.createObjectNode().put("idApp", "41").put("idHospital", "A").put("idTet", "T");
+        expect(DIRECTORY, param, json.createObjectNode().put("code", 200)
+            .set("data", json.createArrayNode().add(row("A", "A1"))));
+        preview("A1", json.createObjectNode().put("idMedrecdoc", "A1").put("htmlContent", "<p>正文</p>"));
+
+        assertEquals("A", source.page(scope, new QcSource.Search(null, null, null, null, 1, 1))
+            .getRecords().get(0).getAdmissionId());
+        assertEquals("正文", source.body(scope, "A", "A1"));
+    }
+
+    @Test
+    void documentEchoFallsBackToLoginIdOnlyIfTheRoleHasNoOrgCode() {
+        role.setOrgCode(null);
+        registry.register("SID", "T", cookies, System.currentTimeMillis() + 60000, role);
+        directory("A", row("A", "A1").put("idOrg", "ORG"));
+        preview("A1", row("A", "A1").put("idOrg", "ORG").put("htmlContent", "<p>正文</p>"));
+        assertEquals("正文", source.body(scope, "A", "A1"));
+    }
+
+    @Test
+    void neverAcceptsTheOtherIdentifierAsAnAlternativeForThisEndpoint() {
+        ObjectNode query = json.createObjectNode().put("start", 0).put("limit", 1);
+        query.putObject("params");
+        expect(HISTORY, query, page(1, stay("A").put("idOrg", "HIS")));
+        history("A", stay("A").put("idOrg", "HIS"));
+        directory("A", row("A", "A1").put("idOrg", "ORG"));
+        directory("A", row("A", "A1"));
+        preview("A1", row("A", "A1").put("idOrg", "ORG").put("htmlContent", "<p>正文</p>"));
+
+        assertThrows(ServiceUnavailableException.class, () -> source.page(scope,
+            new QcSource.Search(null, null, null, null, 1, 1)));
+        assertThrows(ServiceUnavailableException.class, () -> source.directory(scope, "A"));
+        assertThrows(ServiceUnavailableException.class, () -> source.directory(scope, "A"));
+        assertThrows(ServiceUnavailableException.class, () -> source.body(scope, "A", "A1"));
+    }
+
+    @Test
+    void datedTitlesUseOnlyTheExactDocumentTypeAndKeepTheOriginalRevision() {
+        directory("A", row("A", "A1").put("naMed", "11.19 14:44  入院记录"),
+            row("A", "A2").put("naMed", "11.19 14:50  首次病程记录"),
+            row("A", "A3").put("naMed", "11.19 15:41 日常病程记录").put("fgCheck", "0"),
+            row("A", "A4").put("naMed", "02.29 09:01　出院记录"),
+            row("A", "A5").put("naMed", "11.19 15:41 首次病程录"));
+        directory("A", row("A", "A1").put("naMed", "11.19 14:45 入院记录"));
+        Admission record = source.directory(scope, "A");
+        assertFalse(record.isSeparate());
+        assertEquals("入院记录", record.document("A1").getType());
+        assertEquals("首次病程记录", record.document("A2").getType());
+        assertEquals("日常病程记录", record.document("A3").getType());
+        assertEquals("草稿", record.document("A3").getState());
+        assertEquals("出院记录", record.document("A4").getType());
+        assertEquals("首次病程记录", record.document("A5").getType());
+        assertNull(record.document("A1").getTime());
+        assertEquals("2026-12-01 15:00:00", record.document("A1").getTitleTime());
+        assertNotEquals(record.document("A1").getVersion(), source.directory(scope, "A").document("A1").getVersion());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"11.19 14:44 家庭病床入院登记表", "11.19 14:44 入院记录补充", "02.30 12:59 入院记录",
+        "11.19 24:00 入院记录", "11.19 14:44入院记录", "前缀 11.19 14:44 入院记录", "11.19 14:44 11.19 14:44 入院记录"})
+    void unrelatedOrMalformedTitlesStayUnchangedAndUnscored(String title) {
+        directory("A", row("A", "one").put("naMed", title));
+        Document doc = source.directory(scope, "A").document("one");
+        assertEquals("佐证", doc.getState());
+        assertEquals(title, doc.getType());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"再次入院记录", "再入院记录", "死亡记录", "24小时内入出院记录", "24小时内入院死亡记录"})
+    void timestampsDoNotHideSpecialAdmissions(String type) {
+        directory("A", row("A", "one").put("naMed", "03.02 09:06  " + type));
+        assertTrue(source.directory(scope, "A").isSeparate());
+    }
+
+    @Test
     void emptyHistoryStopsAndIncompleteOrRepeatedPagesFailClosed() {
         ObjectNode query = json.createObjectNode().put("start", 0).put("limit", 2);
         query.putObject("params");

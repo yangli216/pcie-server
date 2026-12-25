@@ -16,22 +16,27 @@ import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.MonthDay;
 import java.util.*;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Live read-only PHIS gateway. Every upstream read revalidates the original session. */
 class PhisQcSource implements QcSource {
+    private static final Pattern TITLE_PREFIX = Pattern.compile(
+        "^([0-9]{2})\\.([0-9]{2})\\h+(?:[01][0-9]|2[0-3]):[0-5][0-9]\\h+");
     private final PhisEmrClient client;
     private final Function<Scope, Connection> connection;
 
     static final class Connection {
         final BbpCookieJar cookies;
-        final String org;
+        final String hisOrgId;
         final String tenant;
 
-        Connection(BbpCookieJar cookies, String org, String tenant) {
+        Connection(BbpCookieJar cookies, String hisOrgId, String tenant) {
             this.cookies = cookies;
-            this.org = org;
+            this.hisOrgId = hisOrgId;
             this.tenant = tenant;
         }
     }
@@ -62,7 +67,8 @@ class PhisQcSource implements QcSource {
         Set<String> ids = new HashSet<>();
         List<Admission> records = new ArrayList<>();
         for (JsonNode item : items) {
-            verifyScope(c, item);
+            // History echoes the BBP primary key, documents echo the HIS code.
+            verifyScope(item, c.tenant, scope.getOrg());
             Admission record = admission(item);
             if (!ids.add(record.getAdmissionId())) throw incomplete();
             records.add(record);
@@ -112,7 +118,7 @@ class PhisQcSource implements QcSource {
         JsonNode items = page.get("items");
         if (total == 0 && items.isEmpty()) throw new BusinessException("未找到本机构住院记录");
         if (total != 1 || items.size() != 1 || !id.equals(required(items.get(0), "idAdsn"))) throw incomplete();
-        verifyScope(c, items.get(0));
+        verifyScope(items.get(0), c.tenant, scope.getOrg());
         return withDirectory(scope, admission(items.get(0)));
     }
 
@@ -126,23 +132,37 @@ class PhisQcSource implements QcSource {
         List<Document> docs = new ArrayList<>();
         boolean separate = record.isSeparate();
         for (JsonNode row : rows) {
-            verifyScope(c, row);
+            verifyScope(row, c.tenant, c.hisOrgId);
             if (!id.equals(required(row, "idHospital"))) throw incomplete();
             patient = checkPatient(patient, row);
             String key = required(row, "idMedrecdoc");
             if (!ids.add(key)) throw incomplete();
-            String title = field(row, "naMed");
-            if ("再次入院记录".equals(title) || "再入院记录".equals(title) || "死亡记录".equals(title)
-                || "24小时内入出院记录".equals(title) || "24小时内入院死亡记录".equals(title)) separate = true;
-            if ("首次病程录".equals(title)) title = "首次病程记录";
-            boolean inScope = "入院记录".equals(title) || "首次病程记录".equals(title)
-                || "日常病程记录".equals(title) || "出院记录".equals(title);
+            String title = Optional.ofNullable(field(row, "naMed")).orElse("未命名文书");
+            String type = documentType(title);
+            if ("再次入院记录".equals(type) || "再入院记录".equals(type) || "死亡记录".equals(type)
+                || "24小时内入出院记录".equals(type) || "24小时内入院死亡记录".equals(type)) separate = true;
+            boolean inScope = "入院记录".equals(type) || "首次病程记录".equals(type)
+                || "日常病程记录".equals(type) || "出院记录".equals(type);
             String state = !inScope ? "佐证" : "0".equals(field(row, "fgCheck")) ? "草稿" : "已写";
             // titleTime is not a completion time. No upstream version is required.
-            docs.add(new Document(key, title == null ? "未命名文书" : title, null,
+            docs.add(new Document(key, inScope ? type : title, null,
                 field(row, "titleTime"), state, null, key, fingerprint(row)));
         }
         return record.withDocuments(docs, patient, separate);
+    }
+
+    private String documentType(String title) {
+        Matcher prefix = TITLE_PREFIX.matcher(title);
+        if (prefix.find()) {
+            try {
+                // No year is supplied. Allow Feb 29, but never reinterpret an invalid month/day.
+                MonthDay.of(Integer.parseInt(prefix.group(1)), Integer.parseInt(prefix.group(2)));
+                title = title.substring(prefix.end());
+            } catch (DateTimeException invalidDate) {
+                return title;
+            }
+        }
+        return "首次病程录".equals(title) ? "首次病程记录" : title;
     }
 
     private String fingerprint(JsonNode row) {
@@ -176,7 +196,7 @@ class PhisQcSource implements QcSource {
     String preview(Scope scope, Admission record, Document doc) {
         Connection c = connection.apply(scope);
         JsonNode data = client.getMedContentLook(c.cookies, c.tenant, doc.getSourceId());
-        verifyScope(c, data);
+        verifyScope(data, c.tenant, c.hisOrgId);
         checkPatient(record.getPatientId(), data);
         checkEcho(data, "idHospital", record.getAdmissionId());
         checkEcho(data, "idAdsn", record.getAdmissionId());
@@ -185,9 +205,9 @@ class PhisQcSource implements QcSource {
         return PhisContentNormalizer.inpatientText(html.textValue());
     }
 
-    private void verifyScope(Connection c, JsonNode row) {
-        checkEcho(row, "idOrg", c.org);
-        checkEcho(row, "idTet", c.tenant);
+    private void verifyScope(JsonNode row, String tenant, String expectedOrg) {
+        checkEcho(row, "idOrg", expectedOrg);
+        checkEcho(row, "idTet", tenant);
         checkEcho(row, "idApp", PhisEmrClient.ID_APP_INPATIENT);
     }
 

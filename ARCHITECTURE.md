@@ -719,7 +719,7 @@ OpenAI 兼容语音配置可选择 `batch` 或 `segmented`；模式与分段时�
 
 [住院质控](docs/inpatient-qc.md)由管理端和 Server 的独立 inpatientqc 模块实现。包内评分表与按租户、机构追加的项目修订合成有效标准。文书来源、判读和计分分离。住院结果按版本追加，事务同时发布操作记录、执行快照和任务进度。持久化范围和重启处理见[住院存储契约](docs/inpatient-qc.md#存储及交互)。模拟数据不接生成日志、设备 Bridge、真实模型或回写。真实模式成对装配 PhisQcSource 和 AiQcReader，核对登录身份和原文版本，通过出站防护调用机构 AI，医生操作边界保持原状。
 
-[PHIS 只读客户端](docs/inpatient-qc.md#phis-查询复用方案)沿用 BBP 会话和出站防护。住院统一调用 `phis.aiAdapterService` 的 `queryHosVisitHistory`、`getLookMedList` 和 `getMedContentLook`，按 `idAdsn → idHospital → idMedrecdoc` 核对住院与文书。目录和正文固定 `idApp="41"`，门诊保留 `"42"`。住院工作台只装配模拟传输，真实 BBP 会话不进入模拟传输。
+[PHIS 只读客户端](docs/inpatient-qc.md#phis-查询复用方案)沿用 BBP 会话和出站防护。住院统一调用 `phis.aiAdapterService` 的 `queryHosVisitHistory`、`getLookMedList` 和 `getMedContentLook`，按 `idAdsn → idHospital → idMedrecdoc` 核对住院与文书。原会话提供两种机构标识，住院历史按机构主键、目录和正文按 HIS 机构编码校验回显。[标题分类](docs/inpatient-qc.md#机构回显与文书分类)在住院适配层完成。目录和正文固定 `idApp="41"`，门诊保留 `"42"`。住院模拟模式只装配模拟传输，真实 BBP 会话不进入模拟传输。
 
 ## 门诊病历质控
 

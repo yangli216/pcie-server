@@ -132,7 +132,7 @@ final class InpatientQcLoopback implements AutoCloseable {
             int start = param.path("start").asInt();
             for (int i = start; i < Math.min(start + param.path("limit").asInt(), ids.size()); i++) {
                 String id = ids.get(i);
-                items.addObject().put("idAdsn", id).put("idPi", "WIRE-PATIENT").put("naPi", "合成患者甲")
+                items.addObject().put("idAdsn", id).put("idOrg", "SIM-ORG").put("idPi", "WIRE-PATIENT").put("naPi", "合成患者甲")
                     .put("inHosAge", "43岁").put("hosDiag", "合成诊断").put("cdHos", "ZY999001").put("idDep", "D08").put("sdAdsnStatus", "9")
                     .put("dtInHos", LocalDate.now().minusDays(3 + i) + " 08:00:00")
                     .put("dtOutHos", LocalDate.now() + " 10:00:00");
@@ -144,7 +144,8 @@ final class InpatientQcLoopback implements AutoCloseable {
             String stay = param.path("idHospital").asText();
             check(stay.matches("STAY-1000[12]") && param.size() == 3);
             ArrayNode docs = result.putObject("body").put("code", 200).putArray("data");
-            String[] types = {"入院记录", "首次病程记录", "日常病程记录", "出院记录", "检验报告"};
+            String[] types = {"01.01 09:00  入院记录", "01.01 09:05  首次病程记录", "01.01 09:10 日常病程记录",
+                "01.02 10:00 出院记录", "检验报告"};
             for (int index = 0; index < types.length; index++) {
                 docs.addObject().put("idApp", "41").put("idTet", "SIM-TENANT").put("idOrg", "SIM-HIS")
                     .put("idPatient", "WIRE-PATIENT").put("idHospital", stay).put("naMed", types[index])
