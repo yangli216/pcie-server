@@ -100,10 +100,14 @@ test('opening a log reads only its snapshot and keeps old results out of a faile
   vm.$destroy()
 })
 
-test('only BBP administrators with a login organization enter the route', () => {
+test('inpatient QC requires a BBP administrator or inpatient reviewer and a login organization', () => {
   const route = { matched: [{ meta: { inpatientQc: true, bbpOnly: true } }] }
   const bbp = { authProvider: 'BBP', bbpOrgId: 'synthetic', roles: ['ORG_ADMIN'] }
   assert.equal(access.resolveAdminRouteRedirect(route, bbp), '')
+  const reviewer = { ...bbp, roles: ['INPATIENT_QC_REVIEWER'] }
+  assert.equal(access.resolveAdminRouteRedirect(route, reviewer), '')
+  assert.equal(access.canUseInpatientQc({ ...reviewer, bbpOrgId: '' }), false)
+  assert.equal(access.canUseInpatientQc({ ...reviewer, authProvider: 'LOCAL' }), false)
   assert.equal(access.resolveAdminRouteRedirect(route, { ...bbp, roles: ['ORG_ANALYST'] }), '/analytics')
   assert.equal(access.resolveAdminRouteRedirect(route, { ...bbp, bbpOrgId: '' }), '/overview')
   assert.equal(access.resolveAdminRouteRedirect(route, { ...bbp, authProvider: 'LOCAL' }), '/overview')
@@ -222,14 +226,22 @@ test('live mode displays available PHIS filters and never requests analysis on l
   vm.$destroy()
 })
 
-test('both workbenches and outpatient logs only use the existing Baiyun administrator roles', () => {
+test('each reviewer has a separate workbench and grants can be combined', () => {
   for (const key of ['inpatientQc', 'outpatientQc']) {
     const route = { matched: [{ meta: { [key]: true, bbpOnly: true } }] }
     const current = { authProvider: 'BBP', bbpOrgId: 'test' }
     for (const role of ['SYSTEM_ADMIN', 'ORG_ADMIN']) {
       assert.equal(access.resolveAdminRouteRedirect(route, { ...current, roles: [role] }), '')
     }
-    for (const role of ['ORG_ANALYST', 'EMR_QC_REVIEWER', 'OTHER']) {
+    for (const roles of [['EMR_QC_REVIEWER'], ['EMR_QC_REVIEWER', 'ORG_ANALYST']]) {
+      assert.equal(access.resolveAdminRouteRedirect(route, { ...current, roles }) === '', key === 'outpatientQc')
+    }
+    for (const roles of [['INPATIENT_QC_REVIEWER'], ['INPATIENT_QC_REVIEWER', 'ORG_ANALYST']]) {
+      assert.equal(access.resolveAdminRouteRedirect(route, { ...current, roles }) === '', key === 'inpatientQc')
+    }
+    assert.equal(access.resolveAdminRouteRedirect(route,
+      { ...current, roles: ['INPATIENT_QC_REVIEWER', 'EMR_QC_REVIEWER'] }), '')
+    for (const role of ['ORG_ANALYST', 'OTHER']) {
       assert.notEqual(access.resolveAdminRouteRedirect(route, { ...current, roles: [role] }), '')
     }
   }

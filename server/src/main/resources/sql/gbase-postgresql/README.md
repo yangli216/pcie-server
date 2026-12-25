@@ -15,3 +15,5 @@
 住院质控评分标准修订表 `c_ai_ipqc_revision` 按 BBP 租户、机构、评分表版次和修订号追加，保存核对要求和机构补充，不存病历。住院结果版本、复核操作、任务和执行快照分别存于 `c_ai_ipqc_result`、`c_ai_ipqc_review_log`、`c_ai_ipqc_task` 和 `c_ai_ipqc_execution`。按租户、机构及运行模式隔离。存量库启用住院质控前由 DBA 对照本基线建表并核对索引和密钥。
 
 门诊质控使用 `c_ai_emr_qc_record`、`c_ai_emr_qc_finding`、`c_ai_emr_qc_task`、`c_ai_emr_qc_review_log`。9 维度评分满分合计 100，问题保留 `deduction` 和 `ignored`。代配药使用来源值 proxy_refill，在本基线上无需新增表/字段。白云结果、任务和审计含 tenant_id，存量库启用前须由 DBA 核对历史租户归属及唯一索引。没有新增授权角色或种子。
+
+BBP 普通人员通过 `c_ai_bbp_admin_grant` 按租户、机构、用户和角色授权。`init.sql` 在原有角色外包含 `ROLE004`（`EMR_QC_REVIEWER`，门诊病历质控员）和 `ROLE005`（`INPATIENT_QC_REVIEWER`，住院病历质控员）。两项可分别授予同一人，均无自动授权。已有库由 DBA 核对角色编码、主键及授权表索引后按差异补齐，不重复初始化。

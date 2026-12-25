@@ -10,7 +10,7 @@
       <span class="admin-tabbar__dot" aria-hidden="true"></span>
       <span class="admin-tabbar__title">{{ tag.title }}</span>
       <button
-        v-if="tag.path !== '/overview'"
+        v-if="!tag.pinned"
         type="button"
         class="admin-tabbar__close"
         :aria-label="`关闭${tag.title}`"

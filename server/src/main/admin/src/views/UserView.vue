@@ -46,6 +46,8 @@
         >
           <el-option label="机构权限管理员" value="ORG_ADMIN" />
           <el-option label="机构统计员" value="ORG_ANALYST" />
+          <el-option label="门诊病历质控员" value="EMR_QC_REVIEWER" />
+          <el-option label="住院病历质控员" value="INPATIENT_QC_REVIEWER" />
         </el-select>
         <el-select
           v-if="!bbpMode"
@@ -186,7 +188,7 @@ import { fetchOrgs } from '../api/reference'
 import UserEditorDialog from '../components/user/UserEditorDialog.vue'
 import { configStatusOptions, findStatusMeta, formatDateTime, statusTone } from '../utils/admin'
 import { CodeTag, StatusPill, TableAction } from '../components/ui'
-import { getAdminUser } from '../utils/auth'
+import { getAdminToken, getAdminUser } from '../utils/auth'
 
 const statusOptions = [
   { value: '1', label: '启用' },
@@ -295,10 +297,16 @@ export default {
       return this.accessManageAvailable ? 'BBP 人员只读 · PCIE 后台权限可维护' : 'BBP 人员只读'
     },
     accessRoleLabel() {
-      return this.accessRoleCode === 'ORG_ANALYST' ? '机构统计员' : '机构管理员'
+      if (this.accessRoleCode === 'ORG_ANALYST') return '机构统计员'
+      if (this.accessRoleCode === 'EMR_QC_REVIEWER') return '门诊病历质控员'
+      if (this.accessRoleCode === 'INPATIENT_QC_REVIEWER') return '住院病历质控员'
+      return '机构管理员'
     },
     accessGrantActionLabel() {
-      return this.accessRoleCode === 'ORG_ANALYST' ? '设为统计员' : '设为管理员'
+      if (this.accessRoleCode === 'ORG_ANALYST') return '设为统计员'
+      if (this.accessRoleCode === 'EMR_QC_REVIEWER') return '授予门诊质控'
+      if (this.accessRoleCode === 'INPATIENT_QC_REVIEWER') return '授予住院质控'
+      return '设为管理员'
     },
     userEmptyText() {
       if (this.bbpMode && !this.filters.idOrg) {
@@ -635,16 +643,20 @@ export default {
       const action = enabled ? '授予' : '撤销'
       const orgName = row.naOrg || row.idOrg || this.filters.idOrg
       const targetOrgId = row.idOrg || this.filters.idOrg
+      const roleCode = this.accessRoleCode
+      const token = getAdminToken()
       this.$confirm(
-        `确认在「${orgName}」为「${row.naUser || row.cdUser}」${action} PCIE ${this.accessRoleLabel}权限吗？`,
+        `确认在「${orgName}」为「${row.naUser || row.cdUser}」${action} PCIE ${this.accessRoleLabel}权限吗？其他已授权角色不受影响。`,
         'PCIE 后台权限确认',
         { type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消' }
       ).then(async () => {
+        if (getAdminToken() !== token || roleCode !== this.accessRoleCode ||
+          targetOrgId !== this.filters.idOrg || !this.accessManageAvailable || this.isAccessUpdating(row)) return
         this.$set(this.accessUpdating, row.idUser, true)
         try {
           await http.put(`/admin/api/bbp/admin-access/${encodeURIComponent(row.idUser)}`, {
             orgId: targetOrgId,
-            roleCode: this.accessRoleCode,
+            roleCode,
             enabled
           })
           this.$message.success(`${action}成功`)

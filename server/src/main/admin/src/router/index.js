@@ -1,6 +1,6 @@
 import Vue from 'vue'
 import Router from 'vue-router'
-import { getAdminUser, isAuthenticated } from '../utils/auth'
+import { clearAdminAuth, getAdminUser, isAuthenticated } from '../utils/auth'
 import { resolveAdminRouteRedirect } from '../utils/access'
 
 Vue.use(Router)
@@ -108,6 +108,12 @@ router.beforeEach((to, from, next) => {
 
   const currentUser = getAdminUser()
   const accessRedirect = resolveAdminRouteRedirect(to, currentUser)
+  if (accessRedirect && accessRedirect === to.path) {
+    // An incomplete cached identity cannot enter its own landing page.
+    clearAdminAuth()
+    next('/login')
+    return
+  }
   if (accessRedirect) {
     next(accessRedirect)
     return

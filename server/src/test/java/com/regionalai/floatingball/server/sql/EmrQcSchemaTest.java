@@ -12,6 +12,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class EmrQcSchemaTest {
 
+    @Test
+    void threeDialectsDefineBothQcRolesWithoutGrantingThem() throws Exception {
+        for (String dialect : new String[]{"oracle", "gaussdb", "gbase-postgresql"}) {
+            String sql = read(Paths.get("src/main/resources/sql", dialect, "init.sql"));
+            assertThat(sql).as(dialect).contains("CREATE TABLE c_ai_bbp_admin_grant (",
+                "CREATE UNIQUE INDEX uk_c_ai_bbp_admin_active", "'ROLE004', 'EMR_QC_REVIEWER', '门诊病历质控员'",
+                "'ROLE005', 'INPATIENT_QC_REVIEWER', '住院病历质控员'")
+                .containsOnlyOnce("'ROLE004'").containsOnlyOnce("'EMR_QC_REVIEWER'")
+                .containsOnlyOnce("'ROLE005'").containsOnlyOnce("'INPATIENT_QC_REVIEWER'");
+            String grantIndex = sql.substring(sql.indexOf("CREATE UNIQUE INDEX uk_c_ai_bbp_admin_active"));
+            assertThat(grantIndex.substring(0, grantIndex.indexOf(';'))).as(dialect)
+                .contains("tenant_id", "org_id", "bbp_user_id", "role_code");
+        }
+    }
+
     private static final String[] TABLES = new String[]{
         "c_ai_emr_qc_record", "c_ai_emr_qc_finding", "c_ai_emr_qc_task", "c_ai_emr_qc_review_log"
     };
@@ -31,10 +46,9 @@ class EmrQcSchemaTest {
             assertThat(sql).contains("CREATE UNIQUE INDEX uk_c_ai_emr_qc_finding_active ON c_ai_emr_qc_finding (");
             assertThat(sql).contains("CREATE INDEX idx_c_ai_emr_qc_task_creator ON c_ai_emr_qc_task (tenant_id, id_org, created_by, status, insert_time)");
             assertThat(sql).contains("CREATE INDEX idx_c_ai_emr_qc_review_org ON c_ai_emr_qc_review_log (tenant_id, id_org, insert_time)");
-            assertThat(sql).doesNotContain("EMR_QC_REVIEWER");
             assertThat(sql).contains("THEN tenant_id END", "c_ai_emr_qc_review_log.tenant_id", "c_ai_emr_qc_task.tenant_id");
             assertThat(read(dir.resolve("README.md")))
-                .contains(TABLES[0], TABLES[1], TABLES[2], TABLES[3], "tenant_id");
+                .contains(TABLES[0], TABLES[1], TABLES[2], TABLES[3], "tenant_id", "EMR_QC_REVIEWER", "INPATIENT_QC_REVIEWER");
             try (DirectoryStream<Path> upgrade = Files.newDirectoryStream(dir, "upgrade_*.sql")) {
                 assertThat(upgrade.iterator().hasNext()).isFalse();
             }

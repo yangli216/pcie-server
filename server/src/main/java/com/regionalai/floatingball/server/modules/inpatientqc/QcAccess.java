@@ -2,6 +2,7 @@ package com.regionalai.floatingball.server.modules.inpatientqc;
 
 import com.regionalai.floatingball.server.common.exception.ForbiddenException;
 import com.regionalai.floatingball.server.modules.auth.bbp.BbpSessionRegistry;
+import com.regionalai.floatingball.server.modules.auth.bbp.BbpStatisticsScope;
 import com.regionalai.floatingball.server.modules.auth.dto.AdminCurrentUser;
 import com.regionalai.floatingball.server.security.AdminContextHolder;
 import lombok.Value;
@@ -90,14 +91,13 @@ public class QcAccess {
 
     private Scope identity() {
         AdminCurrentUser user = AdminContextHolder.get();
-        if (user == null || !"BBP".equals(user.getAuthProvider()) || user.getRoles() == null
+        if (!BbpStatisticsScope.canAccessInpatientQc(user)
             || !StringUtils.hasText(user.getBbpTenantId()) || !StringUtils.hasText(user.getBbpOrgId())
             || !StringUtils.hasText(user.getBbpUserId()) || !StringUtils.hasText(user.getAuthSessionId())) {
             throw denied();
         }
         if (live() && !user.getBbpOrgId().equals(user.getIdOrg())) throw denied();
-        boolean edit = user.getRoles().contains("SYSTEM_ADMIN");
-        if (!edit && !user.getRoles().contains("ORG_ADMIN")) throw denied();
+        boolean edit = user.getRoles().contains(BbpStatisticsScope.SYSTEM_ADMIN);
         Scope scope = new Scope(user.getBbpTenantId(), user.getBbpOrgId(), user.getBbpUserId(),
             user.getAuthSessionId(), user.getBbpRoleId(), edit);
         validate(scope);

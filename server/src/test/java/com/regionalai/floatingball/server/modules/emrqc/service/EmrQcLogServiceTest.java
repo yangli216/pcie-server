@@ -48,7 +48,7 @@ class EmrQcLogServiceTest {
         when(qc.toRecordVO(any(), any())).thenReturn(new EmrQcRecordVO());
     }
     @Test void rejectsUnauthorizedRolesBeforeReadingAnything() {
-        for (List<String> roles : Arrays.asList(Collections.<String>emptyList(), Arrays.asList("ORG_ANALYST"), Arrays.asList("OTHER"), Arrays.asList("EMR_QC_REVIEWER"))) {
+        for (List<String> roles : Arrays.asList(Collections.<String>emptyList(), Arrays.asList("ORG_ANALYST"), Arrays.asList("OTHER"))) {
             user.setRoles(roles);
             assertThrows(ForbiddenException.class, () -> service.list(user, query()));
             assertThrows(ForbiddenException.class, () -> service.options(user));
@@ -58,8 +58,10 @@ class EmrQcLogServiceTest {
         assertThrows(ForbiddenException.class, () -> service.list(user, query()));
         verifyNoInteractions(records, qc, schema);
     }
-    @Test void institutionUsersAreBoundToBothTrustedKeysForQueriesOptionsAndDetail() {
-        user.setRoles(Collections.singletonList("ORG_ADMIN")); user.setIdOrg("O1"); user.setBbpOrgId("O1");
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ORG_ADMIN", "EMR_QC_REVIEWER"})
+    void institutionUsersAreBoundToBothTrustedKeysForQueriesOptionsAndDetail(String role) {
+        user.setRoles(Collections.singletonList(role)); user.setIdOrg("O1"); user.setBbpOrgId("O1");
         EmrQcAccess.Scope scope = new EmrQcAccess.Scope(); scope.setHisOrgId("H1");
         when(sessions.require(user)).thenReturn(scope);
         AiEmrQcRecord own = row("Q1", "O1", "H1");

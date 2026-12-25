@@ -60,7 +60,7 @@ public class BbpAuthService {
         httpClient.establishSession(roleResult.getCookies(), role.getAuthorizationId(), role.getDepartmentAuthorizationId());
         String sessionId = UUID.randomUUID().toString();
         AdminLoginResponse response = adminAuthService.loginWithBbp(username, role, sessionId);
-        sessionRegistry.register(sessionId, tenantId, roleResult.getCookies(), response.getExpiresAt());
+        sessionRegistry.register(sessionId, tenantId, roleResult.getCookies(), response.getExpiresAt(), role);
         return response;
     }
 
@@ -96,9 +96,18 @@ public class BbpAuthService {
             throw new BusinessException("BBP-LOGIN-MULTIPLE-AUTHORIZED-SCOPES",
                 "当前账号在多个机构获得 PCIE 后台权限，无法自动确定登录机构，请联系系统管理员收敛授权");
         }
-        return authorizedIdentities.values().iterator().next().stream()
-            .sorted(roleComparator())
-            .findFirst()
+        Map.Entry<String, List<BbpRoleView>> identity = authorizedIdentities.entrySet().iterator().next();
+        List<String> grants = grantCache.get(identity.getKey());
+        Comparator<BbpRoleView> order = roleComparator();
+        if (grants.contains(BbpAdminAccessService.INPATIENT_QC_REVIEWER)
+            && !grants.contains(BbpAdminAccessService.EMR_QC_REVIEWER)
+            && !grants.contains(BbpAdminAccessService.ORG_ADMIN)) {
+            // Prefer an explicitly named inpatient role only within this one authorized identity.
+            order = Comparator.comparing((BbpRoleView role) -> !text(role.getRoleName()).contains("住院"))
+                .thenComparing(order);
+        }
+        return identity.getValue().stream()
+            .min(order)
             .orElseThrow(() -> new BusinessException("BBP账号认证成功，但未找到可用的授权身份"));
     }
 
@@ -112,9 +121,22 @@ public class BbpAuthService {
 
     private Comparator<BbpRoleView> roleComparator() {
         return Comparator
-            .comparing((BbpRoleView item) -> text(item.getAuthorizationId()))
+            .comparing((BbpRoleView item) -> isOutpatientRole(item) ? 0 : 1)
+            .thenComparing(item -> text(item.getAuthorizationId()))
             .thenComparing(item -> text(item.getRoleCode()))
             .thenComparing(item -> text(item.getDepartmentAuthorizationId()));
+    }
+
+    private boolean isOutpatientRole(BbpRoleView item) {
+        if (item == null) {
+            return false;
+        }
+        String roleName = item.getRoleName();
+        if (roleName != null && roleName.contains("门诊")) {
+            return true;
+        }
+        String roleCode = item.getRoleCode();
+        return roleCode != null && roleCode.trim().toUpperCase(java.util.Locale.ROOT).startsWith("MZ");
     }
 
     private String text(String value) {

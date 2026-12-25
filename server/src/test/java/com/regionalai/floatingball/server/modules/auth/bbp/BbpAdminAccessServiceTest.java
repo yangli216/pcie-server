@@ -1,10 +1,14 @@
 package com.regionalai.floatingball.server.modules.auth.bbp;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.regionalai.floatingball.server.common.exception.BusinessException;
 import com.regionalai.floatingball.server.modules.auth.dto.AdminCurrentUser;
 import com.regionalai.floatingball.server.modules.auth.dto.BbpAdminAccessUpdateRequest;
 import com.regionalai.floatingball.server.modules.auth.dto.BbpAdminAccessView;
 import com.regionalai.floatingball.server.modules.auth.dto.BbpRoleView;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,7 +18,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -95,6 +102,7 @@ class BbpAdminAccessServiceTest {
         assertEquals("USER-1", saved.getBbpUserId());
         assertEquals("ORG_ADMIN", saved.getRoleCode());
         assertEquals("1", saved.getSdStatus());
+        assertEquals("D-USER-1", saved.getLoginName());
         verify(auditService).record(systemAdmin, saved, true);
         assertTrue(result.isAdminAccessEnabled());
     }
@@ -115,6 +123,83 @@ class BbpAdminAccessServiceTest {
     }
 
     @Test
+    void grantShouldSupportEmrQualityControlReviewerRole() {
+        BbpPersonView person = person("USER-1", "PERSON-1", "张三", true);
+        when(directoryService.persons(systemAdmin, "ORG-A")).thenReturn(Collections.singletonList(person));
+        when(grantMapper.selectOne(any())).thenReturn(null);
+        BbpAdminAccessUpdateRequest request = request("ORG-A", true);
+        request.setRoleCode("EMR_QC_REVIEWER");
+
+        service.update(systemAdmin, "USER-1", request);
+
+        ArgumentCaptor<BbpAdminGrant> captor = ArgumentCaptor.forClass(BbpAdminGrant.class);
+        verify(grantMapper).insert(captor.capture());
+        assertEquals("EMR_QC_REVIEWER", captor.getValue().getRoleCode());
+    }
+
+    @Test
+    void samePersonCanHoldAndRevokeEachQcGrantIndependently() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), BbpAdminGrant.class);
+        Map<String, BbpAdminGrant> saved = new LinkedHashMap<>();
+        when(schemaService.isReady()).thenReturn(true);
+        when(directoryService.persons(systemAdmin, "ORG-A"))
+            .thenReturn(Collections.singletonList(person("USER-1", "PERSON-1", "模拟用户", true)));
+        when(grantMapper.selectOne(any())).thenAnswer(call -> {
+            LambdaQueryWrapper<BbpAdminGrant> query = call.getArgument(0);
+            assertTrue(query.getSqlSegment().contains("role_code"));
+            assertTrue(query.getParamNameValuePairs().values().containsAll(Arrays.asList("TENANT-A", "ORG-A", "USER-1")));
+            return saved.values().stream().filter(g -> query.getParamNameValuePairs().containsValue(g.getRoleCode()))
+                .findFirst().orElse(null);
+        });
+        when(grantMapper.insert(any())).thenAnswer(call -> {
+            BbpAdminGrant row = call.getArgument(0);
+            row.setIdGrant("G" + saved.size());
+            saved.put(row.getRoleCode(), row);
+            return 1;
+        });
+        when(grantMapper.updateById(any())).thenAnswer(call -> {
+            BbpAdminGrant row = call.getArgument(0);
+            assertEquals(saved.get(row.getRoleCode()).getIdGrant(), row.getIdGrant());
+            saved.put(row.getRoleCode(), row);
+            return 1;
+        });
+        when(grantMapper.selectList(any())).thenAnswer(call -> {
+            LambdaQueryWrapper<BbpAdminGrant> query = call.getArgument(0);
+            String sql = query.getSqlSegment();
+            assertTrue(sql.contains("sd_status"));
+            assertFalse(sql.contains("role_code"));
+            return saved.values().stream().filter(g -> "1".equals(g.getSdStatus())).collect(Collectors.toList());
+        });
+
+        BbpRoleView user = new BbpRoleView();
+        user.setTenantId("TENANT-A");
+        user.setOrgId("ORG-A");
+        user.setUserId("USER-1");
+        String ip = BbpAdminAccessService.INPATIENT_QC_REVIEWER;
+        String op = BbpAdminAccessService.EMR_QC_REVIEWER;
+        changeQcRole(ip, true);
+        assertEquals(Collections.singletonList(ip), service.findActiveRoleCodes(user));
+        changeQcRole(op, true);
+        assertEquals(Arrays.asList(ip, op), service.findActiveRoleCodes(user));
+        changeQcRole(ip, false);
+        assertEquals(Collections.singletonList(op), service.findActiveRoleCodes(user));
+        changeQcRole(ip, true);
+        changeQcRole(op, false);
+        assertEquals(Collections.singletonList(ip), service.findActiveRoleCodes(user));
+        assertEquals(2, saved.size());
+        verify(auditService).record(systemAdmin, saved.get(ip), false);
+        verify(auditService).record(systemAdmin, saved.get(op), false);
+    }
+
+    private void changeQcRole(String role, boolean enabled) {
+        BbpAdminAccessUpdateRequest input = request("ORG-A", enabled);
+        input.setRoleCode(role);
+        BbpAdminAccessView result = service.update(systemAdmin, "USER-1", input);
+        assertEquals(role, result.getRoleCode());
+        assertEquals(enabled, result.isAdminAccessEnabled());
+    }
+
+    @Test
     void grantShouldFailClosedWhenBbpActiveStateIsUnknown() {
         BbpPersonView person = person("USER-1", "PERSON-1", "张三", true);
         person.setActive(null);
@@ -128,12 +213,16 @@ class BbpAdminAccessServiceTest {
         verify(grantMapper, never()).insert(any());
     }
 
-    @Test
-    void revokeShouldAllowPersonMissingFromCurrentDirectory() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ORG_ADMIN", "EMR_QC_REVIEWER", "INPATIENT_QC_REVIEWER"})
+    void revokeShouldAllowPersonMissingFromCurrentDirectory(String role) {
         BbpAdminGrant existing = grant("GRANT-1", "USER-1", "张三", "1");
+        existing.setRoleCode(role);
         when(grantMapper.selectOne(any())).thenReturn(existing);
-
-        BbpAdminAccessView result = service.update(systemAdmin, "USER-1", request("ORG-A", false));
+        BbpAdminAccessUpdateRequest remove = request("ORG-A", false);
+        remove.setRoleCode(role);
+        BbpAdminAccessView result = service.update(systemAdmin, "USER-1", remove);
+        assertEquals(role, result.getRoleCode());
 
         verify(directoryService, never()).persons(any(), any());
         verify(grantMapper).updateById(existing);
@@ -157,6 +246,21 @@ class BbpAdminAccessServiceTest {
     }
 
     @Test
+    void loginKeepsBothRestrictedGrantsWithoutGrantingAdmin() {
+        when(schemaService.isReady()).thenReturn(true);
+        BbpAdminGrant reviewer = grant("G1", "USER-1", "模拟用户", "1");
+        reviewer.setRoleCode("EMR_QC_REVIEWER");
+        BbpAdminGrant analyst = grant("G2", "USER-1", "模拟用户", "1");
+        analyst.setRoleCode("ORG_ANALYST");
+        when(grantMapper.selectList(any())).thenReturn(Arrays.asList(reviewer, analyst, reviewer));
+        BbpRoleView role = new BbpRoleView();
+        role.setTenantId("TENANT-A");
+        role.setOrgId("ORG-A");
+        role.setUserId("USER-1");
+        assertEquals(Arrays.asList("EMR_QC_REVIEWER", "ORG_ANALYST"), service.findActiveRoleCodes(role));
+    }
+
+    @Test
     void loginLookupShouldRequireExactTenantOrganizationAndStableUserId() {
         when(schemaService.isReady()).thenReturn(true);
         BbpAdminGrant grant = grant("GRANT-1", "USER-1", "张三", "1");
@@ -167,6 +271,20 @@ class BbpAdminAccessServiceTest {
         role.setUserId("USER-1");
 
         assertEquals(Collections.singletonList("ORG_ADMIN"), service.findActiveRoleCodes(role));
+    }
+
+    @Test
+    void loginLookupShouldReturnEmrQualityControlReviewerRole() {
+        when(schemaService.isReady()).thenReturn(true);
+        BbpAdminGrant grant = grant("GRANT-QC", "USER-QC", "质控员", "1");
+        grant.setRoleCode("EMR_QC_REVIEWER");
+        when(grantMapper.selectList(any())).thenReturn(Collections.singletonList(grant));
+        BbpRoleView role = new BbpRoleView();
+        role.setTenantId("TENANT-A");
+        role.setOrgId("ORG-A");
+        role.setUserId("USER-QC");
+
+        assertEquals(Collections.singletonList("EMR_QC_REVIEWER"), service.findActiveRoleCodes(role));
     }
 
     private BbpAdminAccessUpdateRequest request(String orgId, boolean enabled) {

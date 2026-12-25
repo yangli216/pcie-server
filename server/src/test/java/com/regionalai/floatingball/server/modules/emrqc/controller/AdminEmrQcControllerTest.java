@@ -115,7 +115,7 @@ class AdminEmrQcControllerTest {
     }
 
     @Test
-    void mainReviewerRoleDoesNotGrantBaiyunAccess() {
+    void outpatientReviewerMayOpenSessionWithOrWithoutStatisticsPermission() {
         EmrQcService service = mock(EmrQcService.class);
         AdminEmrQcController controller = new AdminEmrQcController(
             service, mock(EmrQcTaskService.class));
@@ -124,10 +124,12 @@ class AdminEmrQcControllerTest {
         mixed.setRoles(java.util.Arrays.asList("ORG_ANALYST", "EMR_QC_REVIEWER"));
         AdminContextHolder.set(mixed);
         try {
-            assertThrows(ForbiddenException.class, () -> controller.session(mock(javax.servlet.http.HttpServletRequest.class)));
+            controller.session(mock(javax.servlet.http.HttpServletRequest.class));
             mixed.setRoles(Collections.singletonList("EMR_QC_REVIEWER"));
+            controller.session(mock(javax.servlet.http.HttpServletRequest.class));
+            verify(service, org.mockito.Mockito.times(2)).session(mixed);
+            mixed.setAuthProvider("LOCAL");
             assertThrows(ForbiddenException.class, () -> controller.session(mock(javax.servlet.http.HttpServletRequest.class)));
-            org.mockito.Mockito.verifyNoInteractions(service);
         } finally {
             AdminContextHolder.clear();
         }

@@ -57,6 +57,81 @@ class BbpStatisticsScopeTest {
         assertTrue(scope.isAllowedStatisticsApi("/admin/api/xiaoshan-analytics/function-usage/export"));
     }
 
+    @Test
+    void emrReviewerShouldOnlyReachEmrQualityControlApis() {
+        AdminCurrentUser reviewer = user("EMR_QC_REVIEWER");
+
+        assertTrue(scope.isRestrictedToAssignedFunctions(reviewer));
+        for (String resource : Arrays.asList("session", "doctors", "records", "records/id",
+                "records/id/analyze", "records/id/review", "tasks", "tasks/latest", "tasks/id")) {
+            assertTrue(scope.isAllowedRestrictedApi(reviewer, "/admin/api/emr-qc/" + resource));
+        }
+        for (String resource : Arrays.asList("inpatient", "inpatient/session", "inpatient/records", "inpatient/tasks",
+                "inpatient/standard", "inpatient/execution-logs", "records-extra", "tasks-admin", "unknown")) {
+            assertFalse(scope.isAllowedRestrictedApi(reviewer, "/admin/api/emr-qc/" + resource));
+        }
+        assertTrue(scope.isAllowedRestrictedApi(reviewer, "/admin/api/emr-qc-logs"));
+        assertTrue(scope.isAllowedRestrictedApi(reviewer, "/admin/api/emr-qc-logs/options"));
+        assertFalse(scope.isAllowedRestrictedApi(reviewer, "/admin/api/emr-qc-logs-evil"));
+        assertTrue(scope.isAllowedRestrictedApi(reviewer, "/admin/api/auth/me"));
+        assertFalse(scope.isAllowedRestrictedApi(reviewer, "/admin/api/users"));
+        assertFalse(scope.isAllowedRestrictedApi(reviewer, "/admin/api/analytics/summary"));
+    }
+
+    @Test
+    void analystAndEmrReviewerShouldReceiveUnionWithoutAdministrativeApis() {
+        AdminCurrentUser mixed = user("ORG_ANALYST");
+        mixed.setRoles(Arrays.asList("ORG_ANALYST", "EMR_QC_REVIEWER"));
+
+        assertTrue(scope.isRestrictedToAssignedFunctions(mixed));
+        assertTrue(scope.isAllowedRestrictedApi(mixed, "/admin/api/analytics/summary"));
+        assertTrue(scope.isAllowedRestrictedApi(mixed, "/admin/api/emr-qc/session"));
+        assertFalse(scope.isAllowedRestrictedApi(mixed, "/admin/api/configs"));
+        assertTrue(BbpStatisticsScope.canAccessEmrQc(mixed));
+    }
+
+    @Test
+    void emrQualityControlAccessRequiresBbpAndAnAuthorizedRole() {
+        assertTrue(BbpStatisticsScope.canAccessEmrQc(user("SYSTEM_ADMIN")));
+        assertTrue(BbpStatisticsScope.canAccessEmrQc(user("ORG_ADMIN")));
+        assertTrue(BbpStatisticsScope.canAccessEmrQc(user("EMR_QC_REVIEWER")));
+        assertFalse(BbpStatisticsScope.canAccessEmrQc(user("ORG_ANALYST")));
+
+        AdminCurrentUser local = user("EMR_QC_REVIEWER");
+        local.setAuthProvider("LOCAL");
+        assertFalse(BbpStatisticsScope.canAccessEmrQc(local));
+    }
+
+    @Test
+    void inpatientGrantsOpenOnlyTheirOwnResourcesAndCombineWithOtherGrants() {
+        AdminCurrentUser reviewer = user("INPATIENT_QC_REVIEWER");
+        String root = "/admin/api/emr-qc/inpatient/";
+        assertTrue(scope.isRestrictedToAssignedFunctions(reviewer));
+        assertTrue(BbpStatisticsScope.canAccessInpatientQc(reviewer));
+        assertFalse(BbpStatisticsScope.canAccessEmrQc(reviewer));
+        for (String path : Arrays.asList("session", "records", "records/id", "records/id/documents/doc",
+            "records/id/analyze", "records/id/issues/issue/confirm", "tasks", "tasks/latest", "execution-logs",
+            "execution-logs/id", "standard", "standard/history", "standard/preview", "standard/image")) {
+            assertTrue(scope.isAllowedRestrictedApi(reviewer, root + path), path);
+        }
+        for (String path : Arrays.asList("emr-qc/session", "emr-qc/records", "emr-qc-logs", "emr-qc/inpatient-admin",
+            "emr-qc/inpatient/records-export", "emr-qc/inpatient/standard/delete", "emr-qc/inpatient/settings",
+            "users", "ai-user-permissions", "analytics/summary", "bbp/admin-access")) {
+            assertFalse(scope.isAllowedRestrictedApi(reviewer, "/admin/api/" + path), path);
+        }
+        reviewer.setRoles(Arrays.asList("INPATIENT_QC_REVIEWER", "ORG_ANALYST"));
+        assertFalse(scope.isStatisticsOnly(reviewer));
+        assertTrue(scope.isAllowedRestrictedApi(reviewer, "/admin/api/analytics/summary"));
+        assertFalse(scope.isAllowedRestrictedApi(reviewer, "/admin/api/emr-qc/records"));
+        reviewer.setRoles(Arrays.asList("INPATIENT_QC_REVIEWER", "EMR_QC_REVIEWER", "ORG_ANALYST"));
+        assertTrue(scope.isRestrictedToAssignedFunctions(reviewer));
+        assertTrue(scope.isAllowedRestrictedApi(reviewer, root + "records"));
+        assertTrue(scope.isAllowedRestrictedApi(reviewer, "/admin/api/emr-qc/records"));
+        assertFalse(scope.isAllowedRestrictedApi(reviewer, "/admin/api/users"));
+        reviewer.setAuthProvider("LOCAL");
+        assertFalse(BbpStatisticsScope.canAccessInpatientQc(reviewer));
+    }
+
     private AdminCurrentUser user(String role) {
         AdminCurrentUser user = new AdminCurrentUser();
         user.setAuthProvider("BBP");

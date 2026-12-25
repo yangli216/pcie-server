@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict'
+import { after, before, beforeEach, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
+
+const reviewer = 'EMR_QC_REVIEWER'
+const inpatient = 'INPATIENT_QC_REVIEWER'
+const analyst = 'ORG_ANALYST'
+const user = (...roles) => ({ authProvider: 'BBP', bbpOrgId: 'ORG', roles })
+const flush = () => new Promise(resolve => setImmediate(resolve))
+let server, access, router, app, login, users, auth, http
+
+before(async () => {
+  server = await createServer({
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    server: { middlewareMode: true, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true }
+  })
+  const load = async path => (await server.ssrLoadModule('/src/' + path)).default
+  access = await server.ssrLoadModule('/src/utils/access.js')
+  auth = await server.ssrLoadModule('/src/utils/auth.js')
+  router = await load('router/index.js')
+  app = await load('App.vue')
+  login = await load('views/LoginView.vue')
+  users = await load('views/UserView.vue')
+  http = await load('api/http.js')
+})
+
+beforeEach(t => {
+  const values = new Map()
+  const originalWindow = globalThis.window
+  globalThis.window = {
+    localStorage: {
+      getItem: key => values.get(key),
+      setItem: (key, value) => values.set(key, value),
+      removeItem: key => values.delete(key)
+    },
+    dispatchEvent() {}
+  }
+  t.after(() => {
+    if (originalWindow === undefined) delete globalThis.window
+    else globalThis.window = originalWindow
+  })
+})
+after(async () => { await server?.close() })
+
+function shell() {
+  const vm = { ...app.data(), ...app.methods, $router: router }
+  for (const [key, get] of Object.entries(app.computed)) Object.defineProperty(vm, key, { get })
+  return vm
+}
+
+test('the BBP login posts credentials without a role and resolves the requested route against the grants', async t => {
+  const paths = []
+  const vm = {
+    ...login.methods, form: { username: 'example', password: 'sample', tenantId: 'T' },
+    $route: { query: { redirect: '/inpatient-qc' } },
+    $router: { match: path => router.match(path), replace: path => paths.push(path) },
+    $message: { success() {} }
+  }
+  t.mock.method(http, 'post', async (path, body) => {
+    assert.equal(path, '/admin/api/auth/bbp/login')
+    assert.deepEqual(body, vm.form)
+    return { token: 'test-token', user: user(reviewer) }
+  })
+  await vm.submitBbpLogin()
+  assert.deepEqual(auth.getAdminUser().roles, [reviewer])
+  vm.$route.query.redirect = '/emr-qc-logs?current=2'
+  await vm.completeLogin({ token: 'two', user: user(analyst, reviewer) })
+  vm.$route.query.redirect = '/users'
+  await vm.completeLogin({ token: 'three', user: user(analyst, reviewer) })
+  await vm.completeLogin({ token: 'four', user: user('ORG_ADMIN') })
+  vm.$route.query.redirect = '/emr-qc-logs'
+  await vm.completeLogin({ token: 'five', user: user(inpatient) })
+  vm.$route.query.redirect = '/inpatient-qc'
+  await vm.completeLogin({ token: 'six', user: user(reviewer, inpatient) })
+  assert.deepEqual(paths, ['/emr-qc', '/emr-qc-logs?current=2', '/analytics', '/users', '/inpatient-qc', '/inpatient-qc'])
+})
+
+test('menus, landing tabs and probes respect outpatient-only, combined, administrator and local access', async t => {
+  const vm = shell()
+  const calls = []
+  const menus = () => vm.visibleMenuItems.map(item => item.path)
+  t.mock.method(http, 'get', async path => { calls.push(path); return { enabled: true } })
+  const signIn = async (token, identity) => {
+    calls.length = 0
+    auth.setAdminAuth({ token, user: identity })
+    vm.syncAuthState()
+    vm.$route = router.match(vm.landingPath)
+    vm.addVisitedTag()
+    await flush()
+    assert.deepEqual(vm.visitedTags.map(tag => tag.path), [vm.landingPath])
+    assert.equal(vm.visitedTags[0].pinned, true)
+  }
+  await signIn('admin', user('ORG_ADMIN', reviewer))
+  assert.equal(calls.length, 2)
+  assert.ok(menus().includes('/inpatient-qc'))
+  await signIn('reviewer', user(reviewer))
+  assert.deepEqual(calls, ['/admin/api/emr-qc/session'])
+  assert.deepEqual(menus(), ['/emr-qc', '/emr-qc-logs'])
+  assert.equal(vm.landingPath, '/emr-qc')
+  assert.equal(vm.visitedTags[0].title, '门诊病历质控')
+  await signIn('inpatient', user(inpatient))
+  assert.deepEqual(calls, ['/admin/api/emr-qc/inpatient/session'])
+  assert.deepEqual(menus(), ['/inpatient-qc'])
+  assert.equal(vm.landingPath, '/inpatient-qc')
+  assert.equal(vm.visitedTags[0].title, '住院病历质控')
+  await signIn('both', user(inpatient, reviewer))
+  assert.deepEqual(calls, ['/admin/api/emr-qc/inpatient/session', '/admin/api/emr-qc/session'])
+  assert.deepEqual(menus(), ['/emr-qc', '/inpatient-qc', '/emr-qc-logs'])
+  assert.equal(vm.landingPath, '/emr-qc')
+  assert.equal(access.resolveAdminRouteRedirect(router.match('/users'), vm.currentUser), '/emr-qc')
+  await signIn('all', user(inpatient, analyst, reviewer))
+  assert.equal(vm.landingPath, '/analytics')
+  assert.deepEqual(menus(), ['/emr-qc', '/inpatient-qc', '/emr-qc-logs', '/analytics', '/function-usage', '/user-activity'])
+  await signIn('combined', user(analyst, reviewer))
+  assert.deepEqual(calls, ['/admin/api/emr-qc/session'])
+  assert.deepEqual(menus(), ['/emr-qc', '/emr-qc-logs', '/analytics', '/function-usage', '/user-activity'])
+  assert.equal(vm.landingPath, '/analytics')
+  for (const path of ['/users', '/inpatient-qc', '/ai-user-permissions', '/configs']) {
+    assert.equal(access.resolveAdminRouteRedirect(router.match(path), vm.currentUser), '/analytics')
+  }
+  await signIn('stats', user(analyst))
+  assert.deepEqual(menus(), ['/analytics', '/function-usage', '/user-activity'])
+  assert.deepEqual(calls, [])
+  await signIn('local', { ...user('SYSTEM_ADMIN'), authProvider: 'LOCAL' })
+  assert.deepEqual(calls, [])
+  assert.ok(!menus().some(path => path.includes('qc') || path === '/ai-user-permissions'))
+})
+
+test('a delayed response from another login never enables a disabled QC menu', async t => {
+  const vm = shell()
+  let finish
+  t.mock.method(http, 'get', () => auth.getAdminToken() === 'old'
+    ? new Promise(resolve => { finish = resolve }) : Promise.resolve({ enabled: false }))
+  for (const token of ['old', 'new']) {
+    auth.setAdminAuth({ token, user: user(reviewer) })
+    vm.syncAuthState()
+  }
+  finish({ enabled: true })
+  await flush()
+  assert.equal(vm.outpatientQcEnabled, false)
+  assert.deepEqual(vm.visibleMenuItems, [])
+})
+
+test('the user page grants and revokes the selected role only in the confirmed login and scope', async t => {
+  auth.setAdminAuth({ token: 'admin', user: user('SYSTEM_ADMIN') })
+  const vm = {
+    ...users.data(), ...users.methods, filters: { idOrg: 'ORG' }, accessRoleCode: reviewer,
+    accessManageAvailable: true, $confirm: async () => {}, $set: (o, k, v) => { o[k] = v },
+    $delete: (o, k) => { delete o[k] }, $message: { success() {} }, loadData: async () => {}
+  }
+  vm.accessRoleLabel = users.computed.accessRoleLabel.call(vm)
+  assert.equal(vm.accessRoleLabel, '门诊病历质控员')
+  const calls = []
+  t.mock.method(http, 'put', async (url, body) => calls.push([url, body]))
+  const row = { idUser: 'BBP/1', idOrg: 'ORG', naUser: '模拟用户' }
+  for (const enabled of [true, false]) {
+    vm.toggleBbpAdminAccess({ ...row, adminAccessEnabled: !enabled })
+    await flush()
+    assert.deepEqual(calls.at(-1), ['/admin/api/bbp/admin-access/BBP%2F1', { orgId: 'ORG', roleCode: reviewer, enabled }])
+  }
+  vm.accessRoleCode = inpatient
+  vm.accessRoleLabel = users.computed.accessRoleLabel.call(vm)
+  assert.equal(vm.accessRoleLabel, '住院病历质控员')
+  for (const enabled of [true, false]) {
+    vm.toggleBbpAdminAccess({ ...row, adminAccessEnabled: !enabled })
+    await flush()
+    assert.deepEqual(calls.at(-1), ['/admin/api/bbp/admin-access/BBP%2F1', { orgId: 'ORG', roleCode: inpatient, enabled }])
+  }
+  vm.toggleBbpAdminAccess(row)
+  vm.accessRoleCode = reviewer
+  await flush()
+  vm.toggleBbpAdminAccess(row)
+  vm.filters.idOrg = 'OTHER'
+  await flush()
+  vm.filters.idOrg = 'ORG'
+  vm.toggleBbpAdminAccess(row)
+  auth.clearAdminAuth()
+  await flush()
+  assert.equal(calls.length, 4)
+})

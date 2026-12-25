@@ -1767,7 +1767,7 @@ productId 为视图药品 ID（最多 64 字符）。响应 data 包含列表条
 
 ### 5.1.2 POST `/admin/api/auth/bbp/login`
 
-用途：使用 BBP 账号密码完成统一账号登录。密码只用于本次 BBP 出站认证，不落库。登录页不查询、不展示也不提交 BBP 角色；服务端根据 `c_ai_bbp_admin_grant` 自动匹配唯一的 PCIE 授权身份，BBP 业务角色仅用于内部建立 BBP Cookie 会话，不能决定 PCIE 菜单或操作权限。BBP `system` 自动使用 `tenantSystem` 身份并映射到本地 `admin`；普通 BBP 人员必须命中启用的 `ORG_ADMIN` 或 `ORG_ANALYST` 授权，不再按登录名回退本地角色。仅具备 `ORG_ANALYST` 的账号登录后默认进入“统计分析”，只显示“统计分析、辅诊功能、用户活跃度”。
+用途：使用 BBP 账号密码完成统一账号登录。密码只用于本次 BBP 出站认证，不落库。登录页不查询、不展示也不提交 BBP 角色；服务端根据 `c_ai_bbp_admin_grant` 自动匹配唯一的 PCIE 授权身份，BBP 业务角色仅用于内部建立 BBP Cookie 会话，不能决定 PCIE 菜单或操作权限。BBP `system` 自动使用 `tenantSystem` 身份并映射到本地 `admin`；普通 BBP 人员必须命中启用的 `ORG_ADMIN`、`ORG_ANALYST`、`EMR_QC_REVIEWER` 或 `INPATIENT_QC_REVIEWER` 后台授权。只在唯一的租户、机构和用户身份内选取业务角色。仅有住院质控权限（可兼任统计员）时优先选择名称含“住院”的角色。没有该候选时及其他账号沿用门诊角色优先（名称含“门诊”或编码以 MZ 开头）。多个授权身份拒绝登录。服务器按本次登录 ID 在内存中绑定角色和 Cookie，病历查询逐次核验原会话。
 
 请求：
 
@@ -1821,13 +1821,13 @@ productId 为视图药品 ID（最多 64 字符）。响应 data 包含列表条
 
 ### 5.3.4 GET `/admin/api/bbp/admin-access`
 
-用途：系统管理员按机构和 PCIE 角色读取 BBP 人员，并与后台访问授权合并。查询参数 `orgId` 必填，`roleCode` 可选且只允许 `ORG_ADMIN`、`ORG_ANALYST`，默认 `ORG_ADMIN`。返回人员稳定 `bbpUserId/personId`、姓名、工号、科室、人员类型、职称、`directoryPresent`、BBP `active` 状态，以及 `adminAccessEnabled`、`roleCode`、`grantId`、`grantRisk`、`updateTime` 和操作人。仅 BBP 登录的 `SYSTEM_ADMIN` 可调用。
+用途：系统管理员按机构和 PCIE 角色读取 BBP 人员，并与后台访问授权合并。查询参数 `orgId` 必填，`roleCode` 可选且只允许 `ORG_ADMIN`、`ORG_ANALYST`、`EMR_QC_REVIEWER`、`INPATIENT_QC_REVIEWER`，默认 `ORG_ADMIN`。返回人员稳定 `bbpUserId/personId`、姓名、工号、科室、人员类型、职称、`directoryPresent`、BBP `active` 状态，以及 `adminAccessEnabled`、`roleCode`、`grantId`、`grantRisk`、`updateTime` 和操作人。仅 BBP 登录的 `SYSTEM_ADMIN` 可调用。
 
 BBP 已停用、未明确返回 `active=true`、已移出当前机构目录但仍保留授权的记录也会返回，并以 `grantRisk=true` 标记，便于撤销。人员主数据始终来自 BBP 或既有授权快照，本接口不会反向修改 BBP。
 
 ### 5.3.5 PUT `/admin/api/bbp/admin-access/{bbpUserId}`
 
-用途：授予或撤销指定 BBP 人员的 PCIE 后台角色。仅 BBP 登录的 `SYSTEM_ADMIN` 可调用；`roleCode` 只允许 `ORG_ADMIN`（机构权限管理员）或 `ORG_ANALYST`（机构统计员），缺省兼容为 `ORG_ADMIN`。
+用途：授予或撤销指定 BBP 人员的 PCIE 后台角色。仅 BBP 登录的 `SYSTEM_ADMIN` 可调用；`roleCode` 只允许 `ORG_ADMIN`（机构权限管理员）、`ORG_ANALYST`（机构统计员）、`EMR_QC_REVIEWER`（门诊病历质控员）或 `INPATIENT_QC_REVIEWER`（住院病历质控员），缺省兼容为 `ORG_ADMIN`。
 
 请求：
 
@@ -1843,9 +1843,17 @@ BBP 已停用、未明确返回 `active=true`、已移出当前机构目录但�
 
 数据库尚未初始化 `c_ai_bbp_admin_grant` 必需结构时，本接口及查询接口返回 HTTP 503、错误码 `BBP-ADMIN-GRANT-SCHEMA-NOT-READY`；既有 `system -> admin` 登录不受影响，普通 BBP 用户仍按未授权拒绝登录。
 
+### BBP 门诊与住院质控授权
+
+单独授予 `EMR_QC_REVIEWER` 时，登录默认进入 `/emr-qc`。该角色仅开放 `/admin/api/auth/me`、`/admin/api/auth/logout`、门诊 `/admin/api/emr-qc/{session,doctors,records,tasks}` 及已定义的文书和任务子资源、`/admin/api/emr-qc-logs` 与日志子资源。查询、手动判读、复核、任务及只读日志均限登录机构。门诊授权不包含住院接口。
+
+单独授予 `INPATIENT_QC_REVIEWER` 时，登录默认进入 `/inpatient-qc`。除当前身份和退出登录外，仅开放 `/admin/api/emr-qc/inpatient` 下的会话、病历与文书、判读、复核、任务、本人执行日志、标准查看和试评。`PUT /standard` 仅限系统管理员。住院授权不包含门诊或机构管理接口。
+
+同一人可以分别授予门诊和住院角色，撤销时只更新指定角色。受限账号使用获授接口的并集，默认依次优先进入统计、门诊、住院。无权访问返回 HTTP 403 与 `AUTH-403`。后台授权写入及撤销留痕，角色在下次登录时装入令牌，既有令牌保留签发时的角色。医生 AI 使用权限独立。
+
 ### 5.3.5.1 BBP 机构统计员约束
 
-`ORG_ANALYST` 账号只允许访问以下后台接口：
+单独授予 `ORG_ANALYST` 时，账号的后台访问范围限于以下接口。
 
 - `/admin/api/auth/me`
 - `/admin/api/auth/logout`

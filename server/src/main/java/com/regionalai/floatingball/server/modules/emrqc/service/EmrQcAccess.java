@@ -3,6 +3,7 @@ package com.regionalai.floatingball.server.modules.emrqc.service;
 import com.regionalai.floatingball.server.common.exception.ConflictException;
 import com.regionalai.floatingball.server.common.exception.ForbiddenException;
 import com.regionalai.floatingball.server.modules.auth.bbp.BbpSessionRegistry;
+import com.regionalai.floatingball.server.modules.auth.bbp.BbpStatisticsScope;
 import com.regionalai.floatingball.server.modules.auth.dto.AdminCurrentUser;
 import com.regionalai.floatingball.server.modules.phisemr.service.PhisSessionScope;
 import lombok.Getter;
@@ -24,8 +25,7 @@ public class EmrQcAccess {
     }
 
     public static boolean allowed(AdminCurrentUser user) {
-        return user != null && "BBP".equals(user.getAuthProvider()) && user.getRoles() != null
-            && (user.getRoles().contains("SYSTEM_ADMIN") || user.getRoles().contains("ORG_ADMIN"));
+        return BbpStatisticsScope.canAccessEmrQc(user);
     }
 
     Scope require(AdminCurrentUser user) {
@@ -40,6 +40,9 @@ public class EmrQcAccess {
         scope.setHisOrgId(session.getHisOrgId());
         scope.setHisOrgName(user.getBbpOrgName());
         scope.setDoctorName(user.getNaUser());
+        scope.setDeptId(session.getDepartmentId());
+        scope.setDeptName(session.getDepartmentName());
+        scope.setRoleName(session.getRoleName());
         scope.setSessionExpiresAt(LocalDateTime.ofInstant(Instant.ofEpochMilli(session.getExpiresAt()), ZoneId.systemDefault()));
         return scope;
     }

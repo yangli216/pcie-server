@@ -91,6 +91,10 @@ FB_DRUG_INSTRUCTIONS_INTEGRATION=true mvn -f server/pom.xml -Dtest=DrugInstructi
 ./scripts/manage-server.sh stop --env test
 ```
 
+## 白云 BBP 统一登录
+
+[配置与验收](docs/baiyun-bbp.md)包含登录模式、授权表、角色及门诊和住院权限。白云默认仍为 `local`。启用 `bbp` 会切换该实例的后台登录方式，需要配置同一环境的 BBP/PHIS 网关并预先确认管理员身份。登录设置与两类质控开关独立。
+
 ## 门诊病历质控
 
 [门诊质控](docs/outpatient-qc.md)默认关闭。环境变量、机构边界及数据库准备见专题。[住院质控](docs/inpatient-qc.md)设置 FB_INPATIENT_QC_ENABLED=true 启用 PHIS 和 AI，默认关闭，与住院模拟开关互斥。

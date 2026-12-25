@@ -79,7 +79,12 @@ import {
   getAdminUser,
   setAdminUser
 } from './utils/auth'
-import { canUseMedicalQc, isStatisticsOnlyUser } from './utils/access'
+import {
+  canUseInpatientQc,
+  canUseOutpatientQc,
+  defaultAdminLandingPath,
+  resolveAdminRouteRedirect
+} from './utils/access'
 
 const menuItems = [
   { path: '/overview', label: '概览', icon: 'el-icon-s-home' },
@@ -158,20 +163,16 @@ export default {
     canChangePassword() {
       return !this.currentUser || this.currentUser.authProvider !== 'BBP'
     },
-    statisticsOnly() {
-      return isStatisticsOnlyUser(this.currentUser)
-    },
     landingPath() {
-      return this.statisticsOnly ? '/analytics' : '/overview'
+      return defaultAdminLandingPath(this.currentUser)
     },
     visibleMenuItems() {
-      if (this.statisticsOnly) {
-        return this.menuItems.filter(item => ['/analytics', '/function-usage', '/user-activity'].includes(item.path))
-      }
       return this.menuItems.filter(item => {
-        if (item.path === '/inpatient-qc') return this.inpatientQcEnabled
-        if (item.path === '/emr-qc' || item.path === '/emr-qc-logs') return this.outpatientQcEnabled
-        return item.path !== '/ai-user-permissions' || (this.currentUser && this.currentUser.authProvider === 'BBP')
+        const route = this.$router.match(item.path)
+        if (resolveAdminRouteRedirect(route, this.currentUser)) return false
+        if (route.meta.inpatientQc) return this.inpatientQcEnabled
+        if (route.meta.outpatientQc) return this.outpatientQcEnabled
+        return true
       })
     }
   },
@@ -200,9 +201,10 @@ export default {
     syncAuthState() {
       this.hasToken = Boolean(getAdminToken())
       this.currentUser = getAdminUser()
-      const identity = canUseMedicalQc(this.currentUser) ? getAdminToken() : null
+      const identity = this.currentUser ? getAdminToken() : null
       if (this.qcIdentity !== identity) {
         this.qcIdentity = identity
+        this.visitedTags = []
         this.inpatientQcEnabled = false
         this.outpatientQcEnabled = false
         if (identity) {
@@ -213,13 +215,9 @@ export default {
               if (identity === this.qcIdentity) this[flag] = false
             })
           }
-          probe('/admin/api/emr-qc/inpatient/session', 'inpatientQcEnabled')
-          probe('/admin/api/emr-qc/session', 'outpatientQcEnabled')
+          if (canUseInpatientQc(this.currentUser)) probe('/admin/api/emr-qc/inpatient/session', 'inpatientQcEnabled')
+          if (canUseOutpatientQc(this.currentUser)) probe('/admin/api/emr-qc/session', 'outpatientQcEnabled')
         }
-      }
-      if (isStatisticsOnlyUser(this.currentUser)) {
-        const allowedPaths = ['/analytics', '/function-usage', '/user-activity']
-        this.visitedTags = this.visitedTags.filter(tag => allowedPaths.includes(tag.path))
       }
     },
     addVisitedTag() {
@@ -227,9 +225,11 @@ export default {
         return
       }
       const path = this.$route.path === '/' ? this.landingPath : (this.$route.path || this.landingPath)
-      const title = this.$route.meta && this.$route.meta.title ? this.$route.meta.title : (path === this.landingPath ? (this.statisticsOnly ? '统计分析' : '首页概览') : '当前页面')
+      if (resolveAdminRouteRedirect(this.$route, this.currentUser)) return
+      const landingTitle = this.$router.match(this.landingPath).meta.title
+      const title = this.$route.meta.title || landingTitle
       if (!this.visitedTags.some(tag => tag.path === this.landingPath)) {
-        this.visitedTags.push({ path: this.landingPath, title: this.statisticsOnly ? '统计分析' : '首页概览' })
+        this.visitedTags.push({ path: this.landingPath, title: landingTitle, pinned: true })
       }
       if (!this.visitedTags.some(tag => tag.path === path)) {
         this.visitedTags.push({ path, title })
@@ -251,11 +251,15 @@ export default {
         return
       }
       this.syncingCurrentUser = true
+      const token = getAdminToken()
       try {
         const data = await http.get('/admin/api/auth/me')
         const user = data && data.user ? data.user : data
-        if (user) {
+        if (user && token === getAdminToken()) {
           setAdminUser(user)
+          const redirect = resolveAdminRouteRedirect(this.$route, user)
+          if (redirect) await this.$router.replace(redirect)
+          else this.addVisitedTag()
         }
       } catch (error) {
         if (error && error.message && error.message.indexOf('登录已失效') > -1) {

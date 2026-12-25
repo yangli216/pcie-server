@@ -64,6 +64,10 @@ class InpatientQcTest {
         f.user.setAuthProvider("BBP");
         f.user.setRoles(Collections.singletonList("ORG_ANALYST"));
         assertThrows(ForbiddenException.class, f.access::require);
+        f.user.setRoles(Collections.singletonList("EMR_QC_REVIEWER"));
+        assertThrows(ForbiddenException.class, f.access::require);
+        f.user.setRoles(java.util.Arrays.asList("EMR_QC_REVIEWER", "ORG_ANALYST"));
+        assertThrows(ForbiddenException.class, f.access::require);
         f.user.setRoles(Collections.singletonList("ORG_ADMIN"));
         assertFalse(f.access.session().isCanEdit());
         assertThrows(ForbiddenException.class, f.access::editor);
@@ -71,6 +75,24 @@ class InpatientQcTest {
         assertThrows(ForbiddenException.class, f.access::require);
         f.sessions.removeSession(f.user.getAuthSessionId());
         assertThrows(BusinessException.class, f.access::require);
+    }
+
+    @Test
+    void inpatientReviewerCanRunQcButCannotSaveStandardsOrChangeTenant() throws Exception {
+        f.user.setRoles(Collections.singletonList("INPATIENT_QC_REVIEWER"));
+        assertFalse(f.access.session().isCanEdit());
+        assertThrows(ForbiddenException.class, f.access::editor);
+        MockMvc mvc = f.mvc();
+        mvc.perform(post(ROOT + "/records/SIM-101/analyze").contentType("application/json")
+                .content("{\"documentId\":\"A\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.result.deductions").value(0.5));
+        mvc.perform(put(ROOT + "/standard").contentType("application/json").content("{}"))
+            .andExpect(status().isForbidden());
+        f.user.setRoles(Arrays.asList("EMR_QC_REVIEWER", "INPATIENT_QC_REVIEWER"));
+        assertFalse(f.access.session().isCanEdit());
+        assertThrows(ForbiddenException.class, f.access::editor);
+        f.user.setBbpTenantId("foreign");
+        assertThrows(ForbiddenException.class, f.access::require);
     }
 
     @Test

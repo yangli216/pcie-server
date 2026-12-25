@@ -39,6 +39,7 @@ final class CombinedQcFixture implements AutoCloseable {
     final EmrQcProperties properties = new EmrQcProperties();
     final EmrQcAiClient ai = mock(EmrQcAiClient.class);
     final MockMvc mvc;
+    final Object[] outpatientControllers;
     private final EmrQcTaskService tasks;
     private volatile AiEmrQcRecord record;
     private volatile AiEmrQcTask task;
@@ -99,9 +100,9 @@ final class CombinedQcFixture implements AutoCloseable {
         tasks = new EmrQcTaskService(properties, schema, outpatient, audit, taskStore(), json, masker);
         EmrQcLogService logs = new EmrQcLogService(records, orgs, mock(AiRegionMapper.class),
             directory, access, cache, schema, properties, outpatient);
-        Object[] controllers = {new AdminEmrQcController(outpatient, tasks), new AdminEmrQcLogController(logs)};
+        outpatientControllers = new Object[]{new AdminEmrQcController(outpatient, tasks), new AdminEmrQcLogController(logs)};
         loopback = wire ? new InpatientQcLoopback(inpatient) : null;
-        mvc = wire ? inpatient.mvcWith(loopback.controller(), controllers) : inpatient.mvc(controllers);
+        mvc = wire ? inpatient.mvcWith(loopback.controller(), outpatientControllers) : inpatient.mvc(outpatientControllers);
     }
 
     private JsonNode response(String method, JsonNode params) {

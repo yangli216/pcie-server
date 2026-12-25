@@ -65,22 +65,8 @@
 <script>
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import http from '../api/http'
-import { isStatisticsOnlyUser } from '../utils/access'
+import { defaultAdminLandingPath, resolveAdminRouteRedirect } from '../utils/access'
 import { setAdminAuth } from '../utils/auth'
-import { resolveAdminRouteRedirect } from '../utils/access'
-
-function resolveRedirectPath(value) {
-  return typeof value === 'string' && value.indexOf('/') === 0 ? value : '/overview'
-}
-
-function resolvePostLoginPath(value, user) {
-  const requestedPath = resolveRedirectPath(value)
-  if (!isStatisticsOnlyUser(user)) {
-    return requestedPath
-  }
-  const path = requestedPath.split('?')[0]
-  return ['/analytics', '/function-usage', '/user-activity'].includes(path) ? requestedPath : '/analytics'
-}
 
 export default {
   data() {
@@ -128,7 +114,10 @@ export default {
         user: currentUser
       })
       this.$message.success('登录成功')
-      const targetPath = resolvePostLoginPath(this.$route.query.redirect, currentUser)
+      const redirect = this.$route.query.redirect
+      const requested = typeof redirect === 'string' && /^\/(?!\/)/.test(redirect)
+        ? redirect : defaultAdminLandingPath(currentUser)
+      const targetPath = resolveAdminRouteRedirect(this.$router.match(requested), currentUser) || requested
       try {
         await this.$router.replace(targetPath)
       } catch (error) {
