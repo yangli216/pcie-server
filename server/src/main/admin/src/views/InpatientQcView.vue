@@ -48,7 +48,7 @@
                 <button v-if="task" type="button" class="emr-qc-page__task-summary" @click="taskDialogVisible = true">
                   {{ taskSummary }} <i class="el-icon-arrow-right" aria-hidden="true" />
                 </button>
-                <span><strong v-if="session.simulation" class="ipqc-warn">模拟环境 · </strong>浙江省 2021 版 · 仅供复核，不定级、不回写</span>
+                <strong v-if="session.simulation" class="ipqc-warn">模拟环境</strong>
                 <el-button size="small" icon="el-icon-tickets" @click="logsOpen = true">执行日志</el-button>
                 <el-button size="small" icon="el-icon-notebook-2" @click="standardOpen = true">评分标准</el-button>
                 <el-button size="small" icon="el-icon-magic-stick" :loading="starting" title="仅已出院记录可批量质控，最多 50 次住院"
@@ -81,8 +81,8 @@
                     <div v-if="row.outdated" class="ipqc-warn">评分标准已更新</div>
                   </template>
                 </el-table-column>
-                <el-table-column label="已评 / 应评" width="94" align="center">
-                  <template #default="{row}">{{ row.expected ? row.reviewed + ' / ' + row.expected : '--' }}</template>
+                <el-table-column label="已覆盖" width="82" align="center">
+                  <template #default="{row}">{{ row.reviewed }} 份</template>
                 </el-table-column>
                 <el-table-column label="问题" width="56">
                   <template #default="{row}">{{ row.reviewed ? row.issues : '--' }}</template>

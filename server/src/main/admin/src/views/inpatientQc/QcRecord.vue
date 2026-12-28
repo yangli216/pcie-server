@@ -3,6 +3,7 @@
     <div class="emr-qc-page__bar">
       <el-button size="small" icon="el-icon-arrow-left" @click="$emit('close')">返回列表</el-button>
       <h1>住院病历详情</h1>
+      <strong v-if="simulation" class="ipqc-warn">模拟环境</strong>
       <div class="emr-qc-page__bar-actions">
         <slot />
         <el-button size="small" icon="el-icon-tickets" @click="$emit('logs')">执行日志</el-button>
@@ -25,45 +26,66 @@
         <div><span>入院时间</span><strong>{{ record.admitted || '未记录' }}</strong></div>
         <div><span>出院时间</span><strong>{{ endTime }}</strong></div>
       </div>
-      <div class="emr-qc-page__columns">
-        <chart-panel title="病历正文" class="emr-qc-page__panel" aria-label="病历正文面板">
-          <span slot="actions" class="ipqc-muted">{{ record.documents.length }} 份文书 · 只读</span>
-          <p v-if="!record.documents.length" class="ipqc-muted">本次住院暂无文书，暂时无法质控。</p>
+      <div class="emr-qc-page__columns ipqc-columns" :class="{ 'directory-visible': directoryOpen && entries.length, 'show-overview': overview }">
+        <qc-document-directory v-if="entries.length" v-show="directoryOpen" ref="directory"
+          :entries="entries" :active-id="doc && doc.id" :overview="overview"
+          @choose="choose" @overview="showOverview" @close="directoryOpen = false" />
+        <chart-panel v-if="overview" title="病历总览" class="emr-qc-page__panel ipqc-overview">
+          <div slot="actions" class="ipqc-controls">
+            <el-button v-if="!directoryOpen" size="mini" icon="el-icon-s-fold" @click="openDirectory">文书目录</el-button>
+            <el-button size="mini" icon="el-icon-reading" @click="overview = false">返回正文</el-button>
+          </div>
+          <div class="emr-qc-page__panel-body" tabindex="0">
+            <table aria-label="住院文书总览">
+              <thead><tr><th>序号</th><th>文书名称</th><th>时间</th><th>状态</th><th>本份质控</th></tr></thead>
+              <tbody>
+                <tr v-for="(item, index) in entries" :key="item.doc.id">
+                  <td>{{ index + 1 }}</td>
+                  <td><button type="button" @click="choose(item.doc)">{{ item.title }}</button></td>
+                  <td>{{ item.time }}</td>
+                  <td>{{ item.doc.state }}</td>
+                  <td>
+                    <qc-document-score v-if="item.score" compact :value="item.score" />
+                    <span v-else>{{ item.status }}</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </chart-panel>
+        <chart-panel v-show="!overview" title="病历正文" class="emr-qc-page__panel" aria-label="病历正文面板">
+          <div v-if="entries.length" slot="actions" class="ipqc-controls">
+            <el-button v-if="!directoryOpen" size="mini" icon="el-icon-s-fold" @click="openDirectory">文书目录</el-button>
+            <el-button size="mini" icon="el-icon-arrow-left" aria-label="上一份文书" :disabled="documentIndex <= 0"
+              @click="choose(record.documents[documentIndex - 1])" />
+            <el-button size="mini" icon="el-icon-arrow-right" aria-label="下一份文书" :disabled="documentIndex >= entries.length - 1"
+              @click="choose(record.documents[documentIndex + 1])" />
+          </div>
+          <p v-if="!entries.length" class="ipqc-muted">本次住院暂无文书，暂时无法质控。</p>
           <template v-else>
-            <div class="ipqc-selector">
-              <el-select :value="doc && doc.id" size="small" aria-label="本次住院文书" filterable placeholder="选择文书…"
-                popper-class="ipqc-document-options" @change="choose(document($event))">
-                <el-option v-for="d in record.documents" :key="d.id" :label="documentTitle(d)" :value="d.id">
-                  <strong>{{ documentTitle(d) }}</strong>
-                  <qc-document-score v-if="scores.has(d.id)" compact :value="scores.get(d.id)" />
-                  <div class="ipqc-muted">{{ documentTime(d) }} · {{ d.state }} · {{ state(d) }}</div>
-                </el-option>
-              </el-select>
-              <el-button size="small" icon="el-icon-arrow-left" aria-label="上一份文书" :disabled="documentIndex <= 0"
-                @click="choose(record.documents[documentIndex - 1])" />
-              <el-button size="small" icon="el-icon-arrow-right" aria-label="下一份文书" :disabled="documentIndex >= record.documents.length - 1"
-                @click="choose(record.documents[documentIndex + 1])" />
+            <div v-if="currentEntry" class="ipqc-current">
+              <strong :title="currentEntry.hint">{{ currentEntry.title }}</strong>
+              <status-pill v-if="doc.state !== '已写' || currentEntry.tone === 'failed'" :tone="currentEntry.tone === 'failed' ? 'danger' : 'muted'">
+                {{ currentEntry.tone === 'failed' ? '试评失败' : doc.state }}
+              </status-pill>
             </div>
-            <p v-if="doc" class="ipqc-muted">第 {{ documentIndex + 1 }} / {{ record.documents.length }} 份 · {{ documentTime(doc) }} · {{ doc.state }} · {{ state(doc) }}</p>
             <div ref="recordBody" class="emr-qc-page__panel-body" tabindex="0" aria-label="住院文书原文">
               <div v-loading="reading" class="ipqc-text"><template v-if="highlight">{{ body.slice(0, offset) }}<mark ref="mark">{{ highlight }}</mark>{{ body.slice(offset + highlight.length) }}</template><template v-else>{{ body }}</template></div>
             </div>
           </template>
         </chart-panel>
-        <chart-panel title="AI 书写质控参考" class="emr-qc-page__panel" aria-label="质控参考面板">
-          <span slot="actions" class="ipqc-muted">{{ simulation ? '模拟环境 · ' : '' }}浙江省 2021 版 · 不定级，不回写</span>
+        <chart-panel v-show="!overview" title="AI 书写质控参考" class="emr-qc-page__panel" aria-label="质控参考面板">
           <div class="emr-qc-page__panel-body" tabindex="0" aria-label="质控参考内容">
             <qc-document-score v-if="selectedScore" :value="selectedScore" />
             <span v-else class="ipqc-muted">本份文书暂无试评结果</span>
-            <p v-if="selectedScore && doc.type === '日常病程记录'" class="ipqc-muted">本份独立计分。整次住院按事件去重，所有日常病程共用 {{ selectedScore.maxScore }} 分。</p>
             <div class="ipqc-bar ipqc-note ipqc-summary">
               <strong>整次住院</strong>
               <status-pill :tone="detail.row.status === '已质控' ? 'success' : 'muted'">{{ detail.row.status }}</status-pill>
-              <span v-if="detail.row.expected">覆盖 {{ detail.row.reviewed }} / {{ detail.row.expected }} 份</span>
-              <span v-if="detail.row.draftCount" class="ipqc-warn">{{ detail.row.draftCount }} 份草稿仅供查阅，定稿后再评</span>
+              <span>已覆盖 {{ detail.row.reviewed }} 份</span>
+              <span v-if="detail.row.draftCount" class="ipqc-warn">{{ detail.row.draftCount }} 份草稿</span>
               <span v-if="record.separate" class="ipqc-warn">特殊住院，需另行核对评分标准</span>
               <template v-else-if="result">
-                <span>修订 {{ detail.revision }}</span>
+                <span v-if="detail.revision != null">修订 {{ detail.revision }}</span>
                 <span v-if="detail.row.outdated" class="ipqc-warn">标准已更新，请整次重评</span>
                 <strong>{{ result.unresolved }} 个问题 · {{ result.pending }} 项待核实</strong>
                 <span v-if="result.untested" class="ipqc-muted">另有 {{ result.untested }} 条次未模拟</span>
@@ -72,7 +94,6 @@
                 <span v-if="result.timingDeduction">含时限 {{ result.timingDeduction }} 分</span>
                 <span v-if="result.vetoDeduction">含否决 {{ result.vetoDeduction }} 分（整次一次）</span>
               </template>
-              <span v-else class="ipqc-muted">查看文书不会自动质控</span>
             </div>
             <el-tabs v-model="tab">
               <el-tab-pane :label="'整次问题（' + issues.length + '）'" name="issues">
@@ -129,15 +150,21 @@
 </template>
 <script>
 import api from '../../api/inpatientQc'
+import QcDocumentDirectory from './QcDocumentDirectory.vue'
 import QcDocumentScore from './QcDocumentScore.vue'
 import { ChartPanel, CodeTag, StatusPill } from '../../components/ui'
 
+const narrow = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1140px)').matches
+
 export default {
   name: 'QcRecord',
-  components: { ChartPanel, CodeTag, StatusPill, QcDocumentScore },
+  components: { ChartPanel, CodeTag, StatusPill, QcDocumentScore, QcDocumentDirectory },
   props: { id: { type: String, required: true }, running: Boolean, refresh: Number, simulation: Boolean },
   data() {
-    return { detail: null, busy: false, reading: false, error: '', body: '', doc: null, tab: 'issues', highlight: '', sequence: 0, generation: 0 }
+    return {
+      detail: null, busy: false, reading: false, error: '', body: '', doc: null, tab: 'issues',
+      highlight: '', sequence: 0, generation: 0, overview: false, directoryOpen: !narrow()
+    }
   },
   computed: {
     record() { return this.detail.row.record },
@@ -154,6 +181,25 @@ export default {
     projects() { return this.selectedScore ? this.selectedScore.projects : [] },
     courseProject() { return this.result && this.result.projects && this.result.projects.find(p => p.id === '13') },
     documentIndex() { return this.doc ? this.record.documents.findIndex(d => d.id === this.doc.id) : -1 },
+    currentEntry() { return this.entries[this.documentIndex] },
+    reviewedIds() { return new Set(this.detail.checks.map(c => c.documentId)) },
+    failedIds() { return new Set(this.detail.failedDocumentIds || []) },
+    entries() {
+      return this.record.documents.map(doc => {
+        const title = this.documentTitle(doc)
+        const time = this.documentTime(doc)
+        const status = this.state(doc)
+        let tone = ''
+        if (this.failedIds.has(doc.id)) tone = 'failed'
+        else if (doc.state === '草稿') tone = 'draft'
+        else if (this.reviewedIds.has(doc.id)) tone = 'reviewed'
+        else if (doc.state === '已写' && !this.record.separate) tone = 'pending'
+        return {
+          doc, title, time, status, tone, score: this.scores.get(doc.id), courseNumber: this.courseNumbers.get(doc.id),
+          hint: [title, time, doc.state, status].join(' · ')
+        }
+      })
+    },
     courseNumbers() {
       const courses = this.record.documents.filter(d => d.type === '日常病程记录')
       return new Map(courses.length > 1 ? courses.map((d, index) => [d.id, index + 1]) : [])
@@ -168,12 +214,20 @@ export default {
     },
     reviewed() { return this.checks.length > 0 },
     offset() { return this.body.indexOf(this.highlight) },
-    canAnalyze() { return !!this.doc && !this.record.separate && !['佐证', '未写', '草稿'].includes(this.doc.state) }
+    canAnalyze() { return !this.overview && !!this.doc && !this.record.separate && !['佐证', '未写', '草稿'].includes(this.doc.state) }
   },
   watch: { refresh: 'load', id: 'load' },
   created() { this.load() },
   beforeDestroy() { this.generation++; this.sequence++ },
   methods: {
+    showOverview() {
+      this.overview = true
+      if (narrow()) this.directoryOpen = false
+    },
+    openDirectory() {
+      this.directoryOpen = true
+      this.$nextTick(() => this.$refs.directory?.reveal())
+    },
     document(id) { return this.record.documents.find(d => d.id === id) },
     documentTitle(doc) {
       if (!doc) return '未找到文书'
@@ -186,14 +240,14 @@ export default {
     },
     state(doc) {
       if (!doc) return
-      if ((this.detail.failedDocumentIds || []).includes(doc.id)) return '试评失败，可补评'
+      if (this.failedIds.has(doc.id)) return '试评失败，可补评'
       if (doc.state === '佐证') return '仅供对照'
       if (doc.state === '草稿') return '定稿后可评'
       if (doc.state === '未写') return '暂无正文'
       const score = this.scores.get(doc.id)
       if (score && score.unresolved) return score.unresolved + ' 个问题'
       if (score && score.pending) return score.pending + ' 项待核实'
-      return this.detail.checks.some(c => c.documentId === doc.id) ? '已试评' : '未试评'
+      return this.reviewedIds.has(doc.id) ? '已试评' : '未试评'
     },
     issueStatus(x) {
       if (x.ignored) return '已忽略'
@@ -213,6 +267,7 @@ export default {
       this.busy = true
       this.reading = false
       this.detail = this.doc = null
+      this.overview = false
       this.body = this.highlight = this.error = ''
       try {
         const detail = await api.detail(this.id)
@@ -228,6 +283,9 @@ export default {
     },
     locate(check) { return this.choose(this.document(check.documentId), check.evidence) },
     async choose(doc, evidence = '') {
+      this.overview = false
+      if (narrow()) this.directoryOpen = false
+      if (doc && this.doc && doc.id === this.doc.id) this.$refs.directory?.reveal()
       const seq = ++this.sequence
       this.error = ''
       this.doc = doc

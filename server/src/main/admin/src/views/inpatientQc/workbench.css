@@ -9,11 +9,33 @@
 .ipqc .emr-qc-page__panel-body, .ipqc-standards { line-height: 1.65; }
 .ipqc-summary { margin: 10px 0 4px; font-size: 13px; }
 .ipqc-text { min-height: 100px; white-space: pre-wrap; font-size: 13px; line-height: 1.72; }
-.ipqc-selector { display: flex; align-items: center; gap: 6px; }
-.ipqc-selector .el-select { min-width: 0; flex: 1; }
-.ipqc-selector .el-button { margin: 0; padding: 9px; }
-.ipqc-document-options .el-select-dropdown__item { height: auto; line-height: 22px; padding: 6px 14px; }
-.ipqc-document-options .doc-score { margin-left: 12px; }
+.ipqc-columns { position: relative; }
+.ipqc-columns.show-overview { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.ipqc-controls, .ipqc-current { display: flex; gap: 6px; align-items: center; }
+.ipqc-controls .el-button { margin: 0; padding: 7px 8px; }
+.ipqc-current { padding: 0 0 10px; font-size: 14px; }
+.ipqc-current strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ipqc-current > :last-child:not(strong) { flex-shrink: 0; }
+.ipqc-overview table { border-spacing: 0; width: 100%; font-size: 13px; text-align: left; }
+.ipqc-overview :is(th,td) { border-bottom: 1px solid var(--border-color-base); padding: 10px; }
+.ipqc-overview th { position: sticky; top: 0; background: var(--background-color-base); white-space: nowrap; }
+.ipqc-overview td:first-child { text-align: center; font-variant-numeric: tabular-nums; }
+.ipqc-overview td:nth-child(2) { min-width: 140px; }
+.ipqc-overview td:nth-child(3) { min-width: 90px; }
+.ipqc-overview td:nth-child(5) { min-width: 108px; }
+.ipqc-overview tbody tr:hover { background: var(--background-color-base); }
+.ipqc-overview button {
+  color: var(--color-primary-hover); background: none; border: 0; padding: 0;
+  font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere;
+}
+.ipqc-overview button:hover { text-decoration: underline; }
+@media (min-width: 1141px) {
+  .ipqc-columns.directory-visible { grid-template-columns: clamp(216px, 18vw, 300px) minmax(0, 48fr) minmax(0, 52fr); }
+  .ipqc-columns.directory-visible.show-overview { grid-template-columns: clamp(216px, 18vw, 300px) minmax(0, 1fr); }
+}
+@media (max-width: 1140px) {
+  .ipqc-columns .ipqc-directory { position: absolute; z-index: 5; inset: 0 auto 0 0; width: min(300px, 100%); }
+}
 .ipqc .el-tabs__active-bar { background: var(--color-primary); }
 .ipqc .el-tabs__item.is-active, .ipqc .el-tabs__item:hover { color: var(--color-primary); }
 .ipqc .emr-qc-page__panel-body > .doc-score strong { font-size: 24px; line-height: 1.25; }

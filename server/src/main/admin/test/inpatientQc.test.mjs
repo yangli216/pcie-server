@@ -412,3 +412,66 @@ test('manually refreshing a running task coalesces polls and refreshes results o
   assert.match(vm.taskSummary, /1\/1/)
   vm.$destroy()
 })
+
+test('overview keeps PHIS order and scores by ID without reading another body or analyzing a hidden selection', async t => {
+  const daily = { type: '日常病程记录', originalTitle: '06.10 08:45 日常病程记录', state: '已写' }
+  const documents = [
+    { ...daily, id: 'D1' },
+    { id: 'A', type: '入院记录', state: '草稿' },
+    { id: 'N', type: '首次护理记录单', state: '佐证' },
+    { ...daily, id: 'D2' }
+  ]
+  const row = { record: { documents }, reviewed: 2, expected: 3, draftCount: 1 }
+  const result = { issues: [], documentScores: [{ documentId: 'D2', score: 15 }, { documentId: 'D1', score: 17 }] }
+  t.mock.method(api, 'detail', async () => ({ row, result, checks: [{ documentId: 'D1' }, { documentId: 'D2' }] }))
+  t.mock.method(api, 'body', async (_, id) => 'text-' + id)
+  t.mock.method(api, 'analyze', async () => {})
+  const vm = new Vue({ ...record, propsData: { id: 'synthetic' } })
+  await flush()
+  vm.showOverview()
+  await vm.analyze()
+  assert.equal(vm.canAnalyze, false)
+  assert.equal(api.analyze.mock.callCount(), 0)
+  assert.equal(api.body.mock.callCount(), 1)
+  assert.deepEqual(vm.entries.map(e => [e.doc.id, e.tone, e.score?.score, e.courseNumber]), [
+    ['D1', 'reviewed', 17, 1], ['A', 'draft', undefined, undefined],
+    ['N', '', undefined, undefined], ['D2', 'reviewed', 15, 2]
+  ])
+  assert.equal(vm.entries.filter(e => e.tone === 'reviewed').length, row.reviewed)
+  await vm.choose(vm.entries[3].doc)
+  assert.equal(vm.overview, false)
+  assert.equal(vm.currentEntry.score.score, 15)
+  assert.equal(vm.body, 'text-D2')
+  assert.equal(vm.canAnalyze, true)
+  vm.$destroy()
+})
+
+test('folding document groups preserves selection and finding evidence reveals its group even during a search', async () => {
+  const titles = [
+    '入院记录', '首次病程记录', '基本生活活动能力（BADL）量表', '日常病程记录', '日常病程记录',
+    '06.09 08:45 主任医师查房记录', '其他合成单据', '出院小结', '首次护理记录单'
+  ]
+  const entries = titles.map((title, index) => ({ title, doc: { type: title, id: String(index) } }))
+  const vm = new Vue({ ...record.components.QcDocumentDirectory, propsData: { entries, activeId: '3' } })
+  vm.reveal()
+  assert.deepEqual(vm.groups.map(g => [g.name, g.items.map(e => e.doc.id)]), [
+    ['入院记录', ['0']], ['病程记录', ['1', '3', '4', '5']], ['出院记录', ['7']],
+    ['护理记录', ['8']], ['评估量表', ['2']], ['其他文书', ['6']]
+  ])
+  assert.equal(vm.isOpen('病程记录'), true)
+  vm.toggle('入院记录')
+  vm.toggle('病程记录')
+  assert.equal(vm.activeId, '3')
+  assert.equal(vm.isOpen('入院记录'), true)
+  assert.equal(vm.isOpen('病程记录'), false)
+  vm.query = 'badl'
+  await flush()
+  assert.deepEqual(vm.groups.map(g => g.name), ['评估量表'])
+  assert.equal(vm.isOpen('评估量表'), true)
+  vm.activeId = '4'
+  await flush()
+  assert.equal(vm.query, '')
+  assert.equal(vm.isOpen('病程记录'), true)
+  assert.equal(vm.groups.flatMap(g => g.items).length, entries.length)
+  vm.$destroy()
+})

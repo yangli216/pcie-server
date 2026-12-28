@@ -95,7 +95,7 @@ export default {
     <section class="page-section page-section--table" :aria-label="title">
       <div class="page-section__header">
         <h2 class="page-section__title">{{ title }}</h2>
-        <span class="page-section__meta">{{ simulated ? '模拟环境 · ' : '' }}仅供复核，不定级、不回写</span>
+        <strong v-if="simulated" class="ipqc-warn">模拟环境</strong>
       </div>
       <p class="qc-log-page__hint">仅显示本人的执行记录，按完成时间倒序排列。详情保留执行当时的结果。</p>
       <div v-if="error" role="alert">

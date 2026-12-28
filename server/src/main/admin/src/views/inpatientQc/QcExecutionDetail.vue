@@ -93,7 +93,7 @@ export default {
             <div class="emr-qc-page__panel-body" tabindex="0" aria-label="执行后整次结果">
               <div v-if="result" class="ipqc-note ipqc-bar">
                 <strong>试扣 {{ result.deductions }} 分</strong>
-                <span>覆盖 {{ result.reviewed }} / {{ result.expected }} 份</span>
+                <span>已覆盖 {{ result.reviewed }} 份</span>
                 <span>{{ result.unresolved }} 个问题</span>
                 <span>{{ result.pending }} 项待核实</span>
                 <span v-if="result.untested" class="ipqc-muted">{{ result.untested }} 条次未模拟</span>
