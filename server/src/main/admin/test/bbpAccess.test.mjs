@@ -8,7 +8,7 @@ const inpatient = 'INPATIENT_QC_REVIEWER'
 const analyst = 'ORG_ANALYST'
 const user = (...roles) => ({ authProvider: 'BBP', bbpOrgId: 'ORG', roles })
 const flush = () => new Promise(resolve => setImmediate(resolve))
-let server, access, router, app, login, users, auth, http
+let server, access, router, app, login, users, auth, http, pageLoad
 
 before(async () => {
   server = await createServer({
@@ -19,6 +19,7 @@ before(async () => {
   const load = async path => (await server.ssrLoadModule('/src/' + path)).default
   access = await server.ssrLoadModule('/src/utils/access.js')
   auth = await server.ssrLoadModule('/src/utils/auth.js')
+  pageLoad = await server.ssrLoadModule('/src/utils/pageLoad.js')
   router = await load('router/index.js')
   app = await load('App.vue')
   login = await load('views/LoginView.vue')
@@ -196,24 +197,91 @@ test('only an explicit local administrator switch changes the BBP endpoint and c
     return { token: 'test' }
   })
   Object.assign(vm.form, { username: 'bbp-test', password: 'sample', tenantId: 'T' })
-  vm.switchLogin()
+  vm.switchLogin(true)
   assert.equal(vm.bbpMode, true)
   vm.capabilities.localAdminEnabled = true
+  assert.equal(vm.loginLabel, '使用 BBP 登录')
+  vm.switchLogin(false)
+  assert.equal(vm.form.username, 'bbp-test')
   vm.submitForm()
-  vm.switchLogin()
+  vm.switchLogin(true)
   assert.equal(vm.bbpMode, true)
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(sent.map(x => x.path), ['/admin/api/auth/bbp/login'])
-  vm.switchLogin()
+  vm.switchLogin(true)
   assert.equal(vm.bbpMode, false)
+  assert.equal(vm.loginLabel, '使用本地管理员登录')
   assert.deepEqual(vm.form, { username: '', password: '', tenantId: 'T' })
   Object.assign(vm.form, { username: 'operator', password: 'local-test' })
   vm.submitForm()
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(sent[1], { path: '/admin/api/auth/login', body: { username: 'operator', password: 'local-test' } })
-  vm.switchLogin()
+  vm.switchLogin(false)
   assert.equal(vm.bbpMode, true)
   assert.equal(vm.form.password, '')
   vm.capabilities.mode = 'local'
   assert.equal(vm.canSwitchLogin, false)
+})
+
+function setupRecovery(route, href) {
+  const reloads = [], notices = [], history = []
+  let fail, navigated
+  window.location = { href, replace: url => reloads.push(url) }
+  window.history = { state: { key: 'test' }, replaceState: (...args) => history.push(args) }
+  window.addEventListener = (type, fn) => {
+    assert.equal(type, 'vite:preloadError')
+    fail = payload => fn({ payload })
+  }
+  pageLoad.installPageRecovery({
+    currentRoute: route,
+    afterEach: fn => { navigated = fn }
+  }, text => notices.push(text))
+  return { fail, navigated, reloads, notices, history }
+}
+
+test('an obsolete chunk after authentication reloads the entry once without a second login or a success toast', async t => {
+  const route = router.match('/login?redirect=%2Fusers')
+  const recovery = setupRecovery(route, 'https://example.test/admin/?v=old#/login?redirect=%2Fusers')
+  const error = new TypeError('Failed to fetch dynamically imported module')
+  let requests = 0
+  t.mock.method(http, 'post', async () => {
+    requests++
+    return { token: 'synthetic', user: user(reviewer, inpatient) }
+  })
+  const vm = {
+    ...login.methods, form: { username: 'synthetic', password: 'sample' },
+    $route: route, $message: { success: () => assert.fail('navigation failed') },
+    $router: { match: path => router.match(path), replace: async path => {
+      assert.equal(path, '/emr-qc')
+      recovery.fail(error)
+      recovery.fail(new Error('CSS'))
+      throw error
+    } }
+  }
+  await vm.submitBbpLogin()
+  assert.equal(requests, 1)
+  assert.equal(auth.getAdminToken(), 'synthetic')
+  assert.deepEqual(recovery.reloads, ['https://example.test/admin/?v=old&_pcie_reload=1#/login?redirect=%2Fusers'])
+  assert.deepEqual(recovery.notices, [])
+  assert.equal(pageLoad.isPreloadFailure(new Error('unrelated failure')), false)
+})
+
+test('initial page loads retry once and successful routing removes only the retry parameter', () => {
+  const route = { matched: [] }
+  const href = 'https://example.test/admin/index.html?lang=zh#/inpatient-qc'
+  const first = setupRecovery(route, href)
+  first.fail(new Error('old CSS'))
+  const second = setupRecovery(route, first.reloads[0])
+  second.fail(new Error('still missing'))
+  assert.deepEqual(second.reloads, [])
+  assert.match(second.notices[0], /刷新/)
+  second.navigated()
+  assert.deepEqual(second.history, [[{ key: 'test' }, '', href]])
+})
+
+test('a stale chunk never reloads a working view with potentially unsaved content', () => {
+  const recovery = setupRecovery(router.match('/emr-qc'), 'https://example.test/admin/#/emr-qc')
+  recovery.fail(new Error('unavailable module'))
+  assert.deepEqual(recovery.reloads, [])
+  assert.match(recovery.notices[0], /保存/)
 })

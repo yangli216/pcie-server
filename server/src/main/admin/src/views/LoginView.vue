@@ -24,7 +24,17 @@
           label-position="top"
           @submit.native.prevent="submitForm"
         >
-          <h2 class="form-title">{{ bbpMode ? 'BBP统一账号登录' : useLocalAdmin ? 'PCIE 本地管理员登录' : '管理员登录' }}</h2>
+          <h2 class="form-title">{{ canSwitchLogin ? '账号登录' : bbpMode ? 'BBP 统一账号登录' : '管理员登录' }}</h2>
+          <segmented-switch
+            v-if="canSwitchLogin"
+            class="login-switch"
+            role="group"
+            aria-label="登录方式"
+            :options="loginOptions"
+            :value="useLocalAdmin"
+            :disabled="submitting"
+            @input="switchLogin"
+          />
           <el-form-item v-if="bbpMode && tenantRequired" label="租户 ID" prop="tenantId">
             <el-input
               v-model.trim="form.tenantId"
@@ -38,7 +48,7 @@
               name="username"
               autocomplete="username"
               spellcheck="false"
-              placeholder="输入管理员账号…"
+              :placeholder="bbpMode ? '输入 BBP 统一账号…' : '输入 PCIE 本地管理员账号…'"
               @keyup.enter.native="submitForm"
             />
           </el-form-item>
@@ -54,13 +64,8 @@
             />
           </el-form-item>
           <el-button type="primary" class="submit-button" :loading="submitting" :disabled="!ready" @click="submitForm">
-            {{ submitting ? '登录中…' : '登录' }}
+            {{ submitting ? '登录中…' : loginLabel }}
           </el-button>
-          <div v-if="canSwitchLogin" class="login-switch">
-            <el-button type="text" :disabled="submitting" @click="switchLogin">
-              {{ useLocalAdmin ? '返回 BBP 统一账号登录' : '使用 PCIE 本地管理员登录' }}
-            </el-button>
-          </div>
         </el-form>
       </div>
     </section>
@@ -70,15 +75,22 @@
 <script>
 import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import http from '../api/http'
+import { SegmentedSwitch } from '../components/ui'
 import { defaultAdminLandingPath, resolveAdminRouteRedirect } from '../utils/access'
 import { setAdminAuth } from '../utils/auth'
+import { isPreloadFailure } from '../utils/pageLoad'
 
 export default {
+  components: { SegmentedSwitch },
   data() {
     return {
       submitting: false,
       ready: false,
       useLocalAdmin: false,
+      loginOptions: [
+        { value: false, label: 'BBP 统一账号' },
+        { value: true, label: 'PCIE 本地管理员' }
+      ],
       capabilities: { mode: 'local', bbpEnabled: false, tenantRequired: false, tenantId: '' },
       form: {
         username: '',
@@ -99,6 +111,10 @@ export default {
     bbpMode() {
       return this.capabilities.mode === 'bbp' && !(this.canSwitchLogin && this.useLocalAdmin)
     },
+    loginLabel() {
+      if (!this.canSwitchLogin) return '登录'
+      return this.bbpMode ? '使用 BBP 登录' : '使用本地管理员登录'
+    },
     tenantRequired() {
       return Boolean(this.capabilities.tenantRequired)
     }
@@ -115,9 +131,9 @@ export default {
     }
   },
   methods: {
-    switchLogin() {
-      if (!this.canSwitchLogin || this.submitting) return
-      this.useLocalAdmin = !this.useLocalAdmin
+    switchLogin(local) {
+      if (!this.canSwitchLogin || this.submitting || local === this.useLocalAdmin) return
+      this.useLocalAdmin = local
       this.form = { username: '', password: '', tenantId: this.capabilities.tenantId || '' }
       this.$refs.formRef.clearValidate()
     },
@@ -131,14 +147,15 @@ export default {
         expiresAt: data.expiresAt,
         user: currentUser
       })
-      this.$message.success('登录成功')
       const redirect = this.$route.query.redirect
       const requested = typeof redirect === 'string' && /^\/(?!\/)/.test(redirect)
         ? redirect : defaultAdminLandingPath(currentUser)
       const targetPath = resolveAdminRouteRedirect(this.$router.match(requested), currentUser) || requested
       try {
         await this.$router.replace(targetPath)
+        this.$message.success('登录成功')
       } catch (error) {
+        if (isPreloadFailure(error)) return
         const expectedRedirect = isNavigationFailure(error, NavigationFailureType.redirected)
         const duplicateNavigation = isNavigationFailure(error, NavigationFailureType.duplicated)
         if (!expectedRedirect && !duplicateNavigation) {
@@ -185,7 +202,22 @@ export default {
 </script>
 
 <style scoped>
-.login-switch { margin-top: 12px; text-align: center; }
+.login-switch {
+  display: flex;
+  height: 40px;
+  margin-bottom: 20px;
+}
+
+.login-switch ::v-deep button {
+  flex: 1;
+  font-size: 14px;
+  padding: 0 4px;
+}
+
+.login-switch ::v-deep button.active {
+  color: var(--color-primary);
+  box-shadow: 0 1px 3px rgba(27, 45, 55, 0.12);
+}
 .login-page {
   min-height: 100vh;
   display: grid;

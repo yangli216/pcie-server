@@ -5,6 +5,8 @@
       :key="option.value"
       type="button"
       :class="{ active: value === option.value }"
+      :aria-pressed="value === option.value ? 'true' : 'false'"
+      :disabled="disabled"
       @click="$emit('input', option.value)"
     >
       {{ option.label }}
@@ -16,6 +18,7 @@
 export default {
   name: 'SegmentedSwitch',
   props: {
+    disabled: Boolean,
     value: {
       type: [String, Number, Boolean],
       default: ''

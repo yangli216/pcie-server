@@ -108,7 +108,7 @@ BODY_SHA256
 - 例外：`GET /admin/api/auth/capabilities`、`POST /admin/api/auth/login`、`POST /admin/api/auth/bbp/login` 无需鉴权
 - `GET /admin/api/auth/me` 用于管理端恢复当前登录用户
 - `PUT /admin/api/auth/password` 用于当前管理员登录后修改自己的密码
-- 管理端页面默认由同一 Spring Boot 服务托管，入口为 `/admin/`
+- 管理端页面默认由同一 Spring Boot 服务托管。`GET /admin/` 和 `GET /admin/index.html` 返回同一份入口 HTML，响应带 `Cache-Control: no-store`。带内容摘要的 `/admin/assets/` 文件沿用静态资源策略。
 - 浏览器访问管理端时，默认采用同源调用；CORS 仅保留给本地独立调试使用
 
 ### 2.3 管理员密码维护

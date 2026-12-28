@@ -253,6 +253,7 @@ pcie-server/
 ### 4.4 管理端托管约定
 
 - 管理端页面由 Spring Boot 统一托管，默认访问入口为 `/admin/`
+- 两个 HTML 入口（`/admin/` 和 `/admin/index.html`）均禁止缓存，避免复用上次发布的脚本清单。Vite 报告异步模块加载失败时，首次路由或登录页可重载当前入口一次，保留原路由及已签发的登录态，不重发密码。入口查询标记在导航成功后移除。已进入业务页面时只提示用户保存内容后刷新。
 - 管理端构建产物输出到 `server/src/main/resources/static/admin`
 - `mvn -f server/pom.xml process-resources/test/package` 会在资源阶段自动执行管理端 `npm ci` 与 `npm run build`，确保 `/admin/index.html` 与静态资源进入后端类路径；`npm rebuild` 只重建已安装依赖，不编译当前管理端业务源码，不能替代 `npm run build`
 - Maven `test` 和 `package` 进入 `process-test-resources` 时复用已安装的依赖执行 `npm test`。管理端 Node 测试失败会中断构建，单独的 `process-resources` 不运行测试。
