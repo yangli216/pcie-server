@@ -65,7 +65,7 @@ class BbpQcLoginTest {
         mvc = MockMvcBuilders.standaloneSetup(controllers.toArray())
             .setControllerAdvice(new GlobalExceptionHandler())
             .setMessageConverters(new MappingJackson2HttpMessageConverter(json))
-            .addFilters(new AdminAuthFilter(tokens, json, new BbpStatisticsScope())).build();
+            .addFilters(new AdminAuthFilter(tokens, json, new BbpStatisticsScope(), mode)).build();
     }
 
     @AfterEach

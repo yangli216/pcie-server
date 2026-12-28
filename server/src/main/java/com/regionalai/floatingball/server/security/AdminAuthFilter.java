@@ -5,6 +5,7 @@ import com.regionalai.floatingball.server.common.api.ApiResponse;
 import com.regionalai.floatingball.server.common.util.RequestIdUtils;
 import com.regionalai.floatingball.server.modules.auth.dto.AdminCurrentUser;
 import com.regionalai.floatingball.server.modules.auth.bbp.BbpStatisticsScope;
+import com.regionalai.floatingball.server.modules.auth.config.AdminAuthMode;
 import com.regionalai.floatingball.server.modules.auth.service.AdminTokenService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,10 +27,13 @@ public class AdminAuthFilter extends OncePerRequestFilter {
     private final AdminTokenService adminTokenService;
     private final ObjectMapper objectMapper;
     private final BbpStatisticsScope statisticsScope;
+    private final AdminAuthMode authMode;
 
     public AdminAuthFilter(AdminTokenService adminTokenService,
                            ObjectMapper objectMapper,
-                           BbpStatisticsScope statisticsScope) {
+                           BbpStatisticsScope statisticsScope,
+                           AdminAuthMode authMode) {
+        this.authMode = authMode;
         this.adminTokenService = adminTokenService;
         this.objectMapper = objectMapper;
         this.statisticsScope = statisticsScope;
@@ -58,7 +62,8 @@ public class AdminAuthFilter extends OncePerRequestFilter {
 
         String token = authHeader.substring("Bearer ".length()).trim();
         AdminCurrentUser user = adminTokenService.parse(token);
-        if (user == null) {
+        if (user == null || (authMode.isBbp() && !"BBP".equals(user.getAuthProvider())
+                && !("LOCAL".equals(user.getAuthProvider()) && authMode.acceptsLocalAdmin(user.getCdUser(), user.getRoles())))) {
             log.warn("admin auth failed: invalid or expired token. uri={}", request.getRequestURI());
             writeUnauthorized(response, request, "管理员令牌无效或已过期");
             return;

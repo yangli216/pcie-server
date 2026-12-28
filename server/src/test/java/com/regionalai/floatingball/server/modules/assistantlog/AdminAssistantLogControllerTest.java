@@ -1,5 +1,7 @@
 package com.regionalai.floatingball.server.modules.assistantlog;
 
+import com.regionalai.floatingball.server.modules.auth.config.AdminAuthMode;
+import com.regionalai.floatingball.server.modules.auth.config.AdminSecurityProperties;
 import com.regionalai.floatingball.server.common.api.PageResponse;
 import com.regionalai.floatingball.server.modules.assistantlog.controller.AdminAssistantLogController;
 import com.regionalai.floatingball.server.modules.assistantlog.dto.*;
@@ -24,7 +26,7 @@ class AdminAssistantLogControllerTest {
         user.setAuthProvider("BBP"); user.setRoles(Collections.singletonList("ORG_ANALYST"));
         when(tokens.parse("analyst")).thenReturn(user);
         MockMvc protectedMvc = MockMvcBuilders.standaloneSetup(new AdminAssistantLogController(service))
-            .addFilters(new com.regionalai.floatingball.server.security.AdminAuthFilter(tokens, new com.fasterxml.jackson.databind.ObjectMapper(), new com.regionalai.floatingball.server.modules.auth.bbp.BbpStatisticsScope())).build();
+            .addFilters(new com.regionalai.floatingball.server.security.AdminAuthFilter(tokens, new com.fasterxml.jackson.databind.ObjectMapper(), new com.regionalai.floatingball.server.modules.auth.bbp.BbpStatisticsScope(), new AdminAuthMode(new AdminSecurityProperties()))).build();
         for (String suffix : new String[]{"", "/export", "/organizations", "/id"}) {
             protectedMvc.perform(get("/admin/api/medical-assistant-logs" + suffix)).andExpect(status().isUnauthorized());
             protectedMvc.perform(get("/admin/api/medical-assistant-logs" + suffix).header("Authorization", "Bearer analyst"))

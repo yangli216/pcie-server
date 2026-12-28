@@ -140,7 +140,7 @@ pcie-server/
 
 ### 3.1.1 BBP 统一账号认证边界
 
-1. `local` 模式保持现有本地账号密码认证；`bbp` 模式只接受 BBP 认证，不在 BBP 故障时静默回退本地密码。
+1. `local` 模式保持现有本地账号密码认证；`bbp` 模式默认只接受 BBP 认证。部署方可显式指定一个启用的本地系统管理员，独立校验本地密码并签发 LOCAL 令牌。切换入口必须由用户主动选择。关闭入口后拒绝本地令牌。
 2. BBP 登录页只提交账号、密码以及未固定时的租户 ID，不展示或接收 BBP 角色选择。服务端调用 `POST /logon/myRoles` 验证身份并获取候选身份，再根据 PCIE 授权自动选择仅用于建立 BBP 会话的候选角色调用 `GET /logon/myApps`，并要求响应 Cookie 中存在非空 `tk`。密码按 BBP 既有约定进行一次 MD5 摘要，服务端不保存 BBP 明文密码，`tk` 仅随原会话保存在服务进程内。
 3. BBP 负责验证账号身份，PCIE 通过 `c_ai_bbp_admin_grant` 按 `tenant_id + org_id + bbp_user_id + role_code` 管理普通 BBP 人员是否允许进入后台及其 PCIE 角色。当前可配置 `ORG_ADMIN`（机构权限管理员）、`ORG_ANALYST`（机构统计员）、`EMR_QC_REVIEWER`（门诊病历质控员）和 `INPATIENT_QC_REVIEWER`（住院病历质控员）；授权使用 BBP 稳定用户 ID，不依赖人员工号或登录名。普通 BBP 用户未命中启用授权时拒绝登录，不再回退本地 `c_ai_user/c_ai_user_role`；BBP `system` 账号仍自动使用 `tenantSystem` 身份并映射到本地 `admin`。
 4. 登录成功后的菜单不根据 BBP 应用菜单覆盖 PCIE 管理端菜单，由 PCIE 角色决定可见范围。`SYSTEM_ADMIN` 和既有管理角色保持原菜单；仅具备 `ORG_ANALYST` 的账号只显示“统计分析、辅诊功能、用户活跃度”，登录后落到“统计分析”。BBP 返回的角色只用于确认候选租户、机构和用户身份以及建立 BBP Cookie 会话，不能授予任何 PCIE 菜单或操作权限；PCIE 后台访问授权与 AI 使用权限均由 PCIE 管理，二者分别存储、不能相互推导。

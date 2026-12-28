@@ -24,7 +24,7 @@
           label-position="top"
           @submit.native.prevent="submitForm"
         >
-          <h2 class="form-title">{{ bbpMode ? 'BBP统一账号登录' : '管理员登录' }}</h2>
+          <h2 class="form-title">{{ bbpMode ? 'BBP统一账号登录' : useLocalAdmin ? 'PCIE 本地管理员登录' : '管理员登录' }}</h2>
           <el-form-item v-if="bbpMode && tenantRequired" label="租户 ID" prop="tenantId">
             <el-input
               v-model.trim="form.tenantId"
@@ -53,9 +53,14 @@
               @keyup.enter.native="submitForm"
             />
           </el-form-item>
-          <el-button type="primary" class="submit-button" :loading="submitting" @click="submitForm">
+          <el-button type="primary" class="submit-button" :loading="submitting" :disabled="!ready" @click="submitForm">
             {{ submitting ? '登录中…' : '登录' }}
           </el-button>
+          <div v-if="canSwitchLogin" class="login-switch">
+            <el-button type="text" :disabled="submitting" @click="switchLogin">
+              {{ useLocalAdmin ? '返回 BBP 统一账号登录' : '使用 PCIE 本地管理员登录' }}
+            </el-button>
+          </div>
         </el-form>
       </div>
     </section>
@@ -72,6 +77,8 @@ export default {
   data() {
     return {
       submitting: false,
+      ready: false,
+      useLocalAdmin: false,
       capabilities: { mode: 'local', bbpEnabled: false, tenantRequired: false, tenantId: '' },
       form: {
         username: '',
@@ -86,8 +93,11 @@ export default {
     }
   },
   computed: {
+    canSwitchLogin() {
+      return this.capabilities.mode === 'bbp' && this.capabilities.localAdminEnabled === true
+    },
     bbpMode() {
-      return this.capabilities.mode === 'bbp'
+      return this.capabilities.mode === 'bbp' && !(this.canSwitchLogin && this.useLocalAdmin)
     },
     tenantRequired() {
       return Boolean(this.capabilities.tenantRequired)
@@ -96,13 +106,21 @@ export default {
   async mounted() {
     try {
       const data = await http.get('/admin/api/auth/capabilities')
-      this.capabilities = data || this.capabilities
+      if (!data || !['bbp', 'local'].includes(data.mode)) throw new Error('读取登录配置失败')
+      this.capabilities = data
       this.form.tenantId = this.capabilities.tenantId || ''
+      this.ready = true
     } catch (error) {
       this.$message.error((error && error.message) || '读取登录配置失败')
     }
   },
   methods: {
+    switchLogin() {
+      if (!this.canSwitchLogin || this.submitting) return
+      this.useLocalAdmin = !this.useLocalAdmin
+      this.form = { username: '', password: '', tenantId: this.capabilities.tenantId || '' }
+      this.$refs.formRef.clearValidate()
+    },
     async completeLogin(data) {
       if (!data || !data.token) {
         throw new Error('登录响应缺少 token')
@@ -137,6 +155,7 @@ export default {
       await this.completeLogin(data)
     },
     submitForm() {
+      if (!this.ready || this.submitting) return
       this.$refs.formRef.validate(async valid => {
         if (!valid) {
           return
@@ -166,6 +185,7 @@ export default {
 </script>
 
 <style scoped>
+.login-switch { margin-top: 12px; text-align: center; }
 .login-page {
   min-height: 100vh;
   display: grid;

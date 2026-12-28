@@ -57,11 +57,14 @@ public class AdminAuthService {
     }
 
     public AdminLoginResponse login(AdminLoginRequest request) {
-        if (adminAuthMode.isBbp()) {
+        if (adminAuthMode.isBbp() && !adminAuthMode.isLocalAdminEnabled()) {
             throw new BusinessException("当前已启用 BBP 统一账号认证，请使用 BBP 登录入口");
         }
         if (request == null || !StringUtils.hasText(request.getUsername()) || !StringUtils.hasText(request.getPassword())) {
             throw new BusinessException("账号或密码不能为空");
+        }
+        if (adminAuthMode.isBbp() && !adminAuthMode.isConfiguredLocalAdmin(request.getUsername().trim())) {
+            throw new BusinessException("账号或密码错误");
         }
         AiUser user = aiUserMapper.selectOne(new LambdaQueryWrapper<AiUser>()
             .eq(AiUser::getCdUser, request.getUsername().trim())
@@ -72,8 +75,12 @@ public class AdminAuthService {
             throw new BusinessException("账号或密码错误");
         }
 
+        List<String> roles = findRoleCodesByUserId(user.getIdUser());
+        if (adminAuthMode.isBbp() && !adminAuthMode.acceptsLocalAdmin(user.getCdUser(), roles)) {
+            throw new BusinessException("账号或密码错误");
+        }
         log.info("admin login succeeded. username={}", user.getCdUser());
-        AdminCurrentUser currentUser = toCurrentUser(user, findRoleCodesByUserId(user.getIdUser()));
+        AdminCurrentUser currentUser = toCurrentUser(user, roles);
         currentUser.setAuthProvider("LOCAL");
         return adminTokenService.issue(currentUser);
     }

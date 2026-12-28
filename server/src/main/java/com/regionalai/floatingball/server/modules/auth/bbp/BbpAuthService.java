@@ -42,6 +42,7 @@ public class BbpAuthService {
         AdminAuthCapabilities result = new AdminAuthCapabilities();
         result.setMode(authMode.mode());
         result.setBbpEnabled(authMode.isBbp());
+        result.setLocalAdminEnabled(authMode.isLocalAdminEnabled());
         result.setTenantId(authMode.configuredTenantId());
         result.setTenantRequired(authMode.isBbp() && !StringUtils.hasText(result.getTenantId()));
         return result;

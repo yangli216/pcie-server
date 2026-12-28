@@ -1727,7 +1727,7 @@ productId 为视图药品 ID（最多 64 字符）。响应 data 包含列表条
 
 ### 5.1 POST `/admin/api/auth/login`
 
-用途：`local` 模式下使用 PCIE 本地密码登录。`bbp` 模式不会回退到此接口。
+用途：`local` 模式下使用 PCIE 本地密码登录。`bbp` 模式仅在 `localAdminEnabled=true` 时允许指定的本地系统管理员主动使用此接口，拒绝其他本地账号。成功后返回 `LOCAL` 身份。BBP 失败时不自动回退。
 
 请求：
 
@@ -1757,7 +1757,7 @@ productId 为视图药品 ID（最多 64 字符）。响应 data 包含列表条
 
 ### 5.1.1 GET `/admin/api/auth/capabilities`
 
-用途：登录页查询当前认证模式。无需管理端令牌。
+用途：登录页查询当前认证模式。无需管理端令牌。可选布尔值 `localAdminEnabled` 表示 BBP 模式额外提供指定本地系统管理员入口。缺省按关闭处理，不返回管理员账号。
 
 响应 `data`：
 
@@ -1765,6 +1765,7 @@ productId 为视图药品 ID（最多 64 字符）。响应 data 包含列表条
 {
   "mode": "bbp",
   "bbpEnabled": true,
+  "localAdminEnabled": false,
   "tenantRequired": false,
   "tenantId": "tenant-id"
 }

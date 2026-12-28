@@ -72,6 +72,7 @@ floating-ball:
         base-url: ${FB_ADMIN_BBP_BASE_URL:}
         tenant-id: ${FB_ADMIN_BBP_TENANT_ID:}
         system-login-name: ${FB_ADMIN_BBP_SYSTEM_LOGIN_NAME:system}
+        local-admin-username: ${FB_ADMIN_BBP_LOCAL_ADMIN_USERNAME:}
         system-local-username: ${FB_ADMIN_BBP_SYSTEM_LOCAL_USERNAME:admin}
         connect-timeout-ms: ${FB_ADMIN_BBP_CONNECT_TIMEOUT_MS:10000}
         read-timeout-ms: ${FB_ADMIN_BBP_READ_TIMEOUT_MS:30000}

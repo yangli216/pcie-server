@@ -1,4 +1,6 @@
 package com.regionalai.floatingball.server.modules.inpatientlog;
+import com.regionalai.floatingball.server.modules.auth.config.AdminAuthMode;
+import com.regionalai.floatingball.server.modules.auth.config.AdminSecurityProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.regionalai.floatingball.server.common.exception.GlobalExceptionHandler;
 import com.regionalai.floatingball.server.common.db.DatabaseDialect;
@@ -79,7 +81,7 @@ class InpatientLogControllerTest {
  }
  @Test void adminEndpointsRejectAnonymousAndStatisticsOnlyUsers() throws Exception {
   AdminTokenService tokens=mock(AdminTokenService.class);AdminCurrentUser analyst=new AdminCurrentUser();analyst.setAuthProvider("BBP");analyst.setRoles(Collections.singletonList("ORG_ANALYST"));when(tokens.parse("analyst")).thenReturn(analyst);
-  MockMvc mvc=MockMvcBuilders.standaloneSetup(new AdminInpatientLogController(service)).addFilters(new AdminAuthFilter(tokens,json,new BbpStatisticsScope())).build();
+  MockMvc mvc=MockMvcBuilders.standaloneSetup(new AdminInpatientLogController(service)).addFilters(new AdminAuthFilter(tokens,json,new BbpStatisticsScope(), new AdminAuthMode(new AdminSecurityProperties()))).build();
   for(String suffix:new String[]{"","/options","/export","/id"}){
    mvc.perform(get("/admin/api/inpatient-emr-logs"+suffix)).andExpect(status().isUnauthorized());
    mvc.perform(get("/admin/api/inpatient-emr-logs"+suffix).header("Authorization","Bearer analyst")).andExpect(status().isForbidden());

@@ -106,6 +106,51 @@ class AdminAuthServiceTest {
     }
 
     @Test
+    void bbpOnlyPermitsTheExplicitLocalAdministratorAndDoesNotCreateAPhisIdentity() {
+        AdminSecurityProperties properties = new AdminSecurityProperties();
+        properties.getAuth().setMode("bbp");
+        AdminAuthMode mode = new AdminAuthMode(properties);
+        AdminAuthService service = new AdminAuthService(aiUserMapper, aiUserRoleMapper, aiRoleMapper,
+            adminTokenService, new DatabaseDialect(DatabaseDialect.Kind.ORACLE), mode, bbpAdminAccessService);
+        AdminLoginRequest request = new AdminLoginRequest();
+        request.setUsername("operator");
+        request.setPassword("synthetic-password");
+        assertThrows(BusinessException.class, () -> service.login(request));
+        properties.getAuth().getBbp().setLocalAdminUsername("other");
+        assertThrows(BusinessException.class, () -> service.login(request));
+        verifyNoInteractions(aiUserMapper);
+        properties.getAuth().getBbp().setLocalAdminUsername("operator");
+        AiUser user = new AiUser();
+        user.setIdUser("test");
+        user.setCdUser("operator");
+        user.setFgActive("1");
+        user.setSdStatus("1");
+        user.setPasswordHash(PasswordUtils.sha256(request.getPassword()));
+        when(aiUserMapper.selectOne(any())).thenReturn(user);
+        AiRole role = new AiRole();
+        role.setIdRole("role");
+        role.setCdRole("ORG_ADMIN");
+        role.setFgActive("1");
+        role.setSdStatus("1");
+        AiUserRole mapping = new AiUserRole();
+        mapping.setIdRole("role");
+        when(aiUserRoleMapper.selectList(any())).thenReturn(Collections.singletonList(mapping));
+        when(aiRoleMapper.selectBatchIds(any())).thenReturn(Collections.singletonList(role));
+        assertThrows(BusinessException.class, () -> service.login(request));
+        role.setCdRole("SYSTEM_ADMIN");
+        AdminCurrentUser current = adminTokenService.parse(service.login(request).getToken());
+        assertEquals("LOCAL", current.getAuthProvider());
+        assertEquals(null, current.getAuthSessionId());
+        assertEquals(null, current.getBbpOrgId());
+        user.setSdStatus("0");
+        assertThrows(BusinessException.class, () -> service.login(request));
+        user.setSdStatus("1");
+        request.setPassword("wrong");
+        assertThrows(BusinessException.class, () -> service.login(request));
+        verifyNoInteractions(bbpAdminAccessService);
+    }
+
+    @Test
     void loginShouldRejectWrongPassword() {
         AiUser user = new AiUser();
         user.setCdUser("admin");

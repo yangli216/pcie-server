@@ -6,6 +6,7 @@ import lombok.Data;
 public class AdminAuthCapabilities {
     private String mode;
     private boolean bbpEnabled;
+    private boolean localAdminEnabled;
     private boolean tenantRequired;
     private String tenantId;
 }

@@ -1,5 +1,7 @@
 package com.regionalai.floatingball.server.security;
 
+import com.regionalai.floatingball.server.modules.auth.config.AdminAuthMode;
+import com.regionalai.floatingball.server.modules.auth.config.AdminSecurityProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.regionalai.floatingball.server.modules.auth.dto.AdminCurrentUser;
 import com.regionalai.floatingball.server.modules.auth.bbp.BbpStatisticsScope;
@@ -36,12 +38,34 @@ class AdminAuthFilterTest {
     @Mock
     private AdminTokenService adminTokenService;
 
+    private final AdminSecurityProperties properties = new AdminSecurityProperties();
     private MockMvc mockMvc;
+
+    @Test
+    void localTokenMustMatchTheCurrentBbpExceptionAndSystemRole() throws Exception {
+        properties.getAuth().setMode("bbp");
+        AdminCurrentUser local = new AdminCurrentUser();
+        local.setCdUser("operator");
+        local.setAuthProvider("LOCAL");
+        local.setRoles(Collections.singletonList("SYSTEM_ADMIN"));
+        when(adminTokenService.parse("local")).thenReturn(local);
+        String path = "/admin/api/stats/overview";
+        mockMvc.perform(get(path).header("Authorization", "Bearer local")).andExpect(status().isUnauthorized());
+        properties.getAuth().getBbp().setLocalAdminUsername("operator");
+        mockMvc.perform(get(path).header("Authorization", "Bearer local")).andExpect(status().isOk());
+        local.setRoles(Collections.singletonList("ORG_ADMIN"));
+        mockMvc.perform(get(path).header("Authorization", "Bearer local")).andExpect(status().isUnauthorized());
+        local.setRoles(Collections.singletonList("SYSTEM_ADMIN"));
+        properties.getAuth().getBbp().setLocalAdminUsername("different");
+        mockMvc.perform(get(path).header("Authorization", "Bearer local")).andExpect(status().isUnauthorized());
+        properties.getAuth().getBbp().setLocalAdminUsername("");
+        mockMvc.perform(get(path).header("Authorization", "Bearer local")).andExpect(status().isUnauthorized());
+    }
 
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(new ProtectedAdminController())
-            .addFilters(new AdminAuthFilter(adminTokenService, new ObjectMapper(), new BbpStatisticsScope()))
+            .addFilters(new AdminAuthFilter(adminTokenService, new ObjectMapper(), new BbpStatisticsScope(), new AdminAuthMode(properties)))
             .build();
     }
 

@@ -6,13 +6,16 @@
 
 | 环境变量 | 默认值 | 作用 |
 | --- | --- | --- |
-| `FB_ADMIN_AUTH_MODE` | `local` | `bbp` 使用统一账号，关闭本地密码登录。BBP 故障时不会自动切回 |
+| `FB_ADMIN_AUTH_MODE` | `local` | `bbp` 使用统一账号，默认关闭本地密码登录。BBP 故障时不会自动切回 |
+| `FB_ADMIN_BBP_LOCAL_ADMIN_USERNAME` | 空，入口关闭 | 仅在 BBP 模式下允许这一个已启用的本地系统管理员独立登录。填本地账号名，密码和角色仍使用现有库，清空重启即关闭 |
 | `FB_ADMIN_BBP_BASE_URL` | 空 | `bbp` 必填，使用本环境的 BBP 和 PHIS 共用网关基址，须符合服务端出站策略 |
 | `FB_ADMIN_BBP_TENANT_ID` | 空 | 可固定租户。未固定时登录者必填 |
 | `FB_ADMIN_BBP_SYSTEM_LOGIN_NAME` / `FB_ADMIN_BBP_SYSTEM_LOCAL_USERNAME` | `system` / `admin` | 仅 `tenantSystem` 身份映射到启用的本地管理员，沿用其后台角色 |
 | `FB_EMR_QC_ENABLED` / `FB_INPATIENT_QC_ENABLED` | 均为 `false` | 门诊及日志、真实住院分别启用。住院模拟 `FB_INPATIENT_QC_SIMULATION_ENABLED` 默认关闭，与真实住院互斥 |
 
 登录页通过 `/admin/api/auth/capabilities` 决定登录方式。登录使用 `/admin/api/auth/bbp/login`。服务端向 `myRoles` 请求候选身份，为普通账号匹配唯一获授权的租户、机构、用户，通过 `myApps` 建立一份会话。仅有住院质控权限（可兼任统计员）时，优先选择同一身份下名称含“住院”的 BBP 业务角色。没有该候选时，或同时拥有门诊权限时，沿用现有门诊优先的稳定顺序。BBP 的业务角色决定上游访问范围，PCIE 独立决定后台权限。住院查询仍需该会话具备 PHIS 住院读取权限，不能用其他身份补读。
+
+登录页默认选择 BBP。仅在实例配置独立入口时可手动切换为 PCIE 本地管理员。切换时清空账号和密码。服务端要求配置的账号名、库中启用的本地用户和有效 `SYSTEM_ADMIN` 角色同时匹配。签发 `LOCAL` 令牌，不携带 BBP 会话，不能访问 BBP 目录和真实病历。BBP 模式也会拒绝与当前本地入口设置不符的旧本地令牌。不创建账号，不重置密码，不把登录失败转交另一种认证方式。
 
 ## 授权与隔离
 
@@ -33,5 +36,5 @@
 ## 验收
 
 1. 合成回归覆盖统一登录、授权及撤销、页面和 API 权限、原会话、注销、机构隔离、两类质控及三方言角色定义。运行 `python3 scripts/check-governance.py` 和 `mvn -f server/pom.xml test`。
-2. 现场待验本环境基址、租户、系统管理员映射、授权表和目录。同一测试账号依次只授住院、追加门诊、撤销住院，每次重新登录，核对可见入口、可读取文书及跨机构拒绝。双授权时核对原 BBP 会话具备两类上游权限。确认登录切换后本地密码入口关闭。
+2. 现场待验本环境基址、租户、系统管理员映射、授权表和目录。同一测试账号依次只授住院、追加门诊、撤销住院，每次重新登录，核对可见入口、可读取文书及跨机构拒绝。双授权时核对原 BBP 会话具备两类上游权限。默认确认本地密码入口关闭。显式开启时验证指定管理员、非管理员拒绝、会话隔离和关闭后旧本地令牌失效。
 3. 现场分别验证 [门诊](outpatient-qc.md) 与 [住院](inpatient-qc.md) 的列表、正文和日志，核对同一会话的接口权限、`idOrg` 回显与网关 RPC 封装。住院按 `idAdsn → idHospital → idMedrecdoc` 获取单份 HTML。真实 AI、各数据库和医学复核另验。

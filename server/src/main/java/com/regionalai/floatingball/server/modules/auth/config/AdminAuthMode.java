@@ -6,6 +6,7 @@ import org.springframework.util.StringUtils;
 
 import javax.annotation.PostConstruct;
 import java.net.URI;
+import java.util.List;
 import java.util.Locale;
 
 @Component
@@ -38,6 +39,18 @@ public class AdminAuthMode {
 
     public boolean isBbp() {
         return BBP.equals(mode());
+    }
+
+    public boolean isLocalAdminEnabled() {
+        return isBbp() && StringUtils.hasText(bbpProperties().getLocalAdminUsername());
+    }
+
+    public boolean isConfiguredLocalAdmin(String username) {
+        return isLocalAdminEnabled() && bbpProperties().getLocalAdminUsername().trim().equals(username);
+    }
+
+    public boolean acceptsLocalAdmin(String username, List<String> roles) {
+        return isConfiguredLocalAdmin(username) && roles != null && roles.contains("SYSTEM_ADMIN");
     }
 
     public void requireBbp() {

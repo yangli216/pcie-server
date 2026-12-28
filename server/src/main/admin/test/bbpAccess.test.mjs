@@ -180,3 +180,40 @@ test('the user page grants and revokes the selected role only in the confirmed l
   await flush()
   assert.equal(calls.length, 4)
 })
+
+test('only an explicit local administrator switch changes the BBP endpoint and clears credentials', async t => {
+  const sent = []
+  const vm = {
+    ...login.data(), ...login.methods, ready: true,
+    capabilities: { mode: 'bbp', tenantId: 'T' },
+    $refs: { formRef: { clearValidate() {}, validate: fn => fn(true) } },
+    completeLogin: async () => {}, $message: { error() {} }
+  }
+  for (const [key, get] of Object.entries(login.computed)) Object.defineProperty(vm, key, { get })
+  t.mock.method(http, 'post', async (path, body) => {
+    sent.push({ path, body })
+    if (path.endsWith('/bbp/login')) throw new Error('test failure')
+    return { token: 'test' }
+  })
+  Object.assign(vm.form, { username: 'bbp-test', password: 'sample', tenantId: 'T' })
+  vm.switchLogin()
+  assert.equal(vm.bbpMode, true)
+  vm.capabilities.localAdminEnabled = true
+  vm.submitForm()
+  vm.switchLogin()
+  assert.equal(vm.bbpMode, true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(sent.map(x => x.path), ['/admin/api/auth/bbp/login'])
+  vm.switchLogin()
+  assert.equal(vm.bbpMode, false)
+  assert.deepEqual(vm.form, { username: '', password: '', tenantId: 'T' })
+  Object.assign(vm.form, { username: 'operator', password: 'local-test' })
+  vm.submitForm()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(sent[1], { path: '/admin/api/auth/login', body: { username: 'operator', password: 'local-test' } })
+  vm.switchLogin()
+  assert.equal(vm.bbpMode, true)
+  assert.equal(vm.form.password, '')
+  vm.capabilities.mode = 'local'
+  assert.equal(vm.canSwitchLogin, false)
+})

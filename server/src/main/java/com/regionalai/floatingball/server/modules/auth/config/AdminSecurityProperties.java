@@ -51,6 +51,7 @@ public class AdminSecurityProperties {
     public static class Bbp {
 
         private String baseUrl = "";
+        private String localAdminUsername = "";
         private String tenantId = "";
         private String systemLoginName = "system";
         private String systemLocalUsername = "admin";
@@ -71,6 +72,14 @@ public class AdminSecurityProperties {
 
         public void setTenantId(String tenantId) {
             this.tenantId = tenantId;
+        }
+
+        public String getLocalAdminUsername() {
+            return localAdminUsername;
+        }
+
+        public void setLocalAdminUsername(String localAdminUsername) {
+            this.localAdminUsername = localAdminUsername;
         }
 
         public String getSystemLoginName() {
