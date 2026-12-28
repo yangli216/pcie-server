@@ -5,12 +5,14 @@ import com.regionalai.floatingball.server.modules.knowledge.dto.DrugInstructionD
 import com.regionalai.floatingball.server.modules.knowledge.dto.DrugInstructionItem;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import java.util.List;
 import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Opt-in read-only smoke test against an explicitly configured external view. */
 @EnabledIfEnvironmentVariable(named = "FB_DRUG_INSTRUCTIONS_INTEGRATION", matches = "true")
+@EnabledIfSystemProperty(named = "pcie.integration", matches = "drug-instructions-mysql")
 class DrugInstructionMySqlIntegrationTest {
     @Test
     void readsActualViewWithProductionJdbcCode() throws Exception {

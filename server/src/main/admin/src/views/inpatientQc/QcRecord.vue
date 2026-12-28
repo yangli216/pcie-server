@@ -15,8 +15,9 @@
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
     <template v-if="detail">
       <div class="ipqc-bar ipqc-summary">
-        <status-pill :tone="result ? 'success' : 'muted'">{{ detail.row.status }}</status-pill>
-        覆盖 {{ detail.row.reviewed }} / {{ detail.row.expected }} 份
+        <status-pill :tone="detail.row.status === '已质控' ? 'success' : 'muted'">{{ detail.row.status }}</status-pill>
+        <span v-if="detail.row.expected">覆盖 {{ detail.row.reviewed }} / {{ detail.row.expected }} 份</span>
+        <span v-if="detail.row.draftCount" class="ipqc-warn">{{ detail.row.draftCount }} 份草稿仅供查阅，定稿后再评</span>
         <span v-if="record.separate" class="ipqc-warn">特殊住院，需另行核对评分标准</span>
         <template v-else-if="result">
           <span>修订 {{ detail.revision }}</span>
@@ -34,14 +35,14 @@
         <nav class="ipqc-nav" aria-label="本次住院文书">
           <h3>文书目录</h3>
           <button v-for="d in record.documents" :key="d.id" :class="{active: doc && doc.id === d.id}" @click="choose(d)">
-            <strong>{{ d.type }}</strong>
+            <strong>{{ d.originalTitle || d.type }}</strong>
             <span>{{ documentTime(d) }}</span>
             <span>{{ d.state }} · {{ state(d) }}</span>
           </button>
         </nav>
         <article v-if="doc" class="ipqc-pane">
           <div class="ipqc-bar">
-            <h3>{{ doc.type }}</h3>
+            <h3>{{ doc.originalTitle || doc.type }}</h3>
             <span class="ipqc-spacer" />
             <el-button v-if="canAnalyze" size="small" :disabled="running || detail.row.outdated" @click="analyze">
               {{ reviewed ? '单份重新质控' : '单份质控' }}
@@ -125,7 +126,7 @@ export default {
     reviewed() { return this.checks.length > 0 },
     projects() { return this.result ? this.result.projects.filter(p => this.checks.some(c => c.clause.startsWith(p.id + '.'))) : [] },
     offset() { return this.body.indexOf(this.highlight) },
-    canAnalyze() { return !!this.doc && !this.record.separate && !['佐证', '未写'].includes(this.doc.state) }
+    canAnalyze() { return !!this.doc && !this.record.separate && !['佐证', '未写', '草稿'].includes(this.doc.state) }
   },
   watch: { refresh: 'load', id: 'load' },
   created() { this.load() },
@@ -137,9 +138,10 @@ export default {
       return doc.titleTime ? '标题时间 ' + doc.titleTime : '无完成时间'
     },
     state(doc) {
+      if (!doc) return
       if ((this.detail.failedDocumentIds || []).includes(doc.id)) return '试评失败，可补评'
       if (doc.state === '佐证') return '仅供对照'
-      if (!doc) return
+      if (doc.state === '草稿') return '定稿后可评'
       if (doc.state === '未写') return '暂无正文'
       const count = this.issues.filter(x => !x.ignored && x.evidence.some(c => c.documentId === doc.id)).length
       if (count) return count + ' 个问题'
@@ -198,6 +200,7 @@ export default {
       finally { if (seq === this.sequence) this.reading = false }
     },
     async analyze() {
+      if (!this.canAnalyze || this.running || this.detail.row.outdated) return
       const doc = this.doc
       try {
         if (this.reviewed) await this.$confirm('将替换本份结论，涉及本份文书的复核决定将重新核对。', '单份重新质控')

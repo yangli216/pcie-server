@@ -27,6 +27,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import static org.mockito.Mockito.*;
@@ -43,6 +44,27 @@ final class InpatientQcLoopback implements AutoCloseable {
     volatile String changedBody = "";
     volatile boolean unavailable, empty, foreign;
     volatile String protocolFailure;
+    volatile boolean compareDischargeTitles, draftsOnly, draftDischarge;
+    final AtomicInteger attempts = new AtomicInteger();
+
+    // Simulate just the last millisecond of the first host window, keeping the actual HTTP transport.
+    void shortWindow() {
+        OutboundSecurityService nextWindow = new OutboundSecurityService(context.getBean(OutboundSecurityProperties.class));
+        OutboundSecurityService guard = spy(context.getBean(OutboundSecurityService.class));
+        doAnswer(call -> {
+            if (attempts.incrementAndGet() > 121) return nextWindow.acquireHttp(call.getArgument(0), call.getArgument(1));
+            try {
+                return call.callRealMethod();
+            } catch (OutboundSecurityService.RateLimitException exhausted) {
+                if (attempts.get() != 121 || exhausted.getRetryAfterMillis() <= 0) throw exhausted;
+                throw new OutboundSecurityService.RateLimitException(1);
+            }
+        }).when(guard).acquireHttp(anyString(), anyString());
+        org.springframework.test.util.ReflectionTestUtils.setField(context.getBean(PhisHttpTransport.class),
+            "outboundSecurityService", guard);
+    }
+
+    volatile int cohort;
 
     InpatientQcLoopback(InpatientQcFixture fixture) throws IOException {
         json = fixture.json;
@@ -124,7 +146,8 @@ final class InpatientQcLoopback implements AutoCloseable {
             JsonNode params = param.path("params");
             check(!params.has("idTet") && !params.has("idOrg") && !params.has("idPi"));
             List<String> ids = new ArrayList<>();
-            for (String id : new String[]{"STAY-10001", "STAY-10002"}) {
+            for (int row = 1; row <= (cohort > 0 ? cohort : 2); row++) {
+                String id = "STAY-" + (10000 + row);
                 if (!empty && (!params.has("idAdsn") || id.equals(params.path("idAdsn").asText()))) ids.add(id);
             }
             ObjectNode page = result.putObject("body").put("total", ids.size());
@@ -142,14 +165,18 @@ final class InpatientQcLoopback implements AutoCloseable {
         check("41".equals(param.path("idApp").asText()) && "SIM-TENANT".equals(param.path("idTet").asText()));
         if ("getLookMedList".equals(method)) {
             String stay = param.path("idHospital").asText();
-            check(stay.matches("STAY-1000[12]") && param.size() == 3);
+            check(stay.matches(cohort > 0 ? "STAY-10[0-9]{3}" : "STAY-1000[12]") && param.size() == 3);
             ArrayNode docs = result.putObject("body").put("code", 200).putArray("data");
             String[] types = {"01.01 09:00  入院记录", "01.01 09:05  首次病程记录", "01.01 09:10 日常病程记录",
                 "01.02 10:00 出院记录", "检验报告"};
+            if (compareDischargeTitles && "STAY-10002".equals(stay)) types[3] = "出院小结";
+            if (cohort > 0 && "STAY-10001".equals(stay)) return result;
+            String flag = draftsOnly ? "0" : compareDischargeTitles ? "2" : "1";
             for (int index = 0; index < types.length; index++) {
+                if (cohort > 0 && "STAY-10002".equals(stay) && index != 4) continue;
                 docs.addObject().put("idApp", "41").put("idTet", "SIM-TENANT").put("idOrg", "SIM-HIS")
                     .put("idPatient", "WIRE-PATIENT").put("idHospital", stay).put("naMed", types[index])
-                    .put("idMedrecdoc", stay + "-" + index).put("fgCheck", "1").put("titleTime", "2026-01-01 09:00:00");
+                    .put("idMedrecdoc", stay + "-" + index).put("fgCheck", draftDischarge && index == 3 ? "0" : flag).put("titleTime", "2026-01-01 09:00:00");
             }
             return result;
         }
@@ -166,7 +193,13 @@ final class InpatientQcLoopback implements AutoCloseable {
     }
 
     private JsonNode answer(JsonNode request) throws IOException {
-        check("synthetic-model".equals(request.path("model").asText()) && !request.path("stream").asBoolean());
+        check(model.getModel().equals(request.path("model").asText()) && !request.path("stream").asBoolean());
+        check(!request.path("enable_thinking").asBoolean(true));
+        if ("Qwen3-32B".equals(model.getModel())) {
+            check(!request.at("/chat_template_kwargs/enable_thinking").asBoolean(true));
+        } else {
+            check(!request.has("chat_template_kwargs"));
+        }
         String content = request.at("/messages/1/content").asText();
         for (String secret : new String[]{"合成患者甲", "ZY999001", "13812345678", "STAY-1000", "WIRE-PATIENT", "SIM-TENANT"}) {
             check(!content.contains(secret));

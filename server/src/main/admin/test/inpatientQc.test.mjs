@@ -246,3 +246,29 @@ test('each reviewer has a separate workbench and grants can be combined', () => 
     }
   }
 })
+
+test('drafts remain readable but only written documents can be analyzed', async t => {
+  const documents = [
+    { id: 'draft', type: '入院记录', state: '草稿' },
+    { id: 'written', type: '出院记录', originalTitle: '出院小结', state: '已写' }
+  ]
+  const row = { record: { stage: '已出院', documents }, canAnalyze: true, draftCount: 1 }
+  t.mock.method(api, 'detail', async () => ({ row, checks: [] }))
+  t.mock.method(api, 'body', async (_, id) => 'preview-' + id)
+  t.mock.method(api, 'analyze', async () => {})
+  const vm = new Vue({ ...record, propsData: { id: 'MIX' } })
+  await flush()
+  assert.equal(vm.body, 'preview-draft')
+  assert.equal(vm.canAnalyze, false)
+  assert.equal(vm.state(vm.doc), '定稿后可评')
+  await vm.analyze()
+  assert.equal(api.analyze.mock.callCount(), 0)
+  await vm.choose(documents[1])
+  assert.equal(vm.doc.originalTitle, '出院小结')
+  assert.equal(vm.canAnalyze, true)
+  assert.equal(workbench.methods.selectable(row), true)
+  assert.equal(workbench.methods.selectable({ ...row, canAnalyze: false }), false)
+  const options = workbench.data().options.find(filter => filter.key === 'status')
+  for (const status of ['暂无文书', '仅有佐证', '仅有草稿']) assert.ok(options.values.includes(status))
+  vm.$destroy()
+})

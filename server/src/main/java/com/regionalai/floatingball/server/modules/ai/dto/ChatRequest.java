@@ -1,5 +1,7 @@
 package com.regionalai.floatingball.server.modules.ai.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.Data;
 
 import javax.validation.constraints.NotEmpty;
@@ -27,4 +29,6 @@ public class ChatRequest {
     private Boolean stream;
     private Boolean enableSearch;
     private Double temperature;
+    @JsonProperty("response_format")
+    private ObjectNode responseFormat;
 }

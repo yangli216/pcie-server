@@ -22,11 +22,13 @@
 
 ## 验证
 
+本地按 [HARNESS](HARNESS.md#执行顺序) 选择验证范围。完整测试使用以下命令。
+
 ```bash
 mvn -f server/pom.xml test
 ```
 
-该命令会同时安装并构建内嵌管理端。
+该命令会安装、构建内嵌管理端，并在测试阶段运行管理端的 `npm test`。只改管理端时可按 [Harness](HARNESS.md#执行顺序) 选择对应文件。
 
 ## 药品说明书数据源
 
@@ -46,7 +48,7 @@ export FB_DRUG_INSTRUCTIONS_USERNAME='read_only_user'
 默认测试不依赖现场网络；在能够访问数据库的环境中，可以显式开启生产 JDBC 查询代码的只读集成测试（需已注入上述 JDBC URL、账号及密码）：
 
 ```bash
-FB_DRUG_INSTRUCTIONS_INTEGRATION=true mvn -f server/pom.xml -Dtest=DrugInstructionMySqlIntegrationTest test
+FB_DRUG_INSTRUCTIONS_INTEGRATION=true mvn -f server/pom.xml -Dpcie.integration=drug-instructions-mysql -Dtest=DrugInstructionMySqlIntegrationTest test
 ```
 
 本地无法直连时，允许先建立仅监听回环地址的 SSH 隧道，再将 JDBC URL 临时设置为 `jdbc:mysql://127.0.0.1:13306/ipharmacare_knowledge`。联调完成后关闭隧道，正式服务配置使用其实际能访问的数据库地址。萧山发布仍须使用 `scripts/publish-xiaoshan.sh`，本功能代码交付不等于现场已发布或启用。
@@ -70,7 +72,7 @@ FB_DRUG_INSTRUCTIONS_INTEGRATION=true mvn -f server/pom.xml -Dtest=DrugInstructi
 
 在目标部署目录维护权限 `600`、归运行用户所有的 `service.env`，使用受信任的 Bash 赋值语法保存 `FB_*` 私有配置。启动脚本会自动加载并导出，重新发布保留此文件；文件不得为符号链接，也不能覆盖固定目录、profile 和端口。药品说明书的四项 `FB_DRUG_INSTRUCTIONS_*` 配置可放在测试环境的该文件中。配置变更前另行备份，JAR 回滚不会回退此文件。脚本回归：`python3 scripts/test_publish_xiaoshan.py`。
 
-项目提供统一管理脚本 [manage-server.sh](file:///Users/yangl/IdeaProjects/floating-ball-server/scripts/manage-server.sh)：
+日常管理使用仓库内的 [manage-server.sh](scripts/manage-server.sh)。
 
 ```bash
 # 1. 快速构建前端并启动本地开发服务（前台运行，实时看日志，Ctrl+C 停止）

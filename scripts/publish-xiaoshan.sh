@@ -714,18 +714,31 @@ REMOTE_DEPLOY
   } > "${output}"
 }
 
+need_cmd git
+SOURCE_COMMIT="$(git -C "${PROJECT_ROOT}" rev-parse --verify HEAD)"
+assert_source() {
+  local current status
+  current="$(git -C "${PROJECT_ROOT}" rev-parse --verify HEAD)" || return 1
+  status="$(git -C "${PROJECT_ROOT}" status --porcelain=v1 --untracked-files=all --ignore-submodules=none)" || return 1
+  if [[ -n "${status}" || "${current}" != "${SOURCE_COMMIT}" ]]; then
+    echo "Publishing requires the same clean Git worktree throughout packaging." >&2
+    return 1
+  fi
+}
+assert_source
 need_cmd mvn
 need_cmd ssh
 need_cmd scp
 need_cmd jar
 need_cmd curl
 
-MAVEN_ARGS=(clean package)
+MAVEN_ARGS=(clean package "-Dpcie.source.commit=${SOURCE_COMMIT}")
 if [[ "${SKIP_TESTS}" == "1" ]]; then
   MAVEN_ARGS+=(-DskipTests)
 fi
 echo "Building server and current admin UI: mvn -f ${SERVER_DIR}/pom.xml ${MAVEN_ARGS[*]}"
 mvn -f "${SERVER_DIR}/pom.xml" "${MAVEN_ARGS[@]}"
+assert_source
 
 JAR_FILES=()
 while IFS= read -r packaged_jar; do
@@ -741,6 +754,12 @@ LOCAL_JAR="${JAR_FILES[0]}"
 LOCAL_JAR_ENTRIES="$(jar tf "${LOCAL_JAR}")"
 grep -Fqx "BOOT-INF/classes/application-${SPRING_PROFILE}.yml" <<< "${LOCAL_JAR_ENTRIES}"
 grep -Fqx 'BOOT-INF/classes/logback-spring.xml' <<< "${LOCAL_JAR_ENTRIES}"
+grep -Fqx 'BOOT-INF/classes/META-INF/build-info.properties' <<< "${LOCAL_JAR_ENTRIES}"
+need_cmd unzip
+if ! unzip -p "${LOCAL_JAR}" BOOT-INF/classes/META-INF/build-info.properties | grep -Fx "build.sourceCommit=${SOURCE_COMMIT}" > /dev/null; then
+  echo "Packaged JAR source fingerprint differs from Git HEAD." >&2
+  exit 1
+fi
 verify_admin_ui_resources "${LOCAL_JAR}" "${LOCAL_JAR_ENTRIES}"
 LOCAL_SHA256="$(sha256_file "${LOCAL_JAR}")"
 RELEASE_ID="$(date +%Y%m%d%H%M%S)-$$"

@@ -1,5 +1,8 @@
 package com.regionalai.floatingball.server.modules.userlog.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.regionalai.floatingball.server.common.db.DatabaseDialect;
 import com.regionalai.floatingball.server.common.exception.BusinessException;
@@ -10,6 +13,7 @@ import com.regionalai.floatingball.server.modules.device.entity.AiDevice;
 import com.regionalai.floatingball.server.modules.userlog.dto.UserConsultationLogRequest;
 import com.regionalai.floatingball.server.modules.userlog.entity.AiUserConsultationLog;
 import com.regionalai.floatingball.server.modules.userlog.mapper.AiUserConsultationLogMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -501,6 +505,7 @@ class UserConsultationLogServiceTest {
         log.setIdLog("LOG001");
         log.setFgActive("1");
         log.setConsultationId("CONSULT-001");
+        log.setIdOrg("ORG-A");
 
         AiOpLog opLog = new AiOpLog();
         opLog.setSdLogType("operation");
@@ -520,6 +525,31 @@ class UserConsultationLogServiceTest {
         assertEquals(1, timeline.size());
         assertEquals("智能问诊", timeline.get(0).getDisplayModule());
         assertEquals("完成智能问诊", timeline.get(0).getDisplayAction());
+
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiOpLog.class);
+        ArgumentCaptor<LambdaQueryWrapper<AiOpLog>> query = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(opLogMapper).selectList(query.capture());
+        LambdaQueryWrapper<AiOpLog> wrapper = query.getValue();
+        String sql = wrapper.getSqlSegment();
+        for (Map.Entry<String, Object> parameter : wrapper.getParamNameValuePairs().entrySet()) {
+            sql = sql.replace("#{ew.paramNameValuePairs." + parameter.getKey() + "}", String.valueOf(parameter.getValue()));
+        }
+        assertEquals("(fg_active = 1 AND id_org = ORG-A AND consultation_id = CONSULT-001) ORDER BY operation_time ASC", sql);
+    }
+
+    @Test
+    void timelineKeepsLegacyDetailButSkipsEventsWithUnprovenOwnership() {
+        AiUserConsultationLog log = new AiUserConsultationLog();
+        log.setFgActive("1");
+        log.setConsultationId("SHARED-VISIT");
+        log.setIdDevice("DEVICE-A");
+        when(mapper.selectById("LEGACY")).thenReturn(log);
+        assertEquals(log, service.detail("LEGACY"));
+        assertEquals(Collections.emptyList(), service.getTimeline("LEGACY"));
+
+        log.setIdOrg("   ");
+        assertEquals(Collections.emptyList(), service.getTimeline("LEGACY"));
+        verify(opLogMapper, never()).selectList(any());
     }
 
     @Test

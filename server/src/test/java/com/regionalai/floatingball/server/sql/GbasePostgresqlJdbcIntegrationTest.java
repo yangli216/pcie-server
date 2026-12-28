@@ -2,6 +2,7 @@ package com.regionalai.floatingball.server.sql;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
@@ -16,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Explicit, read-only product/driver check; no application context or business rows. */
 @EnabledIfEnvironmentVariable(named = "PCIE_GBASE_JDBC_TEST", matches = "true")
+@EnabledIfSystemProperty(named = "pcie.integration", matches = "gbase-postgresql")
 class GbasePostgresqlJdbcIntegrationTest {
     @Test
     void suppliedVendorDriverShouldIdentifyTheActualGbaseProduct() throws Exception {

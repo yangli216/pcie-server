@@ -172,12 +172,14 @@ class EmrQcAiClientTest {
         server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo("http://127.0.0.1:9999/chat/completions"))
             .andExpect(request -> {
                 JsonNode body = objectMapper.readTree(((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString());
+                assertEquals(false, body.path("enable_thinking").asBoolean(true));
+                assertEquals(false, body.at("/chat_template_kwargs/enable_thinking").asBoolean(true));
                 String system = body.path("messages").get(0).path("content").asText();
                 org.assertj.core.api.Assertions.assertThat(system).contains("不要求完全匹配PHIS", "现病史为空", "不是豁免条件", "无不适/无症状", "不得在findings再次报告", "deduction=1");
                 org.assertj.core.api.Assertions.assertThat(body.path("messages").get(1).path("content").asText()).contains("外阴不适1周").doesNotContain("<p>");
             }).andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(response.toString(), org.springframework.http.MediaType.APPLICATION_JSON));
         com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig config = new com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig();
-        config.setBaseUrl("http://127.0.0.1:9999"); config.setApiKey("synthetic-test-key"); config.setModel("fake");
+        config.setBaseUrl("http://127.0.0.1:9999"); config.setApiKey("synthetic-test-key"); config.setModel("local/Qwen3-32B");
         EmrQcAiClient.Result result = realClient.analyze(config, "主诉：阴道炎1周，要求配药\n现病史：外阴不适1周");
         server.verify();
         assertEquals(EmrQcChiefComplaintRules.DIAGNOSIS, result.getFindings().get(0).getRuleCode());
@@ -217,6 +219,7 @@ class EmrQcAiClientTest {
         server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo("http://127.0.0.1:9998/chat/completions"))
             .andExpect(request -> {
                 JsonNode body = objectMapper.readTree(((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString());
+                assertEquals(false, body.has("chat_template_kwargs"));
                 org.assertj.core.api.Assertions.assertThat(body.path("messages").get(0).path("content").asText())
                     .contains("取消‘报告已回’前置条件", "不区分接口导入或医生手填", "未开任何检验检查", "不强制逐项项目匹配", "待回报", "未回报", "不按13项累计", "deduction=5", "不设外送");
                 org.assertj.core.api.Assertions.assertThat(body.path("messages").get(1).path("content").asText()).contains("血常规").doesNotContain("<p>");

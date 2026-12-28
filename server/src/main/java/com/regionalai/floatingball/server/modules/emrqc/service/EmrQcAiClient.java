@@ -60,6 +60,9 @@ public class EmrQcAiClient {
         payload.put("stream", Boolean.FALSE);
         payload.put("temperature", 0.2);
         payload.put("enable_thinking", Boolean.FALSE);
+        if (config.usesQwen3Template()) {
+            payload.put("chat_template_kwargs", Collections.singletonMap("enable_thinking", false));
+        }
         OutboundSecurityService.OutboundCall call =
             outboundSecurityService.acquireHttp(endpoint, "AI病历质控");
 

@@ -32,6 +32,6 @@
 
 ## 验收
 
-1. 合成回归覆盖统一登录、授权及撤销、页面和 API 权限、原会话、注销、机构隔离、两类质控及三方言角色定义。运行 `mvn -f server/pom.xml test`。
+1. 合成回归覆盖统一登录、授权及撤销、页面和 API 权限、原会话、注销、机构隔离、两类质控及三方言角色定义。运行 `python3 scripts/check-governance.py` 和 `mvn -f server/pom.xml test`。
 2. 现场待验本环境基址、租户、系统管理员映射、授权表和目录。同一测试账号依次只授住院、追加门诊、撤销住院，每次重新登录，核对可见入口、可读取文书及跨机构拒绝。双授权时核对原 BBP 会话具备两类上游权限。确认登录切换后本地密码入口关闭。
 3. 现场分别验证 [门诊](outpatient-qc.md) 与 [住院](inpatient-qc.md) 的列表、正文和日志，核对同一会话的接口权限、`idOrg` 回显与网关 RPC 封装。住院按 `idAdsn → idHospital → idMedrecdoc` 获取单份 HTML。真实 AI、各数据库和医学复核另验。

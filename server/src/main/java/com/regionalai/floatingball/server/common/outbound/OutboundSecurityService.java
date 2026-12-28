@@ -65,6 +65,18 @@ public class OutboundSecurityService {
         return acquire(uri, operation);
     }
 
+    /** A local admission refusal. No request has been sent to the upstream. */
+    public static final class RateLimitException extends BusinessException {
+        private final long retryAfterMillis;
+
+        public RateLimitException(long retryAfterMillis) {
+            super("上游服务请求过于频繁，请稍后重试");
+            this.retryAfterMillis = Math.max(1L, Math.min(60000L, retryAfterMillis));
+        }
+
+        public long getRetryAfterMillis() { return retryAfterMillis; }
+    }
+
     private OutboundCall acquire(URI uri, String operation) {
         String host = normalizeHost(uri.getHost());
         HostState state = hostStates.computeIfAbsent(host, key -> new HostState());
@@ -83,7 +95,7 @@ public class OutboundSecurityService {
             }
             int limit = Math.max(1, properties.getRateLimitPerMinute());
             if (state.requestCount >= limit) {
-                throw new BusinessException("上游服务请求过于频繁，请稍后重试");
+                throw new RateLimitException(state.windowStartedAt + 60000L - now);
             }
             state.requestCount++;
         }

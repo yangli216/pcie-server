@@ -1,0 +1,4 @@
+# Cross-repository fixtures and schema are compared and verified as raw bytes.
+server/src/test/resources/fixtures/ai-runtime.fixture.json -text
+deploy/weknora/knowledge-retrieval.openapi.json -text
+docs/outpatient-emr-field-policy.v1.schema.json -text

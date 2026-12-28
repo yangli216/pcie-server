@@ -26,6 +26,8 @@ Provider 在供应商边界处理 v0.8.2 的整数匹配枚举，向桌面继续
 
 本项目不承接 PCIE 桌面端的本地 HIS 桥接，不替代桌面端 `api.md` 中的 `/api/consultation/*`。
 
+联合工作区的[全医慧助架构图目录](../pcie/docs/architecture/README.md)提供统一产品的华为云业务架构、拟部署技术架构和可编辑的 draw.io 源文件。
+
 品牌迁移只调整仓库、Maven 工程、管理端展示、Spring 服务名和新增构建产物。Java 基础包 `com.regionalai.floatingball.server`、`floating-ball.*` 配置键、`FB_*` 环境变量、数据库对象、审计编码及现有 `/data/floating-ball-server-*` 部署目录继续作为运行兼容标识保留。
 
 ## 2. 技术基线
@@ -253,6 +255,7 @@ pcie-server/
 - 管理端页面由 Spring Boot 统一托管，默认访问入口为 `/admin/`
 - 管理端构建产物输出到 `server/src/main/resources/static/admin`
 - `mvn -f server/pom.xml process-resources/test/package` 会在资源阶段自动执行管理端 `npm ci` 与 `npm run build`，确保 `/admin/index.html` 与静态资源进入后端类路径；`npm rebuild` 只重建已安装依赖，不编译当前管理端业务源码，不能替代 `npm run build`
+- Maven `test` 和 `package` 进入 `process-test-resources` 时复用已安装的依赖执行 `npm test`。管理端 Node 测试失败会中断构建，单独的 `process-resources` 不运行测试。
 - 管理端接口继续使用 `/admin/api/*`，但页面与接口默认同源，不再依赖独立部署
 - 如需单独前端调试，仍可在 `server/src/main/admin` 内运行 Vite dev server；此时后端 CORS 仅作为本地开发补充能力
 - 管理端请求错误统一由 `server/src/main/admin/src/api/http.js` 归一化：业务校验展示服务端友好 `message`，网络不可达、超时、5xx、非 JSON 响应等场景转换为可操作提示；存在 `requestId` 时带出请求 ID，避免把 Axios、HTTP statusText 或后端底层异常原样弹给管理员
@@ -317,11 +320,17 @@ pcie-server/
 
 ### 5.2 AI 代理链路
 
+文本 SSE 每次请求持有独立的上游连接及转发任务。保留既有 120 秒服务端总时限和出站门禁；完成、超时、发送失败、下游断连竞争时只结算一次并释放上游资源，排队中已结束的请求不再调用模型。下游取消/发送超时与上游模型失败分别归类，不因客户端断连惩罚上游熔断器。成功审计先于下游 `[DONE]`，失败审计异常不覆盖原始失败。断连只证明服务端观察到连接结束，不证明供应商已停止计算。生命周期验证必须使用本地真实连接验证释放，不能仅断言 Future 已标记取消。
+
+SSE 使用独立 Apache HttpClient 请求工厂，通过请求的 `abort()` 中止连接和读取；其他业务仍使用原 RestTemplate。连接、读取和连接池等待沿用 `floating-ball.ai.connect-timeout-ms` / `read-timeout-ms`（现有环境变量及配置入口不变），连接池上限 16，对应流线程默认上限，无持久化或新增环境开关；禁止自动重试和重定向。取消上下文仅在线程执行该次请求时绑定，不污染后续任务。
+
 1. 客户端调用 `POST /v1/ai/chat`
 2. 服务端通过 `deviceToken` 找到设备所属机构/区域
 3. 按优先级查找 AI 配置
 4. 转发到上游 OpenAI 兼容接口
 5. 把非流式 JSON 或 SSE 流式结果回传给客户端
+
+设备通过签名的聊天请求按次指定 OpenAI 兼容的 `response_format`。普通和 SSE 使用同一个上游请求构造器；客户端省略时沿用服务商的默认输出方式。可用格式、Schema 示例和校验边界见 [AI 聊天代理接口](API.md#41-post-v1aichat)。
 
 审查模型补充约束：
 
@@ -666,6 +675,8 @@ GaussDB/openGauss 初始化：
 8. 门诊模板历史解析表的存量库使用各数据库目录下 `update_outpatient_emr_template_snapshot.sql`，只重建唯一索引为 `id_org + template_id + template_hash`，不修改或删除业务记录；执行窗口必须暂停模板快照登记。新建 Oracle/GaussDB 库直接由 `init.sql` 获得相同约束，达梦继续使用 Oracle 兼容基线加定向脚本。
 
 ## 9. 单体部署约定
+
+Maven 在初始化记录 Git 来源，`prepare-package` 仅允许同一干净工作树并将提交写入 JAR 内的 `build.sourceCommit`。打包使用 Git 和 Python 3。Maven 参数 `pcie.source.commit` 默认 `unknown`，打包自动核实实际提交，发布入口可传入期望提交。日常 `mvn test` 允许混合工作树。服务端启动首行输出该来源，签名 bootstrap 在已知时提供摘要。元数据只用于诊断。
 
 本轮管理端改造采用“单体托管，不重写页面”的策略：
 

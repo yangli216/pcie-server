@@ -1,5 +1,6 @@
 package com.regionalai.floatingball.server.modules.config.service;
 
+import com.regionalai.floatingball.server.common.config.BuildIdentity;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -68,6 +69,7 @@ public class ConfigService {
     public BootstrapVO buildBootstrap(AiDevice device) {
         ResolvedAiConfig resolved = resolveByDevice(device);
         BootstrapVO vo = new BootstrapVO();
+        vo.setServerCommit(BuildIdentity.sourceCommit());
 
         BootstrapVO.LlmConfig llm = new BootstrapVO.LlmConfig();
         llm.setModel(resolved.getModel());

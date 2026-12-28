@@ -336,6 +336,7 @@ public class EmrQcTaskService {
 
     private String errorMessage(String code) {
         if ("EMR-PHIS-SESSION".equals(code)) return "PHIS 会话已失效，请重新登录后台";
+        if ("EMR-QC-NO-CONTENT".equals(code)) return "暂无可质控的病历章节，请核对 PHIS 原文";
         if ("EMR-PHIS-UNAVAILABLE".equals(code)) return "无法读取或核对 PHIS 病历，请重新查询";
         if ("EMR-QC-CONFLICT".equals(code)) return "病历在分析期间已更新，请重新查询后质控";
         if ("EMR-RECORD-NOT-FOUND".equals(code)) return "病历不存在或不在当前查询范围内";

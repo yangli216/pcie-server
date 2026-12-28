@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.regionalai.floatingball.server.common.api.PageResponse;
 import com.regionalai.floatingball.server.common.exception.BusinessException;
 import com.regionalai.floatingball.server.common.exception.ServiceUnavailableException;
+import com.regionalai.floatingball.server.common.outbound.OutboundSecurityService.RateLimitException;
 import com.regionalai.floatingball.server.modules.auth.bbp.BbpCookieJar;
 import com.regionalai.floatingball.server.modules.auth.bbp.BbpSessionRegistry;
 import com.regionalai.floatingball.server.modules.inpatientqc.QcAccess.Scope;
@@ -54,13 +55,28 @@ class PhisQcSource implements QcSource {
         this.connection = connection;
     }
 
+    // Only retry local admission to the host budget, never replay an upstream response or error.
+    private JsonNode read(Scope scope, Function<Connection, JsonNode> request) {
+        try {
+            return request.apply(connection.apply(scope));
+        } catch (RateLimitException busy) {
+            try {
+                Thread.sleep(busy.getRetryAfterMillis());
+            } catch (InterruptedException cancelled) {
+                Thread.currentThread().interrupt();
+                throw new BusinessException("住院查询已中断，请重新查询");
+            }
+            return request.apply(connection.apply(scope));
+        }
+    }
+
     @Override
     public PageResponse<Admission> page(Scope scope, Search query) {
         long start = (query.getCurrent() - 1L) * query.getSize();
         if (start > Integer.MAX_VALUE) throw new BusinessException("请核对住院查询页码");
+        JsonNode page = read(scope, session -> client.queryHosVisitHistory(session.cookies, (int) start,
+            query.getSize(), query.getFrom(), query.getTo(), query.getName(), query.getInpatientNo(), null));
         Connection c = connection.apply(scope);
-        JsonNode page = client.queryHosVisitHistory(c.cookies, (int) start, query.getSize(),
-            query.getFrom(), query.getTo(), query.getName(), query.getInpatientNo(), null);
         int total = page.get("total").intValue();
         JsonNode items = page.get("items");
         if (items.size() != Math.min(query.getSize(), Math.max(0, total - start))) throw incomplete();
@@ -112,8 +128,9 @@ class PhisQcSource implements QcSource {
     @Override
     public Admission directory(Scope scope, String id) {
         if (!StringUtils.hasText(id)) throw new BusinessException("请指定本次住院");
+        JsonNode page = read(scope, session -> client.queryHosVisitHistory(session.cookies, 0, 1,
+            null, null, null, null, id));
         Connection c = connection.apply(scope);
-        JsonNode page = client.queryHosVisitHistory(c.cookies, 0, 1, null, null, null, null, id);
         int total = page.get("total").intValue();
         JsonNode items = page.get("items");
         if (total == 0 && items.isEmpty()) throw new BusinessException("未找到本机构住院记录");
@@ -124,9 +141,9 @@ class PhisQcSource implements QcSource {
 
     @Override
     public Admission withDirectory(Scope scope, Admission record) {
-        Connection c = connection.apply(scope);
         String id = record.getAdmissionId();
-        JsonNode rows = client.getLookMedList(c.cookies, c.tenant, id);
+        JsonNode rows = read(scope, session -> client.getLookMedList(session.cookies, session.tenant, id));
+        Connection c = connection.apply(scope);
         String patient = record.getPatientId();
         Set<String> ids = new HashSet<>();
         List<Document> docs = new ArrayList<>();
@@ -145,7 +162,7 @@ class PhisQcSource implements QcSource {
                 || "日常病程记录".equals(type) || "出院记录".equals(type);
             String state = !inScope ? "佐证" : "0".equals(field(row, "fgCheck")) ? "草稿" : "已写";
             // titleTime is not a completion time. No upstream version is required.
-            docs.add(new Document(key, inScope ? type : title, null,
+            docs.add(new Document(key, inScope ? type : title, title, null,
                 field(row, "titleTime"), state, null, key, fingerprint(row)));
         }
         return record.withDocuments(docs, patient, separate);
@@ -162,6 +179,7 @@ class PhisQcSource implements QcSource {
                 return title;
             }
         }
+        if ("出院小结".equals(title)) return "出院记录";
         return "首次病程录".equals(title) ? "首次病程记录" : title;
     }
 
@@ -194,8 +212,8 @@ class PhisQcSource implements QcSource {
     }
 
     String preview(Scope scope, Admission record, Document doc) {
+        JsonNode data = read(scope, session -> client.getMedContentLook(session.cookies, session.tenant, doc.getSourceId()));
         Connection c = connection.apply(scope);
-        JsonNode data = client.getMedContentLook(c.cookies, c.tenant, doc.getSourceId());
         verifyScope(data, c.tenant, c.hisOrgId);
         checkPatient(record.getPatientId(), data);
         checkEcho(data, "idHospital", record.getAdmissionId());

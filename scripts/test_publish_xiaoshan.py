@@ -16,7 +16,7 @@ import unittest
 
 SCRIPT = Path(__file__).with_name('publish-xiaoshan.sh')
 SOURCE = SCRIPT.read_text()
-FUNCTIONS = SOURCE[SOURCE.index('run_expect() {'):SOURCE.index('\nneed_cmd mvn')]
+FUNCTIONS = SOURCE[SOURCE.index('run_expect() {'):SOURCE.index('\nneed_cmd git')]
 
 
 class PublishTest(unittest.TestCase):

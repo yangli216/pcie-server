@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.regionalai.floatingball.server.common.exception.BusinessException;
 import com.regionalai.floatingball.server.common.outbound.OutboundSecurityService;
 import com.regionalai.floatingball.server.common.outbound.OutboundSecurityService.OutboundCall;
+import com.regionalai.floatingball.server.common.outbound.CancellableStreamingRequestFactory;
 import com.regionalai.floatingball.server.modules.ai.dto.ChatRequest;
 import com.regionalai.floatingball.server.modules.ai.dto.SpeechRequest;
 import com.regionalai.floatingball.server.modules.audit.service.AuditService;
@@ -12,6 +13,7 @@ import com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig;
 import com.regionalai.floatingball.server.modules.config.service.ConfigService;
 import com.regionalai.floatingball.server.modules.device.entity.AiDevice;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ByteArrayResource;
@@ -60,6 +62,7 @@ public class AiProxyService {
     private final ConfigService configService;
     private final AuditService auditService;
     private final RestTemplate restTemplate;
+    private final RestTemplate streamingRestTemplate;
     private final ObjectMapper objectMapper;
     private final OutboundSecurityService outboundSecurityService;
     private final Executor aiStreamExecutor;
@@ -70,9 +73,18 @@ public class AiProxyService {
                           ObjectMapper objectMapper,
                           OutboundSecurityService outboundSecurityService,
                           @Qualifier("aiStreamExecutor") Executor aiStreamExecutor) {
+        this(configService, auditService, restTemplate, objectMapper, outboundSecurityService, aiStreamExecutor, restTemplate);
+    }
+
+    @Autowired
+    public AiProxyService(ConfigService configService, AuditService auditService, RestTemplate restTemplate,
+                          ObjectMapper objectMapper, OutboundSecurityService outboundSecurityService,
+                          @Qualifier("aiStreamExecutor") Executor aiStreamExecutor,
+                          @Qualifier("aiStreamingRestTemplate") RestTemplate streamingRestTemplate) {
         this.configService = configService;
         this.auditService = auditService;
         this.restTemplate = restTemplate;
+        this.streamingRestTemplate = streamingRestTemplate;
         this.objectMapper = objectMapper;
         this.outboundSecurityService = outboundSecurityService;
         this.aiStreamExecutor = aiStreamExecutor;
@@ -231,7 +243,7 @@ public class AiProxyService {
             Boolean.FALSE,
             temperature,
             upstreamConfig.isEnableThinking(),
-            shouldEnableWebSearch(request)
+            request
         );
         OutboundCall outboundCall = null;
 
@@ -356,171 +368,144 @@ public class AiProxyService {
     }
 
     public SseEmitter chatStream(AiDevice device, ChatRequest request) {
-        UpstreamChatConfig upstreamConfig = resolveChatConfig(device, request);
+        UpstreamChatConfig config = resolveChatConfig(device, request);
         SseEmitter emitter = new SseEmitter(120000L);
         AiCallTiming timing = AiCallTiming.start();
+        Map<String, Object> payload = buildChatPayload(config.getBaseUrl(), config.getModel(), request.getMessages(),
+            Boolean.TRUE, request.getTemperature(), config.isEnableThinking(), request);
+        StringBuffer text = new StringBuffer();
+        AiStreamLifecycle lifecycle = new AiStreamLifecycle(emitter, aiStreamExecutor,
+            kind -> saveStreamFailure(device, request, config, payload, text.toString(),
+                "AI流式请求已结束（" + kind + "）", kind, timing));
         try {
-            aiStreamExecutor.execute(() -> streamChat(device, request, upstreamConfig, emitter, timing));
-        } catch (RejectedExecutionException ex) {
-            log.warn("ai chat stream rejected by bounded executor. model={}", upstreamConfig.getModel());
-            String errorMessage = "AI流式请求过多，请稍后重试";
-            auditService.saveSystemLog(
-                device,
-                "ai_proxy",
-                "ai",
-                resolveChatAuditAction(request, "chat_stream"),
-                buildChatLogPayload(request, upstreamConfig, Collections.<String, Object>emptyMap(), null, errorMessage, null, "chat_stream", timing),
-                false
-            );
-            sendErrorFrame(emitter, errorMessage);
+            lifecycle.submit(() -> streamChat(device, request, config, emitter, timing, payload, text, lifecycle));
+        } catch (RejectedExecutionException error) {
+            if (lifecycle.claimTerminal()) {
+                saveStreamFailure(device, request, config, payload, "", "AI流式请求过多，请稍后重试", "capacity", timing);
+                sendErrorFrame(emitter, "AI流式请求过多，请稍后重试");
+                lifecycle.release();
+            }
         }
         return emitter;
     }
 
-    private void streamChat(AiDevice device,
-                            ChatRequest request,
-                            UpstreamChatConfig upstreamConfig,
-                            SseEmitter emitter,
-                            AiCallTiming timing) {
-        log.info("ai chat stream request. model={}, baseUrl={}", upstreamConfig.getModel(), upstreamConfig.getBaseUrl());
-        Map<String, Object> payload = buildChatPayload(
-            upstreamConfig.getBaseUrl(),
-            upstreamConfig.getModel(),
-            request.getMessages(),
-            Boolean.TRUE,
-            request.getTemperature(),
-            upstreamConfig.isEnableThinking(),
-            shouldEnableWebSearch(request)
-        );
-
-        StringBuilder responseTextBuilder = new StringBuilder();
-        OutboundCall outboundCall = null;
+    private void saveStreamFailure(AiDevice device, ChatRequest request, UpstreamChatConfig config,
+                                   Map<String, Object> payload, String text, String message, String kind, AiCallTiming timing) {
         try {
-            outboundCall = outboundSecurityService.acquireHttp(upstreamConfig.getBaseUrl() + "/chat/completions", "ai-chat-stream");
-            final OutboundCall activeOutboundCall = outboundCall;
-            restTemplate.execute(
-                activeOutboundCall.getUrl(),
-                HttpMethod.POST,
-                requestCallback -> {
-                    requestCallback.getHeaders().setContentType(MediaType.APPLICATION_JSON);
-                    requestCallback.getHeaders().setAccept(Collections.singletonList(MediaType.TEXT_EVENT_STREAM));
-                    requestCallback.getHeaders().setBearerAuth(upstreamConfig.getApiKey());
-                    objectMapper.writeValue(requestCallback.getBody(), payload);
-                },
-                response -> {
-                    StreamForwardResult result = forwardSseBody(response.getBody(), emitter, responseTextBuilder, timing);
-                    log.info("ai chat stream completed. model={}, responseLength={}, firstTokenMs={}, durationMs={}",
-                        upstreamConfig.getModel(), result.responseText.length(), timing.getFirstTokenMs(), timing.durationMs());
-                    activeOutboundCall.success();
-                    auditService.saveSystemLog(
-                        device,
-                        "ai_proxy",
-                        "ai",
-                        resolveChatAuditAction(request, "chat_stream"),
-                        buildChatLogPayload(request, upstreamConfig, payload, result.responseText, result.errorMessage, null, "chat_stream", timing),
-                        !StringUtils.hasText(result.errorMessage)
-                    );
-                    return null;
-                }
-            );
-        } catch (HttpStatusCodeException ex) {
-            markOutboundFailure(outboundCall, ex);
-            String errorMessage = buildUpstreamErrorMessage("AI", ex);
-            log.error("ai chat stream upstream error. model={}, status={}", upstreamConfig.getModel(), ex.getStatusCode());
-            auditService.saveSystemLog(
-                device,
-                "ai_proxy",
-                "ai",
-                resolveChatAuditAction(request, "chat_stream"),
-                buildChatLogPayload(request, upstreamConfig, payload, responseTextBuilder.toString(), errorMessage, ex.getResponseBodyAsString(), "chat_stream", timing),
-                false
-            );
-            sendErrorFrame(emitter, errorMessage);
-        } catch (ResourceAccessException ex) {
-            markOutboundFailure(outboundCall, ex);
-            String errorMessage = buildUpstreamRequestErrorMessage("AI", ex);
-            log.error("ai chat stream upstream unreachable. model={}, error={}", upstreamConfig.getModel(), ex.getMessage());
-            auditService.saveSystemLog(
-                device,
-                "ai_proxy",
-                "ai",
-                resolveChatAuditAction(request, "chat_stream"),
-                buildChatLogPayload(request, upstreamConfig, payload, responseTextBuilder.toString(), errorMessage, null, "chat_stream", timing),
-                false
-            );
-            sendErrorFrame(emitter, errorMessage);
-        } catch (BusinessException ex) {
-            markOutboundFailure(outboundCall, ex);
-            log.warn("ai chat stream business rejected. model={}, error={}", upstreamConfig.getModel(), ex.getMessage());
-            auditService.saveSystemLog(
-                device,
-                "ai_proxy",
-                "ai",
-                resolveChatAuditAction(request, "chat_stream"),
-                buildChatLogPayload(request, upstreamConfig, payload, responseTextBuilder.toString(), ex.getMessage(), null, "chat_stream", timing),
-                false
-            );
-            sendErrorFrame(emitter, ex.getMessage());
-        } catch (Exception ex) {
-            markOutboundFailure(outboundCall, ex);
-            String errorMessage = "AI流式响应封装失败：" + (StringUtils.hasText(ex.getMessage()) ? ex.getMessage() : "未知异常");
-            log.error("ai chat stream internal error. model={}, error={}", upstreamConfig.getModel(), ex.getMessage());
-            auditService.saveSystemLog(
-                device,
-                "ai_proxy",
-                "ai",
-                resolveChatAuditAction(request, "chat_stream"),
-                buildChatLogPayload(request, upstreamConfig, payload, responseTextBuilder.toString(), errorMessage, null, "chat_stream", timing),
-                false
-            );
-            sendErrorFrame(emitter, errorMessage);
+            Map<String, Object> audit = buildChatLogPayload(request, config, payload, text, message, null, "chat_stream", timing);
+            audit.put("failureKind", kind);
+            auditService.saveSystemLog(device, "ai_proxy", "ai", resolveChatAuditAction(request, "chat_stream"), audit, false);
+        } catch (Exception auditFailure) {
+            log.error("ai stream failure audit failed. kind={}", kind, auditFailure);
         }
     }
 
-    private StreamForwardResult forwardSseBody(InputStream bodyStream,
-                                               SseEmitter emitter,
-                                               StringBuilder responseTextBuilder,
-                                               AiCallTiming timing) throws IOException {
-        if (bodyStream == null) {
-            throw new BusinessException("AI 流式响应为空");
-        }
+    private void streamChat(AiDevice device, ChatRequest request, UpstreamChatConfig config,
+                            SseEmitter emitter, AiCallTiming timing, Map<String, Object> payload,
+                            StringBuffer text, AiStreamLifecycle lifecycle) {
+        OutboundCall outbound = null;
+        try (AutoCloseable binding = CancellableStreamingRequestFactory.bind(lifecycle.connection)) {
+            lifecycle.checkActive();
+            outbound = outboundSecurityService.acquireHttp(config.getBaseUrl() + "/chat/completions", "ai-chat-stream");
+            final OutboundCall active = outbound;
+            streamingRestTemplate.execute(active.getUrl(), HttpMethod.POST, callback -> {
+                lifecycle.checkActive();
+                callback.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+                callback.getHeaders().setAccept(Collections.singletonList(MediaType.TEXT_EVENT_STREAM));
+                callback.getHeaders().setBearerAuth(config.getApiKey());
+                objectMapper.writeValue(callback.getBody(), payload);
+            }, response -> {
+                lifecycle.checkActive();
+                MediaType type = response.getHeaders().getContentType();
+                if (type == null || !MediaType.TEXT_EVENT_STREAM.isCompatibleWith(type)) throw new BusinessException("AI返回了非流式响应");
+                // Abort before RestTemplate closes/drains the response entity. A provider
+                // may keep the TCP connection open after DONE or a malformed frame.
+                try { forwardSseBody(response.getBody(), lifecycle, text, timing); }
+                finally { lifecycle.release(); }
+                if (!lifecycle.claimTerminal()) return null;
+                // Audit is part of success. Do not send DONE, retry the model, or penalize
+                // a healthy upstream when local persistence/downstream delivery fails.
+                try {
+                    auditService.saveSystemLog(device, "ai_proxy", "ai", resolveChatAuditAction(request, "chat_stream"),
+                        buildChatLogPayload(request, config, payload, text.toString(), null, null, "chat_stream", timing), true);
+                } catch (Exception auditFailure) {
+                    log.error("ai stream success audit failed", auditFailure);
+                    sendErrorFrame(emitter, "AI结果记录失败，请稍后重试");
+                    return null;
+                }
+                active.success();
+                try {
+                    emitter.send(SseEmitter.event().data("[DONE]"));
+                    emitter.complete();
+                } catch (Exception downstreamFailure) {
+                    log.info("ai stream completed upstream but downstream closed");
+                    emitter.completeWithError(downstreamFailure);
+                }
+                return null;
+            });
+        } catch (Exception error) {
+            if (!lifecycle.claimTerminal()) return;
+            markOutboundFailure(outbound, error);
+            String message = error instanceof HttpStatusCodeException ? buildUpstreamErrorMessage("AI", (HttpStatusCodeException) error)
+                : error instanceof BusinessException ? error.getMessage() : "AI流式连接中断，请稍后重试";
+            saveStreamFailure(device, request, config, payload, text.toString(), message, "upstream", timing);
+            sendErrorFrame(emitter, message);
+        } finally { lifecycle.release(); }
+    }
 
-        boolean receivedDone = false;
-        String errorMessage = null;
-        BufferedReader reader = new BufferedReader(new InputStreamReader(bodyStream, StandardCharsets.UTF_8));
-        String line;
-        while ((line = reader.readLine()) != null) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty()) {
-                continue;
-            }
-            if (!trimmed.startsWith("data:")) {
-                continue;
-            }
-            String data = trimmed.substring(5).trim();
-            if (!"[DONE]".equals(data)) {
-                timing.markFirstToken();
-            }
-            emitter.send(SseEmitter.event().data(data));
-            String content = extractSseContent(data);
-            if (content != null) {
-                responseTextBuilder.append(content);
-            }
-            String currentErrorMessage = extractSseErrorMessage(data);
-            if (StringUtils.hasText(currentErrorMessage)) {
-                errorMessage = currentErrorMessage;
-            }
-            if ("[DONE]".equals(data)) {
-                receivedDone = true;
-                break;
+    private void forwardSseBody(InputStream body, AiStreamLifecycle lifecycle,
+                                StringBuffer text, AiCallTiming timing) throws IOException {
+        if (body == null) throw new BusinessException("AI流式响应为空");
+        boolean sawContent = false;
+        StringBuilder data = new StringBuilder();
+        {
+            // RestTemplate owns this body; the request is aborted before its close.
+            BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                lifecycle.checkActive();
+                if (line.startsWith("data:")) {
+                    String value = line.substring(5);
+                    if (value.startsWith(" ")) value = value.substring(1);
+                    if (data.length() > 0) data.append('\n');
+                    data.append(value);
+                } else if (line.isEmpty() && data.length() > 0) {
+                    String frame = data.toString(); data.setLength(0);
+                    if ("[DONE]".equals(frame)) {
+                        if (!sawContent) throw new BusinessException("AI流式响应缺少正文");
+                        return;
+                    }
+                    JsonNode node;
+                    try { node = objectMapper.readTree(frame); }
+                    catch (IOException malformed) { throw new BusinessException("AI流式响应格式异常"); }
+                    if (node == null || !node.isObject()) throw new BusinessException("AI流式响应格式异常");
+                    if (node.has("error")) throw new BusinessException("AI上游返回流式错误");
+                    JsonNode usage = node.get("usage");
+                    if (usage != null && !usage.isNull() && !usage.isObject()) throw new BusinessException("AI流式响应格式异常");
+                    JsonNode choices = node.get("choices");
+                    if (choices != null && !choices.isArray()) throw new BusinessException("AI流式响应格式异常");
+                    if (choices != null) for (JsonNode choice : choices) {
+                        if (!choice.isObject()) throw new BusinessException("AI流式响应格式异常");
+                        JsonNode finish = choice.get("finish_reason");
+                        if (finish != null && !finish.isNull() && !finish.isTextual()) throw new BusinessException("AI流式响应格式异常");
+                        JsonNode delta = choice.get("delta");
+                        if (delta == null) continue;
+                        if (!delta.isObject()) throw new BusinessException("AI流式响应格式异常");
+                        JsonNode role = delta.get("role");
+                        if (role != null && !role.isTextual()) throw new BusinessException("AI流式响应格式异常");
+                        JsonNode content = delta.get("content");
+                        if (content == null || content.isNull()) continue;
+                        if (!content.isTextual()) throw new BusinessException("AI流式响应格式异常");
+                        sawContent = true;
+                        String value = content.textValue();
+                        if (!value.isEmpty()) timing.markFirstToken();
+                        text.append(value);
+                    }
+                    lifecycle.send(frame);
+                }
             }
         }
-
-        if (!receivedDone) {
-            throw new BusinessException("AI 流式响应未正常结束");
-        }
-        emitter.complete();
-        return new StreamForwardResult(responseTextBuilder.toString(), errorMessage);
+        throw new BusinessException("AI流式响应未正常结束");
     }
 
     private void sendErrorFrame(SseEmitter emitter, String message) {
@@ -530,7 +515,6 @@ public class AiProxyService {
             error.put("message", message);
             errorPayload.put("error", error);
             emitter.send(SseEmitter.event().data(objectMapper.writeValueAsString(errorPayload)));
-            emitter.send(SseEmitter.event().data("[DONE]"));
             emitter.complete();
         } catch (Exception sendError) {
             emitter.completeWithError(sendError);
@@ -820,7 +804,7 @@ public class AiProxyService {
                                                  Boolean stream,
                                                  Double temperature,
                                                  boolean enableThinking,
-                                                 boolean enableSearch) {
+                                                 ChatRequest request) {
         Map<String, Object> payload = new HashMap<String, Object>();
         payload.put("model", model);
         payload.put("messages", messages);
@@ -834,7 +818,7 @@ public class AiProxyService {
                 payload.put("chat_template_kwargs", Collections.singletonMap("enable_thinking", enableThinking));
             }
         }
-        if (enableSearch) {
+        if (shouldEnableWebSearch(request)) {
             payload.put("enable_search", true);
         }
         if (!Boolean.TRUE.equals(stream)) {
@@ -842,6 +826,17 @@ public class AiProxyService {
         }
         if (temperature != null) {
             payload.put("temperature", temperature);
+        }
+        if (request != null && request.getResponseFormat() != null) {
+            JsonNode format = request.getResponseFormat();
+            String type = format.path("type").textValue();
+            if (!"text".equals(type) && !"json_object".equals(type) && !"json_schema".equals(type)) {
+                throw new BusinessException("response_format.type 必须是 text、json_object 或 json_schema");
+            }
+            if ("json_schema".equals(type) && !format.path("json_schema").isObject()) {
+                throw new BusinessException("response_format.json_schema 必须是对象");
+            }
+            payload.put("response_format", format);
         }
         return payload;
     }
@@ -1198,25 +1193,6 @@ public class AiProxyService {
         return null;
     }
 
-    private String extractSseErrorMessage(String data) {
-        if (!StringUtils.hasText(data) || "[DONE]".equals(data)) {
-            return null;
-        }
-        try {
-            JsonNode root = objectMapper.readTree(data);
-            JsonNode errorNode = root.path("error");
-            if (errorNode.isObject()) {
-                JsonNode messageNode = errorNode.path("message");
-                if (messageNode.isTextual() && StringUtils.hasText(messageNode.asText())) {
-                    return messageNode.asText();
-                }
-            }
-        } catch (Exception ex) {
-            log.debug("sse error message extraction failed. error={}", ex.getMessage());
-        }
-        return null;
-    }
-
     private UpstreamChatConfig resolveChatConfig(AiDevice device, ChatRequest request) {
         ResolvedAiConfig resolved = configService.resolveByDevice(device);
         String profile = request == null ? null : request.getConfigProfile();
@@ -1293,17 +1269,6 @@ public class AiProxyService {
 
         public String getModel() {
             return model;
-        }
-    }
-
-    private static final class StreamForwardResult {
-
-        private final String responseText;
-        private final String errorMessage;
-
-        private StreamForwardResult(String responseText, String errorMessage) {
-            this.responseText = responseText;
-            this.errorMessage = errorMessage;
         }
     }
 

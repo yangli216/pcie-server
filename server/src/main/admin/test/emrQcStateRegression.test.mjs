@@ -213,3 +213,23 @@ test('REQ169 a late detail response cannot replace the most recently opened reco
   assert.equal(vm.detail, latest)
   assert.equal(vm.detailLoading, false)
 })
+
+test('empty structured sections preserve the safe preview and disable all detail writes', async () => {
+  const detail = { record: rows[0], sections: [], htmlPreview: '<p>预览</p>', canAnalyze: false, contentNotice: '仅供查看' }
+  const { vm } = view({ fetchDetail: async () => detail })
+  await vm.loadSession()
+  await vm.openDetail(rows[0].idMedrecdoc)
+  assert.equal(vm.detailError, '')
+  assert.equal(vm.showSections, false)
+  const page = vm._render()
+  assert.ok(walk(page, node => node.tag === 'el-alert' && node.data.attrs.title === detail.contentNotice))
+  for (const label of ['人工调整', '质控']) {
+    const button = walk(page, node => node.tag === 'el-button' && text(node.children || []).endsWith(label) && node.data.attrs.disabled)
+    assert.ok(button, label)
+  }
+  await vm.analyzeDetail(true)
+  await vm.saveReview({})
+  assert.equal(vm.analyzing, false)
+  assert.equal(vm.reviewing, false)
+  vm.$destroy()
+})

@@ -89,6 +89,7 @@ class QcWorkbench {
         String status;
         int reviewed;
         int expected;
+        int draftCount;
         int issues;
         boolean outdated;
         boolean canResume;
@@ -160,10 +161,10 @@ class QcWorkbench {
                     || !exact(record.getStage(), filter.stage)) continue;
                 Coverage summary = coverage.get(record.getAdmissionId());
                 boolean visible = !local || (matched >= offset && rows.size() < filter.size);
-                // Without a previous assessment the status is known even before loading the directory.
-                boolean directoryStatus = access.live() && ("另评".equals(filter.status) || "待质控".equals(filter.status));
-                if (statusFilter && !directoryStatus && summary == null && !exact(unreviewedStatus(record), filter.status)) continue;
-                if (visible || (statusFilter && (summary != null || directoryStatus))) {
+                // Only reviewed states can be ruled out without checking the directory.
+                if (statusFilter && summary == null &&
+                    ("部分质控".equals(filter.status) || "已质控".equals(filter.status))) continue;
+                if (visible || statusFilter) {
                     Row row = row(source.withDirectory(scope, record), summary, revision);
                     if (!exact(row.status, filter.status)) continue;
                     if (visible) rows.add(row);
@@ -206,7 +207,11 @@ class QcWorkbench {
     }
 
     private String unreviewedStatus(Admission record) {
-        return record.isSeparate() ? "另评" : "待质控";
+        if (record.isSeparate()) return "另评";
+        if (record.getDocuments().isEmpty()) return "暂无文书";
+        if (record.canAnalyze()) return "待质控";
+        if (record.getDocuments().stream().anyMatch(Document::draft)) return "仅有草稿";
+        return record.getDocuments().stream().allMatch(d -> "佐证".equals(d.getState())) ? "仅有佐证" : "暂无可评文书";
     }
 
     private Row row(Admission record, Coverage summary, int currentRevision) {
@@ -215,9 +220,10 @@ class QcWorkbench {
         int reviewed = summary == null ? 0 : summary.reviewed;
         String status = reviewed == 0 ? unreviewedStatus(record) : reviewed < expected ? "部分质控" : "已质控";
         boolean outdated = summary != null && summary.revision != currentRevision;
-        long readable = record.getDocuments().stream().filter(d -> d.available() && !"佐证".equals(d.getState())).count();
-        return new Row(record.metadata(), status, reviewed, expected, summary == null ? 0 : summary.issues,
-            outdated, !outdated && reviewed > 0 && reviewed < readable, !record.isSeparate() && readable > 0);
+        long eligible = record.getDocuments().stream().filter(Document::eligible).count();
+        int drafts = (int) record.getDocuments().stream().filter(Document::draft).count();
+        return new Row(record.metadata(), status, reviewed, expected, drafts, summary == null ? 0 : summary.issues,
+            outdated, !outdated && reviewed > 0 && reviewed < eligible, record.canAnalyze());
     }
 
     Detail detail(Scope scope, String id) {
@@ -309,8 +315,9 @@ class QcWorkbench {
         if (documentId != null) {
             attempt.failure = "该次住院中未找到文书";
             Document selected = directory.document(documentId);
-            if (!selected.available() || "佐证".equals(selected.getState())) throw attempt.reject("该文书不支持单份质控");
+            if (!selected.eligible()) throw attempt.reject("该文书不支持单份质控");
         }
+        if (!directory.canAnalyze()) throw attempt.reject(unreviewedStatus(directory) + "，暂无可质控的文书");
         attempt.failure = "无法读取或核对本次住院文书";
         Admission record = source.load(scope, directory);
         if (!directory.equals(record.metadata())) throw stale();
@@ -346,7 +353,7 @@ class QcWorkbench {
         }
         attempt.failure = "文书判读或条款校验失败";
         for (Document doc : record.getDocuments()) {
-            if (!doc.available() || alreadyReviewed.contains(doc.getId()) || "佐证".equals(doc.getState())
+            if (!doc.eligible() || alreadyReviewed.contains(doc.getId())
                 || (documentId != null && !documentId.equals(doc.getId()))) continue;
             if (!doc.readable()) {
                 attempt.document(doc, "正文暂不可读");

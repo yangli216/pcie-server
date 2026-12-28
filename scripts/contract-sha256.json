@@ -1,0 +1,5 @@
+{
+  "server/src/test/resources/fixtures/ai-runtime.fixture.json": "de2ddbec0cd50efde2a54fe59d33f66e74944a85844978f0ec5803ef6f106c71",
+  "deploy/weknora/knowledge-retrieval.openapi.json": "78effeccb145245a0d325fd5f8fd97bd800ee61ade22942f3bf5d8d1262c8834",
+  "docs/outpatient-emr-field-policy.v1.schema.json": "c46f9b895d433c960cfc2b8101a58d04a66e66f558c015806d78ce4d23aff793"
+}

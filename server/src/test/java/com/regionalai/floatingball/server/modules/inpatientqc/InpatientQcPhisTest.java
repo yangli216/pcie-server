@@ -37,6 +37,9 @@ import java.time.LocalDate;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
@@ -52,13 +55,14 @@ class InpatientQcPhisTest {
     private final Scope scope = new Scope("T", "ORG", "USER", "SID", "ROLE", true);
     private MockRestServiceServer http;
     private PhisQcSource source;
+    private AdminAuthMode mode;
 
     @BeforeEach
     void setup() {
         AdminSecurityProperties security = new AdminSecurityProperties();
         security.getAuth().setMode("bbp");
         security.getAuth().getBbp().setBaseUrl("http://127.0.0.1:8080/phis");
-        AdminAuthMode mode = new AdminAuthMode(security);
+        mode = new AdminAuthMode(security);
         OutboundSecurityProperties outbound = new OutboundSecurityProperties();
         outbound.setAllowAllHosts(true);
         outbound.setAllowPrivateNetwork(true);
@@ -189,7 +193,8 @@ class InpatientQcPhisTest {
             row("A", "A2").put("naMed", "11.19 14:50  首次病程记录"),
             row("A", "A3").put("naMed", "11.19 15:41 日常病程记录").put("fgCheck", "0"),
             row("A", "A4").put("naMed", "02.29 09:01　出院记录"),
-            row("A", "A5").put("naMed", "11.19 15:41 首次病程录"));
+            row("A", "A5").put("naMed", "11.19 15:41 首次病程录"),
+            row("A", "A6").put("naMed", "11.19 15:41 出院小结").put("fgCheck", "2"));
         directory("A", row("A", "A1").put("naMed", "11.19 14:45 入院记录"));
         Admission record = source.directory(scope, "A");
         assertFalse(record.isSeparate());
@@ -199,6 +204,9 @@ class InpatientQcPhisTest {
         assertEquals("草稿", record.document("A3").getState());
         assertEquals("出院记录", record.document("A4").getType());
         assertEquals("首次病程记录", record.document("A5").getType());
+        assertEquals("出院记录", record.document("A6").getType());
+        assertEquals("11.19 15:41 出院小结", record.metadata().document("A6").getOriginalTitle());
+        assertTrue(record.document("A6").eligible());
         assertNull(record.document("A1").getTime());
         assertEquals("2026-12-01 15:00:00", record.document("A1").getTitleTime());
         assertNotEquals(record.document("A1").getVersion(), source.directory(scope, "A").document("A1").getVersion());
@@ -206,7 +214,7 @@ class InpatientQcPhisTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"11.19 14:44 家庭病床入院登记表", "11.19 14:44 入院记录补充", "02.30 12:59 入院记录",
-        "11.19 24:00 入院记录", "11.19 14:44入院记录", "前缀 11.19 14:44 入院记录", "11.19 14:44 11.19 14:44 入院记录"})
+        "11.19 24:00 出院小结", "出院小结补充", "出院小结（护理）", "11.19 24:00 入院记录", "11.19 14:44入院记录", "前缀 11.19 14:44 入院记录", "11.19 14:44 11.19 14:44 入院记录"})
     void unrelatedOrMalformedTitlesStayUnchangedAndUnscored(String title) {
         directory("A", row("A", "one").put("naMed", title));
         Document doc = source.directory(scope, "A").document("one");
@@ -360,6 +368,38 @@ class InpatientQcPhisTest {
         assertThrows(ConflictException.class, () -> source.directory(scope, "A"));
         registry.register("SID", "T", new BbpCookieJar(), System.currentTimeMillis() + 60000, role);
         assertThrows(ConflictException.class, () -> source.directory(scope, "A"));
+    }
+
+    @Test
+    void expiredSessionDuringRateLimitWaitCannotReadUnderAnotherSession() {
+        PhisEmrClient client = mock(PhisEmrClient.class);
+        source = new PhisQcSource(client, new PhisSessionScope(mode, registry));
+        when(client.queryHosVisitHistory(cookies, 0, 1, null, null, null, null, "A")).thenAnswer(call -> {
+            registry.removeSession("SID");
+            registry.register("OTHER", "T", cookies, System.currentTimeMillis() + 60000, role);
+            throw new OutboundSecurityService.RateLimitException(1);
+        });
+        assertThrows(ConflictException.class, () -> source.directory(scope, "A"));
+        org.mockito.Mockito.verify(client).queryHosVisitHistory(cookies, 0, 1, null, null, null, null, "A");
+        verifyNoMoreInteractions(client);
+    }
+
+    @Test
+    void interruptedRateLimitWaitStopsBeforeRetryAndPreservesTheInterrupt() {
+        PhisEmrClient client = mock(PhisEmrClient.class);
+        source = new PhisQcSource(client, new PhisSessionScope(mode, registry));
+        when(client.queryHosVisitHistory(cookies, 0, 1, null, null, null, null, "A")).thenAnswer(call -> {
+            Thread.currentThread().interrupt();
+            throw new OutboundSecurityService.RateLimitException(100);
+        });
+        try {
+            assertThrows(BusinessException.class, () -> source.directory(scope, "A"));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+        org.mockito.Mockito.verify(client).queryHosVisitHistory(cookies, 0, 1, null, null, null, null, "A");
+        verifyNoMoreInteractions(client);
     }
 
     @Test

@@ -7,6 +7,8 @@ import com.regionalai.floatingball.server.security.AdminContextHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -99,16 +101,7 @@ class InpatientQcLiveTest {
 
     @Test
     void batchUsesAllFourDocumentTypesWithoutScoringSupportingReport() throws Exception {
-        JsonNode task = data(mvc.perform(post(ROOT + "/tasks").contentType("application/json")
-            .content("{\"admissionIds\":[\"STAY-10001\",\"STAY-10002\"]}")));
-        String taskId = task.path("taskId").asText();
-        long before = System.nanoTime();
-        while (task.path("running").asBoolean() && System.nanoTime() - before < TimeUnit.SECONDS.toNanos(15)) {
-            Thread.sleep(100);
-            task = data(mvc.perform(get(ROOT + "/tasks/" + taskId)));
-        }
-        assertEquals(2, task.path("finished").asInt());
-        assertEquals(0, task.path("failed").size());
+        runComparisonPair();
         assertEquals(8, wire.prompts.size());
         assertEquals(35, wire.prompts.stream().limit(4).mapToInt(p -> p.path("rules").size()).sum());
         for (JsonNode prompt : wire.prompts) {
@@ -264,5 +257,99 @@ class InpatientQcLiveTest {
         assertEquals(1, wire.prompts.size());
         assertTrue(wire.prompts.get(0).path("standard").asText().contains("机构补充示例"));
         mvc.perform(get(ROOT + "/execution-logs")).andExpect(jsonPath("$.data.total").value(0));
+    }
+
+    private void runComparisonPair() throws Exception {
+        JsonNode task = data(mvc.perform(post(ROOT + "/tasks").contentType("application/json")
+            .content("{\"admissionIds\":[\"STAY-10001\",\"STAY-10002\"]}")));
+        String taskId = task.path("taskId").asText();
+        long before = System.nanoTime();
+        while (task.path("running").asBoolean() && System.nanoTime() - before < TimeUnit.SECONDS.toNanos(15)) {
+            Thread.sleep(100);
+            task = data(mvc.perform(get(ROOT + "/tasks/" + taskId)));
+        }
+        assertEquals(2, task.path("finished").asInt());
+        assertEquals(0, task.path("failed").size());
+    }
+
+    @Test
+    void dischargeSummaryAndStandardTitleBothRunClause15() throws Exception {
+        wire.model.setModel("Qwen3-32B");
+        wire.compareDischargeTitles = true;
+        runComparisonPair();
+        assertEquals(8, wire.prompts.size());
+        assertTrue(wire.prompts.stream().limit(4).anyMatch(p -> p.path("rules").has("15.1")));
+        assertTrue(wire.prompts.stream().skip(4).anyMatch(p -> p.path("rules").has("15.1")));
+        assertTrue(wire.prompts.stream().skip(4).allMatch(p ->
+            "出院记录".equals(p.at("/documents/D4/type").asText()) &&
+            !p.at("/documents/D4/text").asText().isEmpty()));
+        mvc.perform(get(STAY))
+            .andExpect(jsonPath("$.data.row.reviewed").value(4))
+            .andExpect(jsonPath("$.data.row.expected").value(4))
+            .andExpect(jsonPath("$.data.row.status").value("已质控"));
+        mvc.perform(get(ROOT + "/records/STAY-10002"))
+            .andExpect(jsonPath("$.data.row.record.documents[3].originalTitle").value("出院小结"))
+            .andExpect(jsonPath("$.data.row.reviewed").value(4))
+            .andExpect(jsonPath("$.data.row.expected").value(4))
+            .andExpect(jsonPath("$.data.row.status").value("已质控"));
+    }
+
+    @Test
+    void draftsAreReadableButRejectedBeforeAnalysisAndTaskCreation() throws Exception {
+        wire.draftsOnly = true;
+        mvc.perform(get(STAY + "/documents/STAY-10001-0")).andExpect(status().isOk());
+        mvc.perform(get(STAY))
+            .andExpect(jsonPath("$.data.row.canAnalyze").value(false))
+            .andExpect(jsonPath("$.data.row.draftCount").value(4))
+            .andExpect(jsonPath("$.data.row.status").value("仅有草稿"));
+        mvc.perform(get(ROOT + "/records").param("status", "待质控")).andExpect(jsonPath("$.data.total").value(0));
+        mvc.perform(get(ROOT + "/records").param("status", "仅有草稿")).andExpect(jsonPath("$.data.total").value(2));
+        analyze().andExpect(status().isBadRequest());
+        mvc.perform(post(ROOT + "/tasks").contentType("application/json")
+            .content("{\"admissionIds\":[\"STAY-10001\"]}")).andExpect(status().isBadRequest());
+        assertTrue(wire.prompts.isEmpty());
+    }
+
+    @Test
+    void mixedDraftsStayPartialUntilFinalized() throws Exception {
+        wire.draftDischarge = true;
+        runComparisonPair();
+        assertEquals(6, wire.prompts.size());
+        assertFalse(wire.prompts.stream().anyMatch(p -> p.path("rules").has("15.1")));
+        mvc.perform(get(STAY))
+            .andExpect(jsonPath("$.data.row.draftCount").value(1))
+            .andExpect(jsonPath("$.data.row.reviewed").value(3))
+            .andExpect(jsonPath("$.data.row.status").value("部分质控"))
+            .andExpect(jsonPath("$.data.row.canResume").value(false));
+        wire.draftDischarge = false;
+        mvc.perform(get(STAY)).andExpect(jsonPath("$.data.row.status").value("待质控"))
+            .andExpect(jsonPath("$.data.analysisId").doesNotExist());
+    }
+
+    @Test
+    void noDocumentsAndEvidenceOnlyHaveDistinctStatuses() throws Exception {
+        wire.cohort = 135;
+        JsonNode page = data(mvc.perform(get(ROOT + "/records").param("size", "10")));
+        assertEquals(135, page.path("total").asInt());
+        assertEquals(11, wire.reads.size());
+        for (int index = 0; index <= 1; index++) {
+            JsonNode row = page.path("records").get(index);
+            assertEquals(index, row.at("/record/documents").size());
+            assertEquals(index == 0 ? "暂无文书" : "仅有佐证", row.path("status").asText());
+            assertEquals(0, row.get("expected").asInt());
+            assertFalse(row.get("canAnalyze").asBoolean());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"待质控,133", "另评,0", "暂无文书,1", "仅有佐证,1"})
+    void statusFilterCompletesAcrossAHostBudgetBoundary(String statusFilter, int total) throws Exception {
+        wire.cohort = 135;
+        wire.shortWindow();
+        mvc.perform(get(ROOT + "/records").param("size", "10").param("status", statusFilter))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(total));
+        assertEquals(137, wire.reads.size());
+        assertEquals(138, wire.attempts.get());
+        assertTrue(wire.prompts.isEmpty());
     }
 }

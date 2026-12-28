@@ -1,6 +1,7 @@
 package com.regionalai.floatingball.server.modules.ai.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.regionalai.floatingball.server.common.exception.BusinessException;
@@ -13,6 +14,8 @@ import com.regionalai.floatingball.server.modules.config.dto.ResolvedAiConfig;
 import com.regionalai.floatingball.server.modules.config.service.ConfigService;
 import com.regionalai.floatingball.server.modules.device.entity.AiDevice;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.http.client.MockClientHttpRequest;
@@ -136,6 +139,64 @@ class AiProxyServiceTest {
         assertThat((Long) auditPayload.get("durationMs")).isGreaterThanOrEqualTo(0L);
         assertThat(auditPayload.get("firstTokenMs")).isNull();
         upstream.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void forwardsTheRequestedResponseFormatAndPreservesTheSamplingSettings(boolean stream) throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        RestTemplate rest = new RestTemplate();
+        MockRestServiceServer upstream = MockRestServiceServer.createServer(rest);
+        ConfigService configs = mock(ConfigService.class);
+        when(configs.resolveByDevice(any(AiDevice.class))).thenReturn(resolvedChatConfig());
+        AiProxyService service = new AiProxyService(configs, mock(AuditService.class), rest, mapper,
+            new OutboundSecurityService(new OutboundSecurityProperties()), Runnable::run);
+
+        String schemaFormat = "{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"note\",\"strict\":true,"
+            + "\"schema\":{\"type\":\"object\",\"required\":[\"history\"],\"additionalProperties\":false,"
+            + "\"properties\":{\"history\":{\"type\":\"string\",\"enum\":[\"synthetic\"]}}}}}";
+        for (String format : new String[] { null, "null", "{\"type\":\"text\"}", "{\"type\":\"json_object\"}", schemaFormat }) {
+            ObjectNode body = mapper.valueToTree(chatRequest(stream));
+            body.remove("response_format");
+            body.put("temperature", 0.0);
+            if (format != null) body.set("response_format", mapper.readTree(format));
+            ChatRequest request = mapper.treeToValue(body, ChatRequest.class);
+
+            upstream.reset();
+            upstream.expect(requestTo("http://127.0.0.1:18080/chat/completions"))
+                .andExpect(outgoing -> {
+                    JsonNode sent = mapper.readTree(((MockClientHttpRequest) outgoing).getBodyAsBytes());
+                    assertThat(sent.get("temperature")).isEqualTo(body.get("temperature"));
+                    assertThat(sent.get("stream")).isEqualTo(body.get("stream"));
+                    if (body.hasNonNull("response_format")) {
+                        assertThat(sent.get("response_format")).isEqualTo(body.get("response_format"));
+                    } else {
+                        assertThat(sent.has("response_format")).isFalse();
+                    }
+                })
+                .andRespond(stream
+                    ? withSuccess("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n", MediaType.TEXT_EVENT_STREAM)
+                    : withSuccess("{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}", MediaType.APPLICATION_JSON));
+            if (stream) service.chatStream(new AiDevice(), request);
+            else assertThat(service.chat(new AiDevice(), request)).isEqualTo("ok");
+            upstream.verify();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "{}", "{\"type\":\"custom\"}", "{\"type\":\"json_schema\",\"json_schema\":[]}" })
+    void rejectsInvalidResponseFormatBeforeContactingTheUpstream(String format) throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        ConfigService configs = mock(ConfigService.class);
+        when(configs.resolveByDevice(any(AiDevice.class))).thenReturn(resolvedChatConfig());
+        AiProxyService service = newService(configs, mock(AuditService.class));
+        ChatRequest request = chatRequest(false);
+        request.setResponseFormat((ObjectNode) mapper.readTree(format));
+        assertThatThrownBy(() -> service.chat(new AiDevice(), request))
+            .isInstanceOf(BusinessException.class).hasMessageContaining("response_format");
+        request.setStream(true);
+        assertThatThrownBy(() -> service.chatStream(new AiDevice(), request))
+            .isInstanceOf(BusinessException.class).hasMessageContaining("response_format");
     }
 
     @Test
@@ -386,7 +447,7 @@ class AiProxyServiceTest {
             Boolean.FALSE,
             null,
             true,
-            false
+            null
         );
 
         assertThat(payload).containsEntry("enable_thinking", true);
@@ -399,6 +460,11 @@ class AiProxyServiceTest {
     void buildChatPayloadShouldIncludeSearchOnlyWhenEnabled() {
         AiProxyService service = newService(mock(ConfigService.class), mock(AuditService.class));
 
+        ChatRequest request = new ChatRequest();
+        request.setEnableSearch(true);
+        request.setStream(true);
+        request.setScene("chat-stream");
+        request.setSourceModule("chat_panel");
         Map<String, Object> enabledPayload = (Map<String, Object>) ReflectionTestUtils.invokeMethod(
             service,
             "buildChatPayload",
@@ -408,8 +474,9 @@ class AiProxyServiceTest {
             Boolean.TRUE,
             null,
             false,
-            true
+            request
         );
+        request.setEnableSearch(false);
         Map<String, Object> disabledPayload = (Map<String, Object>) ReflectionTestUtils.invokeMethod(
             service,
             "buildChatPayload",
@@ -419,7 +486,7 @@ class AiProxyServiceTest {
             Boolean.TRUE,
             null,
             false,
-            false
+            request
         );
 
         assertThat(enabledPayload).containsEntry("enable_search", true);

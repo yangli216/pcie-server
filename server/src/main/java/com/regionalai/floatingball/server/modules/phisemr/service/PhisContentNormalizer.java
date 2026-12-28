@@ -119,7 +119,7 @@ public class PhisContentNormalizer {
             PhisEmrSection section = new PhisEmrSection();
             section.setName(cleanText(sectionName));
             for (JsonNode element : elements) {
-                if (element.path("HIDDEN").asBoolean(false)) {
+                if (element.path("HIDDEN").asBoolean(false) || "1".equals(element.path("HIDDEN").asText())) {
                     continue;
                 }
                 String value = cleanText(text(element, "TEXT"));
@@ -138,9 +138,6 @@ public class PhisContentNormalizer {
             if (!section.getFields().isEmpty()) {
                 sections.add(section);
             }
-        }
-        if (sections.isEmpty()) {
-            throw new ServiceUnavailableException("EMR-PHIS-UNAVAILABLE", "PHIS 病历没有可展示的章节内容");
         }
         return sections;
     }

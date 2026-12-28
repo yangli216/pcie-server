@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - "**"
+
+permissions:
+  contents: read
+
+# PRs test a merge commit. Keep push and PR checks independent.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{
+      github.event_name == 'push' && (github.ref_protected || github.ref_name == github.event.repository.default_branch ||
+      github.ref_name == 'main' || github.ref_name == 'baiyun') && github.sha || 'latest' }}
+  cancel-in-progress: true
+
+jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check governance and deployment mappings
+        run: |
+          python3 scripts/check-governance.py
+          python3 scripts/test_publish_xiaoshan.py
+          python3 scripts/test_package_source.py
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: server/pom.xml
+
+      - name: Run Java tests, build the admin UI and verify JAR packaging
+        run: mvn -B -f server/pom.xml package "-Dpcie.source.commit=$(git rev-parse HEAD)"

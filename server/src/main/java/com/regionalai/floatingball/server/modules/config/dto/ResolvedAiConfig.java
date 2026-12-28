@@ -2,6 +2,7 @@ package com.regionalai.floatingball.server.modules.config.dto;
 
 import lombok.Data;
 
+import java.util.Locale;
 import java.util.Map;
 
 @Data
@@ -33,4 +34,11 @@ public class ResolvedAiConfig {
     private String reviewerModel;
     private Boolean reviewerCheckExaminationEnabled;
     private Map<String, Boolean> features;
+
+    /** Qwen3 servers can use the chat template flag independently of the top-level option. */
+    public boolean usesQwen3Template() {
+        if (model == null) return false;
+        String name = model.substring(model.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+        return "qwen3".equals(name) || name.startsWith("qwen3-");
+    }
 }

@@ -53,7 +53,7 @@ readiness 组固定包含 `inpatientLogSchema`，以 `WHERE 1 = 0` 验证住院�
 
    ```bash
    PCIE_GBASE_JDBC_TEST=true mvn -f server/pom.xml -Pgbase-postgresql \
-     -Dtest=GbasePostgresqlJdbcIntegrationTest test
+     -Dpcie.integration=gbase-postgresql -Dtest=GbasePostgresqlJdbcIntegrationTest test
    ```
 
    该测试只取产品、驱动、版本、当前 schema、兼容模式与事务能力，不读取业务记录或修改对象。默认 CI 不启用它。

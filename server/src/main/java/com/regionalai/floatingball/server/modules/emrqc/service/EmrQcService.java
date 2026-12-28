@@ -687,6 +687,15 @@ public class EmrQcService {
         String xmlContent = data.path("xmlContent").isTextual()
             ? data.path("xmlContent").asText() : data.path("xmlContent").toString();
         List<PhisEmrSection> sections = normalizer.toSections(xmlContent);
+        if (sections.isEmpty()) {
+            // A print template can contain labels and identifiers even when no clinical fields are populated.
+            if (!includePreview) throw new BusinessException("EMR-QC-NO-CONTENT", "暂无可质控的病历章节，请核对 PHIS 原文");
+            LoadedDetail previewOnly = new LoadedDetail();
+            previewOnly.sections = sections;
+            previewOnly.htmlPreview = EmrQcHtmlPreview.render(data.path("htmlContent").asText(""), record, sections, xmlContent);
+            previewOnly.contentHash = normalizer.sha256("preview-only\n" + previewOnly.htmlPreview);
+            return previewOnly;
+        }
         List<PhisEmrSection> maskedSections = masker.maskSections(
             sections, record.getPatientName(), record.getIdCard(), record.getIdArchives());
 

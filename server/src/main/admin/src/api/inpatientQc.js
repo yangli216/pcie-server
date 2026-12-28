@@ -7,7 +7,7 @@ const read = { timeout: 120000 }
 const analyze = { timeout: 300000 }
 export default {
   session: () => http.get(root + '/session'),
-  list: params => http.get(root + '/records', { ...read, params }),
+  list: params => http.get(root + '/records', { timeout: 180000, params }),
   detail: id => http.get(root + '/records/' + path(id), read),
   body: (id, doc) => http.get(root + '/records/' + path(id) + '/documents/' + path(doc), read),
   analyze: (id, documentId) => http.post(root + '/records/' + path(id) + '/analyze', { documentId }, analyze),

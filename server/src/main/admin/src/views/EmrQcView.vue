@@ -210,7 +210,7 @@
           <el-button
             size="small"
             icon="el-icon-edit-outline"
-            :disabled="!detail || !detail.qc || detail.qc.stale || detail.record.stale || !canReviewQc(detail.qc, session && session.ruleVersion) || sessionBlocked || analyzing || reviewEditing || reviewing"
+            :disabled="!detail || detail.canAnalyze === false || !detail.qc || detail.qc.stale || detail.record.stale || !canReviewQc(detail.qc, session && session.ruleVersion) || sessionBlocked || analyzing || reviewEditing || reviewing"
             @click="reviewEditing = true"
           >{{ reviewEditing ? '调整中' : '人工调整' }}</el-button>
           <el-button
@@ -218,7 +218,7 @@
             type="primary"
             icon="el-icon-magic-stick"
             :loading="analyzing"
-            :disabled="!detail || sessionBlocked || reviewEditing || reviewing"
+            :disabled="!detail || detail.canAnalyze === false || sessionBlocked || reviewEditing || reviewing"
             @click="analyzeDetail(true)"
           >
             {{ detail && detail.qc ? '重新质控' : '立即质控' }}
@@ -230,6 +230,7 @@
       <el-button v-if="auditRecordId && detailError" size="small" @click="loadDetail(auditRecordId)">重试</el-button>
       <el-alert v-if="detailQueryError" :title="detailQueryError" type="warning" :closable="false" show-icon />
       <template v-if="detail">
+        <el-alert v-if="detail.contentNotice" type="warning" :closable="false" show-icon :title="detail.contentNotice" />
         <div v-if="detail.record.stale || (detail.qc && detail.qc.stale)" class="emr-qc-page__stale" role="alert">
           {{ detail.qc && detail.qc.staleReason === 'snapshot_unverified' ? (auditRecordId ? '当前质控结果来自历史快照，病历当前状态未核验。正文仅供只读比对。' : '当前结果来自本地快照，请从“全部”列表打开病历以核验最新状态。') : '病历已更新，质控结果可能过期，建议重新质控。' }}
         </div>
@@ -245,7 +246,7 @@
 
         <div class="emr-qc-page__columns">
           <chart-panel title="病历正文" class="emr-qc-page__panel" aria-label="病历正文面板">
-            <div v-if="detail.htmlPreview" class="emr-qc-page__preview-toggle">
+            <div v-if="detail.htmlPreview && detail.sections.length" class="emr-qc-page__preview-toggle">
               <span>{{ showSections ? '问题联动视图' : 'PHIS 原始排版' }}</span>
               <button type="button" @click="togglePreview">{{ showSections ? '查看 PHIS 原始排版' : '切换问题联动视图' }}</button>
             </div>
@@ -685,8 +686,8 @@ export default {
       this.loadData()
     },
     async analyzeDetail(force) {
-      if (this.auditRecordId) return
-      if (force && this.detail && this.detail.qc && this.detail.qc.resultSource === 'manual') {
+      if (this.auditRecordId || !this.detail || this.detail.canAnalyze === false) return
+      if (force && this.detail.qc && this.detail.qc.resultSource === 'manual') {
         try { await this.$confirm('重新质控后，本次质控结果将成为当前结果。原人工调整记录仍会保留。', '重新质控', { type: 'warning' }) } catch (_) { return }
       }
       if (!this.detail) {
@@ -715,8 +716,7 @@ export default {
       }
     },
     async saveReview(payload) {
-      if (this.auditRecordId) return
-      if (!this.detail || !this.detail.qc) {
+      if (this.auditRecordId || !this.detail || this.detail.canAnalyze === false || !this.detail.qc) {
         return
       }
       this.reviewing = true

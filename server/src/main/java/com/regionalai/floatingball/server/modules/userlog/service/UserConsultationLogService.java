@@ -344,11 +344,12 @@ public class UserConsultationLogService {
     public List<ConsultationTimelineItem> getTimeline(String idLog) {
         AiUserConsultationLog log = detail(idLog);
         String consultationId = log.getConsultationId();
-        if (!StringUtils.hasText(consultationId)) {
+        if (!StringUtils.hasText(consultationId) || !StringUtils.hasText(log.getIdOrg())) {
             return new ArrayList<>();
         }
         LambdaQueryWrapper<AiOpLog> wrapper = new LambdaQueryWrapper<AiOpLog>()
             .eq(AiOpLog::getFgActive, "1")
+            .eq(AiOpLog::getIdOrg, log.getIdOrg())
             .eq(AiOpLog::getConsultationId, consultationId)
             .orderByAsc(AiOpLog::getOperationTime);
         List<AiOpLog> opLogs = aiOpLogMapper.selectList(wrapper);

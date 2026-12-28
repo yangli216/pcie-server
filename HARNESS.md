@@ -1,40 +1,45 @@
 # PCIE Server 项目 Harness
 
-## 南大通用 PostgreSQL
-
-本机功能联调按“readiness/登录 -> 合成 CRUD 与签名 -> JSON/统计与导出 -> 浏览器展示 -> 合成对象停用及剩余审计清单”执行；详细结果见 `deploy/gbase-postgresql/README.md`。逻辑删除回归包括真实全局配置下生成的 Mapper SQL，用户角色替换和设备封禁/重置另有真实 API 复测。Fake 上游只验证工程链路，真实 AI/ASR/BBP/知识库及 PHIS 不借此记为通过。
-
-构建输出位于 `server/target/gbase-postgresql/`，以该目录测试报告和 JAR 为准；检查包内厂商 JDBC SHA-256、无 openGauss/PostgreSQL JDBC 混包及管理端入口/资源完整。
-
-当前安装用户 5.0.0 JAR 时使用 `cn.gbase:gbase-jdbc:5.0.0` 的本机别名，保留原件摘要及包内 `org.opengauss:opengauss-jdbc:5.0.3` 元数据差异；不覆写官方 openGauss 缓存。实库已确认 `GBase8sV8.8 S5.0.0B77`、兼容模式 A，后续隔离 schema 验证须保留该模式，不自动切换为 PG 或执行既有 schema 初始化。
-
-先核对用户提供 JAR 的 SHA-256、SPI 驱动类、JDBC URL 与测试库 `version()`/元数据，再使用 `gbase-postgresql` Maven/Spring profile。默认 `mvn -f server/pom.xml test` 验证方言、分页、配置/schema 与诊断 JSON 统计，不需要厂商介质或网络；显式 JDBC 验证见 `deploy/gbase-postgresql/README.md`。真实初始化只对明确隔离的空 schema 执行，不重建或迁移用户测试库现有表。厂商驱动和 openGauss 驱动分别构建与验证，不以普通 PostgreSQL/openGauss 成功代替南大通用产品验收。
-
-## WeKnora 知识检索
-
-先维护跨仓知识设计与机器契约，再实现批准清单/Provider/签名API及桌面消费。执行KnowledgeCatalogServiceTest、WeKnoraKnowledgeProviderTest、KnowledgeRetrievalIntegrationTest及默认Maven测试；不跳过管理端构建。部署步骤与DRAFT清单位于deploy/weknora；资料批准、原库对照和真实调用独立验收，禁止以Fake测试通过启用正式生成。
-
-供应商协议回归以 v0.8.2 的整数 `match_type` 为默认 Fake 报文，覆盖官方枚举转字符串、旧文本标识兼容和非法类型拒绝，再重跑实际签名检索与桌面来源展示；不把 Fake 兼容等同于实际召回。
-
-本机 WeKnora 使用 `deploy/weknora/compose.local.yaml` 与 `.local/runtime.env`，项目名固定 `pcie-weknora-local`。配置生成、校验、启动和停止命令见部署 README；不使用全局清理命令，不停止其他项目或绑定既有服务端端口。
-
-真实本机接入使用该目录 `.local/pcie-connection.properties` 与 `.local/pcie-catalog.json`，通过 Spring additional-location 加载；先核对 IDE 实例的 profile 和连接来源。仅以明确标注的非医学合成资料验收实际索引、片段哈希、设备签名及页面原文。运行模型与登录未完成时保留准备结果；默认单测仍用 Fake，上游凭据不进入日志或桌面端。
-
-
 继承工作区与本项目 AGENTS.md；架构和接口以 ARCHITECTURE.md、API.md 为准。跨仓协作遵循 ../development-harness/HARNESS.md。
 
 ## 执行顺序
 
 1. 检查工作树并保留现有修改；阅读涉及模块的规则、架构、真实调用及字段契约。
 2. 先更新文档，再实现接口、服务和对应测试；涉及数据库则同步各方言初始化基线。
-3. 默认执行 `mvn -f server/pom.xml test`，包含管理端安装/构建和 Java 测试；阻塞时区分环境、既有失败和本次变更，报告替代验证及未完成项。
+3. 按[改动风险](../TESTING_STRATEGY.md#1-默认门槛)选范围。L1/L2 纯 Java 且不依赖管理端资源时，可用[定向命令](../TESTING_STRATEGY.md#定向命令示例)只跑相关测试类。涉及管理端联动或静态资源的 Maven 验证保留安装与构建。L3 跑治理脚本和完整 `mvn -f server/pom.xml test`。阻塞时区分环境、既有失败和本次变更，报告替代验证及未完成项。
 4. 按“契约 -> 实现 -> 验证 -> 未完成的部署/联调”交付；不自动发布或修改生产配置。
 
-知识接口交付包含 `deploy/weknora/knowledge-retrieval.openapi.json`，提交前与工作区 `development-harness/contracts/knowledge-retrieval.openapi.json` 比较原始字节；它是部署契约副本，跨端字段仍先在工作区维护。
+管理端改动可在 `server/src/main/admin` 用 `node --test test/inpatientQc.test.mjs` 或 `node --test test/outpatientEmrTemplateMaintenance.test.mjs` 定向验证，复用已安装依赖。完整 Maven test/package 已运行 `npm test`，不重复手跑。测试通过 Vite 加载组件并使用合成请求，禁用 WebSocket 监听。
+
+共享契约副本由[冻结检查](../development-harness/ENGINEERING_GOVERNANCE.md#校验和冻结)核对。
+
+默认合成测试不传 `-Dpcie.integration`。真实 JDBC 仅在本轮授权后按[药品说明书](README.md#药品说明书数据源)或[GBase](deploy/gbase-postgresql/README.md#验证顺序)的单条命令运行。测试 JVM 同时要求目标名称和对应环境开关，目标默认未设置，不写入配置文件、全局 Maven 参数或 CI。联调确认指定用例确实运行，跳过不算通过。
+
+## 南大通用 PostgreSQL
+
+- 日常数据库变更按 L3。默认 Maven 测试覆盖方言、分页、配置、Schema、逻辑删除的实际 Mapper SQL 与诊断统计，不需要厂商介质或真实数据库。
+- 厂商构建使用 `gbase-postgresql` profile。按[驱动和构建说明](deploy/gbase-postgresql/README.md)核对 JAR 原件摘要、SPI 与本机别名，不覆盖官方缓存。检查 `server/target/gbase-postgresql/` 内测试报告、管理端资源、驱动摘要及无混包。厂商产品和 openGauss 分别验证。
+- 仅在授权的联调中核对 JDBC URL、实际产品版本和兼容模式。原现场为模式 A，不自动切换为 PG。初始化只限明确授权的隔离空 schema，不重建既有表。按专题验证 readiness、登录、合成 CRUD 与签名、统计与导出、浏览器展示，最后只停用本轮合成对象并列出剩余审计记录。历史环境结论见[现场记录](deploy/gbase-postgresql/README.md)。
+
+## WeKnora 知识检索
+
+知识服务协议变化时先维护跨仓设计和机器契约，再更新受影响的服务端实现及桌面消费。按影响选择 KnowledgeCatalogServiceTest、WeKnoraKnowledgeProviderTest 和 KnowledgeRetrievalIntegrationTest。批准、机构、签名和供应商出站边界变化执行 L3，包含管理端构建。部署步骤与DRAFT清单位于deploy/weknora；资料批准、原库对照和真实调用独立验收，禁止以Fake测试通过启用正式生成。
+
+本地供应商协议回归用 v0.8.2 的整数 `match_type` 作为默认 Fake 报文，覆盖官方枚举转字符串、旧文本标识兼容和非法类型拒绝。真实召回另在已授权联调中验证签名检索与桌面来源展示。
+
+本机 WeKnora 使用 `deploy/weknora/compose.local.yaml` 与 `.local/runtime.env`，项目名固定 `pcie-weknora-local`。配置生成、校验、启动和停止命令见部署 README；不使用全局清理命令，不停止其他项目或绑定既有服务端端口。
+
+已授权的真实本机接入使用该目录 `.local/pcie-connection.properties` 与 `.local/pcie-catalog.json`，通过 Spring additional-location 加载；先核对 IDE 实例的 profile 和连接来源。仅以明确标注的非医学合成资料验收实际索引、片段哈希、设备签名及页面原文。运行模型与登录未完成时保留准备结果；默认单测仍用 Fake，上游凭据不进入日志或桌面端。
+
+## 打包与部署
+
+本仓治理检查执行 `python3 scripts/check-governance.py`。JAR 构建需要 Git 和 Python 3，Maven 仅从同一干净提交出包。启动源码使用 `mvn -f server/pom.xml spring-boot:run` 及已授权的配置。JAR 源版本以 `server/pom.xml` 为准；正式版本使用 Maven release 插件，`pushChanges=false`，推送与切换按授权执行。仅调整开发版本可使用 `versions:set`；验证正式操作使用干净工作树上的 `release:prepare -DdryRun=true` 和 `release:clean`。
+
+萧山发布通过 `scripts/publish-xiaoshan.sh` 构建干净源码，固定环境映射并校验 JAR 管理端入口与资源。部署目录的私有 `service.env` 由运行用户持有、权限 600。改动时跑 `python3 scripts/test_publish_xiaoshan.py` 和 `python3 scripts/test_package_source.py`。现场另验 readiness 和管理端入口。
 
 ## 分段 ASR
 
-新增语音模式/时长保留在既有 JSON 配置中，DTO、列表与 bootstrap 分别验证；后台回归仍执行标准 Maven package，不连接真实库。管理端保留 Vue 2 Options API，将语音模式字段拆为 SpeechTranscriptionFields；真实保存、合成组件预览与麦克风/模型验证分别留证，配置值预览不算实库保存。生产配置组件的临时预览位于私有部署目录，不作为后台鉴权替代入口。
+新增语音模式/时长保留在既有 JSON 配置中，DTO、列表与 bootstrap 分别验证；后台按影响验证，打包验收仍执行标准 Maven package，不连接真实库。管理端保留 Vue 2 Options API，将语音模式字段拆为 SpeechTranscriptionFields；真实保存、合成组件预览与麦克风/模型验证分别留证，配置值预览不算实库保存。生产配置组件的临时预览位于私有部署目录，不作为后台鉴权替代入口。
 
 ## 白云 BBP 认证与授权
 

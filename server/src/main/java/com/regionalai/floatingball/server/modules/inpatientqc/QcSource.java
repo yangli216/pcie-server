@@ -19,12 +19,18 @@ interface QcSource {
     class Document {
         String id;
         String type;
+        String originalTitle;
         String time;
         String titleTime;
         String state;
         @JsonIgnore @ToString.Exclude String body;
         @JsonIgnore String sourceId;
         @JsonIgnore String version;
+
+        Document(String id, String type, String time, String titleTime, String state, String body,
+                 String sourceId, String version) {
+            this(id, type, type, time, titleTime, state, body, sourceId, version);
+        }
 
         Document(String id, String type, String time, String state, String body) {
             this(id, type, time, null, state, body, id,
@@ -36,11 +42,19 @@ interface QcSource {
         }
 
         Document withBody(String text) {
-            return new Document(id, type, time, titleTime, state, text, sourceId, version);
+            return new Document(id, type, originalTitle, time, titleTime, state, text, sourceId, version);
         }
 
         boolean available() {
             return version != null;
+        }
+
+        boolean draft() {
+            return "草稿".equals(state);
+        }
+
+        boolean eligible() {
+            return available() && !draft() && !"佐证".equals(state) && !"未写".equals(state);
         }
 
         boolean readable() {
@@ -74,6 +88,10 @@ interface QcSource {
 
         Admission metadata() {
             return withDocuments(documents.stream().map(Document::metadata).collect(Collectors.toList()));
+        }
+
+        boolean canAnalyze() {
+            return !separate && documents.stream().anyMatch(Document::eligible);
         }
 
         Document document(String id) {

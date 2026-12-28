@@ -45,11 +45,14 @@ class QcTasks {
         if (ids == null || ids.isEmpty() || ids.size() > 50 || ids.stream().anyMatch(id -> !StringUtils.hasText(id))
             || new HashSet<>(ids).size() != ids.size()) throw new BusinessException("请选择 1 至 50 次不重复的住院");
         int count = 0;
+        boolean hasTarget = false;
         for (String id : ids) {
             Admission admission = source.directory(scope, id);
             if (ids.size() > 1 && !"已出院".equals(admission.getStage())) throw new BusinessException("批量质控只支持已出院记录");
+            hasTarget |= admission.canAnalyze();
             count += admission.getDocuments().size();
         }
+        if (!hasTarget) throw new BusinessException("所选住院需另评或暂无可质控的文书，请刷新列表");
         if (count > 500) throw new BusinessException("单次任务不能超过 500 份文书");
         QcStandard.Sheet sheet = standard.get(scope);
         Task task = new Task(UUID.randomUUID().toString(), ids.size(), 0, 0, Collections.emptyMap(), "queued");

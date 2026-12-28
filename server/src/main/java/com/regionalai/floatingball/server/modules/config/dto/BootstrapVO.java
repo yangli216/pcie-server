@@ -1,5 +1,6 @@
 package com.regionalai.floatingball.server.modules.config.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 
 import java.util.Map;
@@ -16,6 +17,8 @@ public class BootstrapVO {
     private String templateVersion;
     private String dataPackageVersion;
     private String promptVersion;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String serverCommit;
 
     @Data
     public static class LlmConfig {

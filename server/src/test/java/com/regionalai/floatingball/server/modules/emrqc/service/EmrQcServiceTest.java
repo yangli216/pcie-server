@@ -44,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -171,6 +172,60 @@ class EmrQcServiceTest {
         assertEquals("EMR-RECORD-NOT-FOUND", analyzeException.getCode());
         verify(phisClient, never()).detail(any(), any());
         verify(aiClient, never()).analyze(any(), any());
+    }
+
+    @Test
+    void emptySectionsKeepThePreviewButCannotPublishAResult() {
+        AdminCurrentUser user = user();
+        when(sessionScope.require(user)).thenReturn(scope());
+        recordCache.putAll("s1", Collections.singletonList(record("A")));
+        ObjectNode data = objectMapper.createObjectNode();
+        data.put("htmlContent", "<h2>合成门诊记录</h2><p>主诉</p>");
+        ObjectNode page = data.putArray("xmlContent").addObject().put("ARTICLE", "主诉");
+        ObjectNode field = page.putArray("eles").addObject().put("NAME", "主诉").put("TEXT", "");
+        when(phisClient.detail(any(), eq("A"))).thenReturn(data);
+
+        page.withArray("eles").addObject().put("HIDDEN", "1").put("TEXT", "仅隐藏内容");
+        EmrQcDetailVO preview = service.detail(user, "A", "req");
+        assertEquals(0, preview.getSections().size());
+        assertFalse(preview.isCanAnalyze());
+        assertTrue(preview.getHtmlPreview().contains("合成门诊记录"));
+        assertTrue(preview.getContentNotice().contains("暂无"));
+        assertEquals("EMR-QC-NO-CONTENT", assertThrows(BusinessException.class,
+            () -> service.analyze(user, "A", true, "req")).getCode());
+
+        assertEquals("EMR-QC-NO-CONTENT", assertThrows(BusinessException.class,
+            () -> service.analyzeForTask(new EmrQcContext(user, scope(), "ORG001", "req"), record("A"), false)).getCode());
+        verify(writer, never()).saveWithAudit(any(), any());
+
+        field.put("TEXT", "合成字段");
+        EmrQcDetailVO ready = service.detail(user, "A", "req");
+        assertEquals(1, ready.getSections().size());
+        assertTrue(ready.isCanAnalyze());
+        verify(aiClient, never()).analyze(any(), any());
+    }
+
+    @Test
+    void aPreviousScoreCannotBeReusedOrAdjustedIfOnlyTheHeaderRemains() {
+        AdminCurrentUser user = user();
+        when(sessionScope.require(user)).thenReturn(scope());
+        recordCache.putAll("s1", Collections.singletonList(record("A")));
+        AiEmrQcRecord projection = new AiEmrQcRecord();
+        projection.setLatestAnalysisId("AI-2");
+        projection.setRuleVersion(EmrQcRubric.RULE_VERSION);
+        when(writer.findRecord("tenant", "ORG001", "A")).thenReturn(projection);
+        ObjectNode data = objectMapper.createObjectNode();
+        data.putArray("xmlContent").addObject().put("ID", "header").putArray("eles").addObject().put("TEXT", "页眉");
+        when(phisClient.detail(any(), eq("A"))).thenReturn(data);
+        EmrQcReviewRequest request = new EmrQcReviewRequest();
+        request.setReason("调整");
+        request.setBaseAnalysisId("AI-2");
+        assertEquals("EMR-QC-NO-CONTENT", assertThrows(BusinessException.class,
+            () -> service.analyze(user, "A", false, "req")).getCode());
+        assertEquals("EMR-QC-NO-CONTENT", assertThrows(BusinessException.class,
+            () -> service.review(user, "A", request, "req")).getCode());
+        verify(aiClient, never()).analyze(any(), any());
+        verify(writer, never()).saveWithAudit(any(), any());
     }
 
     @Test

@@ -106,7 +106,8 @@ class QcStore {
             record.getName(), record.getDepartment(), record.getDoctor(), record.getAdmitted(), record.getDischarged(),
             record.getStage(), record.isSeparate(), record.getPatientId(), new TreeMap<>(record.getClinicalContext()),
             record.getDocuments().stream().map(d -> Arrays.asList(d.getId(), d.getType(), d.getTime(), d.getTitleTime(),
-                d.getState(), d.getSourceId(), d.getVersion())).collect(Collectors.toList()))));
+                // Pre-change results could have counted drafts as reviewed.
+                d.draft() ? "草稿-仅供查阅" : d.getState(), d.getSourceId(), d.getVersion())).collect(Collectors.toList()))));
     }
 
     Map<String, Coverage> coverage(Scope scope, List<Admission> records) {

@@ -89,6 +89,9 @@ final class AiQcReader implements QcReader {
         ObjectNode input = input(request);
         ObjectNode payload = json.createObjectNode().put("model", model.getModel()).put("stream", false)
             .put("temperature", 0).put("enable_thinking", false);
+        if (model.usesQwen3Template()) {
+            payload.putObject("chat_template_kwargs").put("enable_thinking", false);
+        }
         ArrayNode messages = payload.putArray("messages");
         messages.addObject().put("role", "system").put("content", SYSTEM
             + "\n提交前检查 target 为 " + input.path("target").asText() + "，覆盖所有 " + input.path("rules").size()

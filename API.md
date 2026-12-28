@@ -630,6 +630,8 @@ Content-Type: application/json
 
 ### 3.3 GET `/v1/client/bootstrap`
 
+成功响应的 `data.serverCommit` 为可选字符串。经带来源的构建生成时为 Git 提交的 40 位小写十六进制 SHA，来源未知时省略。沿用既有设备签名和令牌，仅用于排障；旧客户端可忽略。
+
 用途：返回当前设备可见的 AI 配置、功能开关和版本号。
 
 约束：
@@ -1421,6 +1423,8 @@ AI 调用类 `operation` 事件补充约束：
 
 ### 4.1 POST `/v1/ai/chat`
 
+流式生命周期：保持现有 SSE 和签名协议，不新增取消接口。客户端通过关闭当前请求取消；服务端观察到断连、超时或发送失败后结束对应上游连接和转发任务。收到正文后失败不得跨尝试拼接或自动全量重放；错误、缺失 `[DONE]` 和超时均不是生成完成。成功审计完成后才发送 `[DONE]`，终态和审计只收尾一次。客户端普通语音采用 180 秒整轮预算及 60 秒首段/空闲等待，服务端保持 120 秒请求时限；较早触发的终止条件生效。
+
 用途：OpenAI 兼容聊天代理。
 
 约束：
@@ -1462,6 +1466,7 @@ AI 调用类 `operation` 事件补充约束：
 - `enableSearch`：可选，默认 `false`。只有 `stream=true`、`scene=chat-stream`、`sourceModule=chat_panel` 同时满足时，服务端才向上游 OpenAI 兼容载荷附加 `enable_search=true`；其他场景即使传 `true` 也忽略，确保语音问诊、病历生成、诊疗推荐、风险分析和审查链路不受影响。当前只转发回答正文，不返回 DashScope 原生搜索来源列表或引用角标
 - `doctorId` / `doctorName` / `hisOrgId` / `hisOrgName`：可选审计身份快照，字段长度不影响有效聊天消息进入模型；桌面端独立医学助手从 SDK 握手上下文读取，仅用于审计展示，不参与鉴权或上游推理，旧客户端可省略。后台 `idOrg` 始终来自设备令牌。完整快照保存在审计 JSON。HIS 机构编码或名称超出审计索引列容量时，对应列留空，日志展示从快照读取原值。
 - `enable_thinking` 是否开启由服务端当前 AI 配置统一决定；桌面端不单独透传该开关覆盖服务端配置
+- `response_format` 是单次请求的可选对象。省略或传 `null` 时，上游请求省略该字段。普通和 SSE 请求均按原名发送此对象，支持 `{"type":"text"}`、`{"type":"json_object"}` 与 `{"type":"json_schema","json_schema":{"name":"note","strict":true,"schema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}}}`。服务端检查 `type` 和 `json_schema` 类型所需的同名对象，格式错误返回 HTTP 400。嵌套 Schema 及其属性原样交给上游校验和执行。SSE 的格式约束作用于拼接后的模型正文。该字段随请求进入既有代理审计，无环境变量或持久化默认配置。
 
 非流式响应 `data`：
 
@@ -3288,6 +3293,7 @@ DashScope 推荐组合：实时模型使用 `qwen-audio-3.0-asr-flash-streaming`
 
 1. `module/action` 保留原始入库值；`displayModule/displayAction` 为服务端统一生成的中文展示字段。
 2. 管理端时间线应优先展示 `displayModule/displayAction`，同时保留原始字段用于精确定位与排障。
+3. 时间线按所选日志登记的后台机构 `idOrg` 和就诊锚点 `consultationId` 关联审计事件。同一后台机构同一就诊跨设备的事件仍共同展示，设备 ID 或 HIS 机构 ID 缺失不影响关联。历史用户日志缺少后台机构时，详情仍可按 `idLog` 查看，时间线返回空数组；缺少后台机构的审计事件仍保留在操作日志中。设备可以改绑机构，当前设备资料不能证明历史事件的归属。列表、导出和按日志事实计数的统计沿用原口径。
 
 ### 5.57 GET `/admin/api/business-workflow-debug/consultations`
 用途：业务调试台的就诊记录列表。该接口按真实业务记录选择调试上下文，不依赖 AI trace 是否已经采集。
@@ -4079,10 +4085,14 @@ AI 配置新增 `speechTranscriptionMode`（`batch` / `segmented`，默认 `batc
 
 ## 住院病历质控
 
+列表、详情返回草稿数和原始标题。状态筛选及可评约束见[工作台可评范围](docs/inpatient-qc.md#工作台可评范围)。
+
 管理端 `/admin/api/emr-qc/inpatient` 使用现有 Bearer 和有效 BBP 会话，机构取自登录身份。接口、版本冲突、试评及任务约束见[住院质控接口](docs/inpatient-qc.md#接口)。服务端按 [PHIS 查询协议](docs/inpatient-qc.md#phis-查询复用方案)以一次住院分页，姓名前缀匹配、住院号精确匹配。目录和单份正文走 `phis.aiAdapterService`，固定 `idApp="41"`。住院历史和文书接口分别核对机构主键和 HIS 机构编码。文书 `type` 按[标题分类规则](docs/inpatient-qc.md#机构回显与文书分类)识别，兼容带月日、时间前缀的标准文书。正文按需读取，返回纯文本。session.simulation 区分预设判读与真实 PHIS 和 AI。真实模式在人工发起时逐份调用模型，服务端核实原文与计分。列表与详情的行字段 `canAnalyze` 表示存在可评文书且不需另评。详情 `failedDocumentIds` 标记本次未成功的文书，任务按住院计入失败重试。目录或版本变化时旧复核返回 IPQC_STALE。无设备 API 变化。
 
 同一前缀下，`GET /execution-logs` 分页返回登录租户、机构内本人的执行摘要，`GET /execution-logs/{executionId}` 按唯一执行编号读取当次只读快照。筛选、字段和保留范围见[执行日志](docs/inpatient-qc.md#执行日志)。两者均要求住院功能已开启且有有效管理身份，禁止缓存。住院结果和操作按版本保存，重启后按登录范围恢复。任务新增 status 和 partialCount，分别表示任务状态和部分成功的住院次数。interrupted 表示服务中断，返回已完成进度与可重试项，详见[存储及交互](docs/inpatient-qc.md#存储及交互)。
 
 ## 门诊病历质控
+
+有效空章节返回预览和可评状态，详情与判读差异见[空章节处理](docs/outpatient-qc.md#章节为空的门诊文书)。
 
 管理端 `/admin/api/emr-qc` 与 `/admin/api/emr-qc-logs` 遵循[门诊接口与白云访问范围](docs/outpatient-qc.md#接口)。门诊开关默认关闭，住院开关独立。
