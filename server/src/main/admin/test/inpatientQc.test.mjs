@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import Vue from 'vue'
 import { createServer } from 'vite'
 
-let server, access, api, workbench, record, standard, executionLogs, executionDetail
+let server, access, api, workbench, record, standard, executionLogs, executionDetail, progress
 before(async () => {
   server = await createServer({
     root: fileURLToPath(new URL('..', import.meta.url)),
@@ -16,6 +16,7 @@ before(async () => {
   workbench = (await server.ssrLoadModule('/src/views/InpatientQcView.vue')).default
   record = (await server.ssrLoadModule('/src/views/inpatientQc/QcRecord.vue')).default
   standard = (await server.ssrLoadModule('/src/views/inpatientQc/QcStandard.vue')).default
+  progress = (await server.ssrLoadModule('/src/views/inpatientQc/QcTaskProgress.vue')).default
   executionLogs = (await server.ssrLoadModule('/src/views/inpatientQc/QcExecutionLogs.vue')).default
   executionDetail = (await server.ssrLoadModule('/src/views/inpatientQc/QcExecutionDetail.vue')).default
 })
@@ -51,7 +52,7 @@ test('execution logs scope the list, preserve filters and ignore stale pages aft
   t.mock.method(api, 'executionLogs', params => params.admissionId === 'A'
     ? new Promise(resolve => { first = resolve })
     : Promise.resolve({ total: 20, records: [{ executionId: 'B-' + params.current }] }))
-  const vm = new Vue({ ...executionLogs, propsData: { admissionId: 'A' } })
+  const vm = new Vue({ ...executionLogs, propsData: { embedded: true, admissionId: 'A' } })
   vm.admissionId = 'B'
   await flush()
   first({ total: 1, records: [{ executionId: 'old' }] })
@@ -316,5 +317,98 @@ test('same-title daily notes show their own scores and projects across switches,
   assert.equal(vm.selectedScore.score, 18)
   assert.equal(vm.scores.get('D1').score, 17)
   assert.equal(api.analyze.mock.callCount(), 1)
+  vm.$destroy()
+})
+
+test('task progress keeps the original admission order and separates interruption from finished retries', async () => {
+  const task = { total: 4, finished: 2, partialCount: 1, status: 'interrupted',
+    admissionIds: ['A', 'B', 'C', 'D'], failed: { B: '部分文书失败', C: '任务中断', D: '任务中断' } }
+  const vm = new Vue({ ...progress, propsData: { task } })
+  assert.equal(vm.percentage, 50)
+  assert.equal(vm.progressStatus, 'warning')
+  assert.equal(vm.retries, 3)
+  assert.deepEqual(vm.items.map(row => [row.id, row.label]), [['A', '成功'], ['B', '需重试'], ['C', '已中断'], ['D', '已中断']])
+  vm.task = { ...task, status: 'running', failed: {}, finished: 1 }
+  assert.equal(vm.percentage, 25)
+  assert.equal(vm.items[1].label, '待处理')
+  vm.task = { ...task, status: 'completed', failed: {}, finished: 4 }
+  assert.equal(vm.percentage, 100)
+  assert.equal(vm.progressStatus, 'success')
+  vm.$destroy()
+})
+
+test('standalone inpatient logs require the enabled session and use only the read-only log API', async t => {
+  let enabled = false
+  t.mock.method(api, 'session', async () => ({ enabled, simulation: true }))
+  t.mock.method(api, 'executionLogs', async () => ({ records: [], total: 0 }))
+  for (const key of ['list', 'task', 'analyze', 'start', 'review', 'detail', 'body']) {
+    t.mock.method(api, key, async () => { throw new Error('Unexpected ' + key) })
+  }
+  const vm = new Vue(executionLogs)
+  await flush()
+  assert.equal(api.executionLogs.mock.callCount(), 0)
+  assert.match(vm.error, /未开放/)
+  enabled = true
+  vm.keyword = '  SIM  '
+  vm.status = '失败'
+  await vm.load()
+  assert.equal(vm.simulated, true)
+  assert.equal(api.executionLogs.mock.calls[0].arguments[0].keyword, 'SIM')
+  vm.reset()
+  await flush()
+  assert.equal(vm.current, 1)
+  assert.equal(api.executionLogs.mock.calls[1].arguments[0].status, '')
+  for (const key of ['list', 'task', 'analyze', 'start', 'review', 'detail', 'body']) assert.equal(api[key].mock.callCount(), 0)
+  vm.$destroy()
+})
+
+test('inpatient list applies the same calendar presets, freezes submitted filters and rejects invalid ranges', async t => {
+  const { assistantLogDateRange } = await server.ssrLoadModule('/src/utils/assistantLogDates.js')
+  t.mock.method(api, 'session', async () => ({ enabled: true }))
+  t.mock.method(api, 'list', async () => ({ records: [{}], total: 22 }))
+  t.mock.method(api, 'task', async () => null)
+  const vm = new Vue(workbench)
+  await flush()
+  const week = assistantLogDateRange('week')
+  assert.deepEqual(api.list.mock.calls[0].arguments[0], { from: week.dateFrom, to: week.dateTo, current: 1, size: 10 })
+  vm.preset = 'custom'
+  vm.dateFrom = '2025-12-29'
+  vm.dateTo = '2026-12-28'
+  vm.filters.name = '合成'
+  vm.search()
+  vm.filters.name = '尚未查询'
+  vm.current = 2
+  await vm.load()
+  assert.deepEqual(api.list.mock.calls.at(-1).arguments[0], { from: vm.dateFrom, to: vm.dateTo, name: '合成', current: 2, size: 10 })
+  let warning = ''
+  vm.$message = { warning: text => { warning = text } }
+  vm.dateTo = '2026-12-29'
+  vm.search()
+  assert.match(warning, /最长一年/)
+  assert.equal(api.list.mock.callCount(), 3)
+  vm.reset()
+  assert.equal(vm.preset, 'week')
+  assert.equal(vm.current, 1)
+  vm.$destroy()
+})
+
+test('manually refreshing a running task coalesces polls and refreshes results once on completion', async t => {
+  t.mock.method(api, 'session', async () => ({ enabled: true }))
+  t.mock.method(api, 'list', async () => ({ records: [], total: 0 }))
+  const start = { taskId: 'T', admissionIds: ['A'], running: true, status: 'running', finished: 0, total: 1 }
+  const done = { ...start, running: false, finished: 1, status: 'completed' }
+  let finish
+  t.mock.method(api, 'task', async id => !id ? start : finish ? done : new Promise(resolve => { finish = resolve }))
+  const vm = new Vue(workbench)
+  await flush()
+  await vm.poll()
+  assert.equal(api.task.mock.callCount(), 2)
+  finish(done)
+  await flush()
+  assert.equal(vm.generation, 1)
+  await vm.poll()
+  assert.equal(vm.generation, 1)
+  assert.equal(api.list.mock.callCount(), 2)
+  assert.match(vm.taskSummary, /1\/1/)
   vm.$destroy()
 })

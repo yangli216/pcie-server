@@ -1,113 +1,128 @@
 <template>
-  <section v-loading="busy" class="page-surface">
-    <div class="ipqc-bar">
+  <section v-loading="busy" class="emr-qc-page__detail" aria-label="住院病历详情与质控结果">
+    <div class="emr-qc-page__bar">
       <el-button size="small" icon="el-icon-arrow-left" @click="$emit('close')">返回列表</el-button>
-      <template v-if="detail">
-        <strong>{{ record.name }}</strong><code-tag :value="record.inpatientNo" />
-        <span>{{ [record.department, record.doctor, record.stage].filter(Boolean).join(' · ') }}</span>
-        <span>{{ record.admitted }} 至 {{ endTime }}</span>
-        <span class="ipqc-spacer" />
-        <el-button size="small" :disabled="running || !detail.row.canAnalyze" type="primary" @click="$emit('start')">
-          {{ detail.row.canResume ? '补评待评文书' : result ? '整次重新质控' : '整次质控' }}
+      <h1>住院病历详情</h1>
+      <div class="emr-qc-page__bar-actions">
+        <slot />
+        <el-button size="small" icon="el-icon-tickets" @click="$emit('logs')">执行日志</el-button>
+        <el-button size="small" icon="el-icon-notebook-2" @click="$emit('standard')">评分标准</el-button>
+        <el-button v-if="canAnalyze" size="small" icon="el-icon-document-checked"
+          :disabled="running || busy || detail.row.outdated" @click="analyze">{{ reviewed ? '单份重新质控' : '单份质控' }}</el-button>
+        <el-button size="small" type="primary" icon="el-icon-magic-stick"
+          :disabled="!detail || running || busy || !detail.row.canAnalyze" @click="$emit('start')">
+          {{ detail && detail.row.canResume ? '补评待评文书' : result ? '整次重新质控' : '整次质控' }}
         </el-button>
-      </template>
+      </div>
     </div>
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
     <template v-if="detail">
-      <div class="ipqc-bar ipqc-summary">
-        <strong>整次住院</strong>
-        <status-pill :tone="detail.row.status === '已质控' ? 'success' : 'muted'">{{ detail.row.status }}</status-pill>
-        <span v-if="detail.row.expected">覆盖 {{ detail.row.reviewed }} / {{ detail.row.expected }} 份</span>
-        <span v-if="detail.row.draftCount" class="ipqc-warn">{{ detail.row.draftCount }} 份草稿仅供查阅，定稿后再评</span>
-        <span v-if="record.separate" class="ipqc-warn">特殊住院，需另行核对评分标准</span>
-        <template v-else-if="result">
-          <span>修订 {{ detail.revision }}</span>
-          <span v-if="detail.row.outdated" class="ipqc-warn">标准已更新，请整次重评</span>
-          <strong>{{ result.unresolved }} 个问题 · {{ result.pending }} 项待核实</strong>
-          <span v-if="result.untested" class="ipqc-muted">另有 {{ result.untested }} 条次未模拟</span>
-          <span>{{ isDischarged ? '整次试扣' : '过程试扣' }} {{ result.deductions }} 分</span>
-          <span v-if="courseProject" class="ipqc-muted">日常病程合并计分 · {{ projectScore(courseProject) }}</span>
-          <span v-if="result.timingDeduction">含时限 {{ result.timingDeduction }} 分</span>
-          <span v-if="result.vetoDeduction">含否决 {{ result.vetoDeduction }} 分（整次一次）</span>
-        </template>
-        <span v-else class="ipqc-muted">查看文书不会自动质控</span>
+      <div class="page-section page-section--padded emr-qc-page__meta">
+        <div><span>患者</span><strong>{{ record.name || '未记录' }}</strong></div>
+        <div><span>住院号</span><strong>{{ record.inpatientNo || '未记录' }}</strong></div>
+        <div><span>{{ simulation ? '科室 / 医生' : '科室 ID' }}</span><strong>{{ [record.department, record.doctor].filter(Boolean).join(' / ') || '未记录' }}</strong></div>
+        <div><span>住院状态</span><strong>{{ record.stage }}</strong></div>
+        <div><span>入院时间</span><strong>{{ record.admitted || '未记录' }}</strong></div>
+        <div><span>出院时间</span><strong>{{ endTime }}</strong></div>
       </div>
-      <p v-if="!record.documents.length" class="page-section ipqc-muted">本次住院暂无文书，暂时无法质控。</p>
-      <div v-else class="page-section ipqc-grid">
-        <nav class="ipqc-nav" aria-label="本次住院文书">
-          <h3>文书目录</h3>
-          <button v-for="d in record.documents" :key="d.id" :class="{active: doc && doc.id === d.id}"
-            :aria-current="doc && doc.id === d.id ? 'true' : null" @click="choose(d)">
-            <strong>{{ documentTitle(d) }}</strong>
-            <qc-document-score v-if="scores.has(d.id)" compact :value="scores.get(d.id)" />
-            <span>{{ documentTime(d) }}</span>
-            <span>{{ d.state }} · {{ state(d) }}</span>
-          </button>
-        </nav>
-        <article v-if="doc" class="ipqc-pane">
-          <div class="ipqc-bar">
-            <h3>{{ documentTitle(doc) }}</h3>
-            <span class="ipqc-spacer" />
-            <el-button v-if="canAnalyze" size="small" :disabled="running || detail.row.outdated" @click="analyze">
-              {{ reviewed ? '单份重新质控' : '单份质控' }}
-            </el-button>
+      <div class="emr-qc-page__columns">
+        <chart-panel title="病历正文" class="emr-qc-page__panel" aria-label="病历正文面板">
+          <span slot="actions" class="ipqc-muted">{{ record.documents.length }} 份文书 · 只读</span>
+          <p v-if="!record.documents.length" class="ipqc-muted">本次住院暂无文书，暂时无法质控。</p>
+          <template v-else>
+            <div class="ipqc-selector">
+              <el-select :value="doc && doc.id" size="small" aria-label="本次住院文书" filterable placeholder="选择文书…"
+                popper-class="ipqc-document-options" @change="choose(document($event))">
+                <el-option v-for="d in record.documents" :key="d.id" :label="documentTitle(d)" :value="d.id">
+                  <strong>{{ documentTitle(d) }}</strong>
+                  <qc-document-score v-if="scores.has(d.id)" compact :value="scores.get(d.id)" />
+                  <div class="ipqc-muted">{{ documentTime(d) }} · {{ d.state }} · {{ state(d) }}</div>
+                </el-option>
+              </el-select>
+              <el-button size="small" icon="el-icon-arrow-left" aria-label="上一份文书" :disabled="documentIndex <= 0"
+                @click="choose(record.documents[documentIndex - 1])" />
+              <el-button size="small" icon="el-icon-arrow-right" aria-label="下一份文书" :disabled="documentIndex >= record.documents.length - 1"
+                @click="choose(record.documents[documentIndex + 1])" />
+            </div>
+            <p v-if="doc" class="ipqc-muted">第 {{ documentIndex + 1 }} / {{ record.documents.length }} 份 · {{ documentTime(doc) }} · {{ doc.state }} · {{ state(doc) }}</p>
+            <div ref="recordBody" class="emr-qc-page__panel-body" tabindex="0" aria-label="住院文书原文">
+              <div v-loading="reading" class="ipqc-text"><template v-if="highlight">{{ body.slice(0, offset) }}<mark ref="mark">{{ highlight }}</mark>{{ body.slice(offset + highlight.length) }}</template><template v-else>{{ body }}</template></div>
+            </div>
+          </template>
+        </chart-panel>
+        <chart-panel title="AI 书写质控参考" class="emr-qc-page__panel" aria-label="质控参考面板">
+          <span slot="actions" class="ipqc-muted">{{ simulation ? '模拟环境 · ' : '' }}浙江省 2021 版 · 不定级，不回写</span>
+          <div class="emr-qc-page__panel-body" tabindex="0" aria-label="质控参考内容">
+            <qc-document-score v-if="selectedScore" :value="selectedScore" />
+            <span v-else class="ipqc-muted">本份文书暂无试评结果</span>
+            <p v-if="selectedScore && doc.type === '日常病程记录'" class="ipqc-muted">本份独立计分。整次住院按事件去重，所有日常病程共用 {{ selectedScore.maxScore }} 分。</p>
+            <div class="ipqc-bar ipqc-note ipqc-summary">
+              <strong>整次住院</strong>
+              <status-pill :tone="detail.row.status === '已质控' ? 'success' : 'muted'">{{ detail.row.status }}</status-pill>
+              <span v-if="detail.row.expected">覆盖 {{ detail.row.reviewed }} / {{ detail.row.expected }} 份</span>
+              <span v-if="detail.row.draftCount" class="ipqc-warn">{{ detail.row.draftCount }} 份草稿仅供查阅，定稿后再评</span>
+              <span v-if="record.separate" class="ipqc-warn">特殊住院，需另行核对评分标准</span>
+              <template v-else-if="result">
+                <span>修订 {{ detail.revision }}</span>
+                <span v-if="detail.row.outdated" class="ipqc-warn">标准已更新，请整次重评</span>
+                <strong>{{ result.unresolved }} 个问题 · {{ result.pending }} 项待核实</strong>
+                <span v-if="result.untested" class="ipqc-muted">另有 {{ result.untested }} 条次未模拟</span>
+                <span>{{ isDischarged ? '整次试扣' : '过程试扣' }} {{ result.deductions }} 分</span>
+                <span v-if="courseProject" class="ipqc-muted">日常病程合并计分 · {{ projectScore(courseProject) }}</span>
+                <span v-if="result.timingDeduction">含时限 {{ result.timingDeduction }} 分</span>
+                <span v-if="result.vetoDeduction">含否决 {{ result.vetoDeduction }} 分（整次一次）</span>
+              </template>
+              <span v-else class="ipqc-muted">查看文书不会自动质控</span>
+            </div>
+            <el-tabs v-model="tab">
+              <el-tab-pane :label="'整次问题（' + issues.length + '）'" name="issues">
+                <p v-if="!issues.length" class="ipqc-muted">{{ !result ? '暂无试评结果' : '未发现计分问题，请同时查看待核实条款。' }}</p>
+                <section v-for="issue in issues" :key="issue.id" class="ipqc-block">
+                  <div class="ipqc-bar">
+                    <strong>{{ issue.title }}</strong>
+                    <status-pill :tone="issue.ignored ? 'muted' : 'warning'">{{ issueStatus(issue) }}</status-pill>
+                  </div>
+                  <div v-for="item in issue.evidence" :key="item.clause + item.documentId">
+                    <el-button type="text" @click="locate(item)">{{ item.clause }} · {{ documentTitle(document(item.documentId)) }} · 定位原文</el-button>
+                    <div>“{{ item.evidence }}”</div>
+                  </div>
+                  <p v-if="issue.evidence.length > 1" class="ipqc-warn">同一事件的多条依据，合并计一次。</p>
+                  <p>{{ issue.evidence[0].explanation }}</p>
+                  <p class="ipqc-muted">{{ issue.evidence[0].advice }}</p>
+                  <p v-if="issue.decision">复核原因 · {{ issue.decision.reason }}</p>
+                  <el-button v-if="issue.decision" size="mini" :disabled="running" @click="review(issue, 'restore')">恢复</el-button>
+                  <template v-else>
+                    <el-button size="mini" :disabled="running" @click="review(issue, 'ignore')">忽略</el-button>
+                    <el-button v-if="issue.veto && isDischarged" size="mini" :disabled="running" @click="review(issue, 'confirm')">确认否决</el-button>
+                  </template>
+                </section>
+              </el-tab-pane>
+              <el-tab-pane label="本份条款" name="checks">
+                <p v-if="!checks.length" class="ipqc-muted">本份文书暂无条款结果</p>
+                <section v-for="p in projects" :key="p.id" class="ipqc-block">
+                  <strong>{{ p.id }} {{ p.title }}</strong>
+                  <p>{{ projectScore(p) }}</p>
+                  <div v-for="c in checks.filter(x => x.clause.startsWith(p.id + '.'))" :key="[c.clause, c.defect, c.event].join('/')" class="ipqc-check">
+                    <code-tag :value="c.clause" /> {{ c.verdict }}
+                    <el-button v-if="c.evidence" type="text" @click="locate(c)">定位</el-button>
+                    <strong v-if="c.issue" class="ipqc-warn">{{ c.issue.title }} · {{ issueStatus(c.issue) }}</strong>
+                    <div v-if="c.defect && c.evidence">“{{ c.evidence }}”</div>
+                    <div class="ipqc-muted">{{ c.explanation }}</div>
+                    <div v-if="c.advice">{{ c.advice }}</div>
+                  </div>
+                </section>
+              </el-tab-pane>
+              <el-tab-pane label="操作记录" name="history">
+                <p v-if="!detail.history.length">暂无操作记录</p>
+                <div v-for="(entry,index) in detail.history" :key="index" class="ipqc-block">
+                  <strong>{{ entry.operation }}</strong>
+                  <p>{{ entry.time }} · {{ entry.actor }} · 修订 {{ entry.revision }}</p>
+                  <div>{{ entry.reason }}</div>
+                </div>
+              </el-tab-pane>
+            </el-tabs>
           </div>
-          <p class="ipqc-muted">{{ documentTime(doc) }} · {{ doc.state }} · 只读</p>
-          <div v-if="selectedScore" class="ipqc-note">
-            <qc-document-score :value="selectedScore" />
-            <p v-if="doc.type === '日常病程记录'" class="ipqc-muted">本份独立计分。整次住院按事件去重，所有日常病程共用 {{ selectedScore.maxScore }} 分。</p>
-          </div>
-          <div v-loading="reading" class="ipqc-text"><template v-if="highlight">{{ body.slice(0, offset) }}<mark ref="mark">{{ highlight }}</mark>{{ body.slice(offset + highlight.length) }}</template><template v-else>{{ body }}</template></div>
-        </article>
-        <article class="ipqc-pane ipqc-details">
-          <el-tabs v-model="tab">
-            <el-tab-pane :label="'整次问题（' + issues.length + '）'" name="issues">
-              <p v-if="!issues.length" class="ipqc-muted">{{ !result ? '暂无试评结果' : '未发现计分问题，请同时查看待核实条款。' }}</p>
-              <section v-for="issue in issues" :key="issue.id" class="ipqc-block">
-                <div class="ipqc-bar">
-                  <strong>{{ issue.title }}</strong>
-                  <status-pill :tone="issue.ignored ? 'muted' : 'warning'">{{ issueStatus(issue) }}</status-pill>
-                </div>
-                <div v-for="item in issue.evidence" :key="item.clause + item.documentId">
-                  <el-button type="text" @click="locate(item)">{{ item.clause }} · {{ documentTitle(document(item.documentId)) }} · 定位原文</el-button>
-                  <div>“{{ item.evidence }}”</div>
-                </div>
-                <p v-if="issue.evidence.length > 1" class="ipqc-warn">同一事件的多条依据，合并计一次。</p>
-                <p>{{ issue.evidence[0].explanation }}</p>
-                <p class="ipqc-muted">{{ issue.evidence[0].advice }}</p>
-                <p v-if="issue.decision">复核原因 · {{ issue.decision.reason }}</p>
-                <el-button v-if="issue.decision" size="mini" :disabled="running" @click="review(issue, 'restore')">恢复</el-button>
-                <template v-else>
-                  <el-button size="mini" :disabled="running" @click="review(issue, 'ignore')">忽略</el-button>
-                  <el-button v-if="issue.veto && isDischarged" size="mini" :disabled="running" @click="review(issue, 'confirm')">确认否决</el-button>
-                </template>
-              </section>
-            </el-tab-pane>
-            <el-tab-pane label="本份条款" name="checks">
-              <p v-if="!checks.length" class="ipqc-muted">本份文书暂无条款结果</p>
-              <section v-for="p in projects" :key="p.id" class="ipqc-block">
-                <strong>{{ p.id }} {{ p.title }}</strong>
-                <p>{{ projectScore(p) }}</p>
-                <div v-for="c in checks.filter(x => x.clause.startsWith(p.id + '.'))" :key="[c.clause, c.defect, c.event].join('/')" class="ipqc-check">
-                  <code-tag :value="c.clause" /> {{ c.verdict }}
-                  <el-button v-if="c.evidence" type="text" @click="locate(c)">定位</el-button>
-                  <strong v-if="c.issue" class="ipqc-warn">{{ c.issue.title }} · {{ issueStatus(c.issue) }}</strong>
-                  <div v-if="c.defect && c.evidence">“{{ c.evidence }}”</div>
-                  <div class="ipqc-muted">{{ c.explanation }}</div>
-                  <div v-if="c.advice">{{ c.advice }}</div>
-                </div>
-              </section>
-            </el-tab-pane>
-            <el-tab-pane label="操作记录" name="history">
-              <p v-if="!detail.history.length">暂无操作记录</p>
-              <div v-for="(entry,index) in detail.history" :key="index" class="ipqc-block">
-                <strong>{{ entry.operation }}</strong>
-                <p>{{ entry.time }} · {{ entry.actor }} · 修订 {{ entry.revision }}</p>
-                <div>{{ entry.reason }}</div>
-              </div>
-            </el-tab-pane>
-          </el-tabs>
-        </article>
+        </chart-panel>
       </div>
     </template>
   </section>
@@ -115,12 +130,12 @@
 <script>
 import api from '../../api/inpatientQc'
 import QcDocumentScore from './QcDocumentScore.vue'
-import { CodeTag, StatusPill } from '../../components/ui'
+import { ChartPanel, CodeTag, StatusPill } from '../../components/ui'
 
 export default {
   name: 'QcRecord',
-  components: { CodeTag, StatusPill, QcDocumentScore },
-  props: { id: { type: String, required: true }, running: Boolean, refresh: Number },
+  components: { ChartPanel, CodeTag, StatusPill, QcDocumentScore },
+  props: { id: { type: String, required: true }, running: Boolean, refresh: Number, simulation: Boolean },
   data() {
     return { detail: null, busy: false, reading: false, error: '', body: '', doc: null, tab: 'issues', highlight: '', sequence: 0, generation: 0 }
   },
@@ -138,6 +153,7 @@ export default {
     selectedScore() { return this.doc && this.scores.get(this.doc.id) },
     projects() { return this.selectedScore ? this.selectedScore.projects : [] },
     courseProject() { return this.result && this.result.projects && this.result.projects.find(p => p.id === '13') },
+    documentIndex() { return this.doc ? this.record.documents.findIndex(d => d.id === this.doc.id) : -1 },
     courseNumbers() {
       const courses = this.record.documents.filter(d => d.type === '日常病程记录')
       return new Map(courses.length > 1 ? courses.map((d, index) => [d.id, index + 1]) : [])
@@ -160,6 +176,7 @@ export default {
   methods: {
     document(id) { return this.record.documents.find(d => d.id === id) },
     documentTitle(doc) {
+      if (!doc) return '未找到文书'
       const number = this.courseNumbers.get(doc.id)
       return (doc.originalTitle || doc.type) + (number ? ' · 第 ' + number + ' 份' : '')
     },
@@ -190,6 +207,7 @@ export default {
       return '已扣 ' + p.deduction + ' 分' + (p.pending ? ' · 待核实' : '') + (p.untested ? ' · 含未模拟条款' : '')
     },
     async load() {
+      const previousId = this.detail && this.record.admissionId === this.id && this.doc && this.doc.id
       const generation = ++this.generation
       this.sequence++
       this.busy = true
@@ -202,7 +220,8 @@ export default {
         this.detail = detail
         if (!this.record.documents.length) return
         const first = this.issues.find(item => !item.ignored)
-        if (first) await this.locate(first.evidence[0])
+        if (previousId && this.document(previousId)) await this.choose(this.document(previousId))
+        else if (first) await this.locate(first.evidence[0])
         else await this.choose(this.record.documents[0])
       } catch (e) { if (generation === this.generation) this.error = e.message }
       finally { if (generation === this.generation) this.busy = false }
@@ -212,6 +231,7 @@ export default {
       const seq = ++this.sequence
       this.error = ''
       this.doc = doc
+      if (this.$refs.recordBody) this.$refs.recordBody.scrollTop = 0
       this.body = ''
       this.highlight = ''
       this.reading = false
@@ -230,19 +250,25 @@ export default {
       finally { if (seq === this.sequence) this.reading = false }
     },
     async analyze() {
-      if (!this.canAnalyze || this.running || this.detail.row.outdated) return
+      if (!this.canAnalyze || this.busy || this.running || this.detail.row.outdated) return
       const doc = this.doc
+      const generation = this.generation
       try {
         if (this.reviewed) await this.$confirm('将替换本份结论，涉及本份文书的复核决定将重新核对。', '单份重新质控')
+        if (generation !== this.generation || doc !== this.doc || this.running) return
         this.busy = true
-        this.detail = await api.analyze(this.id, doc.id)
+        const next = await api.analyze(this.id, doc.id)
+        if (generation !== this.generation) return
+        this.detail = next
         this.tab = 'checks'
         const found = this.checks.find(c => c.defect)
         if (found) this.locate(found)
-      } catch (e) { if (e.message) this.error = e.message }
-      finally { this.busy = false }
+      } catch (e) { if (generation === this.generation && e.message) this.error = e.message }
+      finally { if (generation === this.generation) this.busy = false }
     },
     async review(issue, action) {
+      if (this.busy || this.running || !this.detail) return
+      const generation = this.generation
       const baseAnalysisId = this.detail.analysisId
       let reason = ''
       try {
@@ -252,10 +278,12 @@ export default {
           })
           reason = input.value
         }
+        if (generation !== this.generation || this.running) return
         this.busy = true
-        this.detail = await api.review(this.id, issue.id, action, { baseAnalysisId, reason })
-      } catch (e) { if (e.message) { this.$message.error(e.message); await this.load() } }
-      finally { this.busy = false }
+        const next = await api.review(this.id, issue.id, action, { baseAnalysisId, reason })
+        if (generation === this.generation) this.detail = next
+      } catch (e) { if (generation === this.generation && e.message) { this.$message.error(e.message); await this.load() } }
+      finally { if (generation === this.generation) this.busy = false }
     }
   }
 }

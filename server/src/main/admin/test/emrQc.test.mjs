@@ -222,7 +222,7 @@ const viewTemplate = parsedView.template.content
 const viewScript = parsedView.script.content
 function detailView(analyzeRecord) {
   const imports = {}
-  const script = viewScript.replace(/import\s+([\s\S]*?)\s+from\s+['"][^'"]+['"]\s*/g, (_, bindings) => {
+  const script = viewScript.replace(/import '[^']+\.css'\n/g, '').replace(/import\s+([\s\S]*?)\s+from\s+['"][^'"]+['"]\s*/g, (_, bindings) => {
     for (const name of bindings.replace(/[{}]/g, '').split(',').map(s => s.trim()).filter(Boolean)) imports[name] = () => {}
     return ''
   }).replace('export default', 'return')

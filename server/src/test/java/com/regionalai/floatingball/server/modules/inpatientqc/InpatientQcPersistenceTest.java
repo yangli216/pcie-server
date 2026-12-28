@@ -164,8 +164,8 @@ class InpatientQcPersistenceTest {
     void restartInterruptsPendingAdmissionsAndRetainsFinishedProgressAndOldTask() throws Exception {
         List<String> selected = Arrays.asList(STAY, "SIM-102");
         QcStandard.Sheet sheet = f.standard.get(scope);
-        Task task = new Task("running-task", 2, 0, 0, Collections.emptyMap(), "queued");
-        f.store.createTask(scope, task, selected, sheet.revision);
+        Task task = new Task("running-task", selected, 0, 0, Collections.emptyMap(), "queued");
+        f.store.createTask(scope, task, sheet.revision);
         assertThrows(BusinessException.class, () -> f.tasks.start(scope, selected));
         f.store.markRunning(scope, task.getTaskId());
         f.bench.analyze(scope, STAY, null, sheet, f.tasks.get(scope, task.getTaskId()));
@@ -179,11 +179,15 @@ class InpatientQcPersistenceTest {
         assertEquals("interrupted", interrupted.getStatus());
         assertFalse(interrupted.isRunning());
         assertEquals(1, interrupted.getFinished());
+        assertEquals(selected, interrupted.getAdmissionIds());
+        assertEquals(2, f.json.valueToTree(interrupted).path("total").asInt());
+        assertEquals("SIM-102", f.json.valueToTree(interrupted).path("admissionIds").path(1).asText());
         assertEquals(Collections.singleton("SIM-102"), interrupted.getFailed().keySet());
         assertEquals(1, database.rows("execution").size());
         Task retry = waitFor(f.tasks.start(scope, new ArrayList<>(interrupted.getFailed().keySet())));
         restart();
         assertEquals(retry, f.tasks.get(scope, "latest"));
+        assertEquals(Collections.singletonList("SIM-102"), retry.getAdmissionIds());
         assertEquals("completed", retry.getStatus());
         assertEquals(interrupted, f.tasks.get(scope, task.getTaskId()));
         assertEquals(2, database.rows("execution").size());
@@ -218,16 +222,16 @@ class InpatientQcPersistenceTest {
 
     @Test
     void unavailableSchemaDoesNotStopStartupAndRecoveryRunsOnlyOnceAfterAvailabilityReturns() throws Exception {
-        Task pending = new Task("queued-task", 1, 0, 0, Collections.emptyMap(), "queued");
-        f.store.createTask(scope, pending, Collections.singletonList(STAY), 1);
+        Task pending = new Task("queued-task", Collections.singletonList(STAY), 0, 0, Collections.emptyMap(), "queued");
+        f.store.createTask(scope, pending, 1);
         database.offline = true;
         restart();
         ServiceUnavailableException error = assertThrows(ServiceUnavailableException.class, () -> f.tasks.get(scope, "latest"));
         assertEquals("IPQC_STORAGE", error.getCode());
         database.offline = false;
         assertEquals("interrupted", f.tasks.get(scope, "latest").getStatus());
-        Task next = new Task("next-task", 1, 0, 0, Collections.emptyMap(), "queued");
-        f.store.createTask(scope, next, Collections.singletonList(STAY), 1);
+        Task next = new Task("next-task", Collections.singletonList(STAY), 0, 0, Collections.emptyMap(), "queued");
+        f.store.createTask(scope, next, 1);
         assertTrue(f.tasks.get(scope, "latest").isRunning());
     }
 

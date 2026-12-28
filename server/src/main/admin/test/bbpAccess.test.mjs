@@ -8,7 +8,7 @@ const inpatient = 'INPATIENT_QC_REVIEWER'
 const analyst = 'ORG_ANALYST'
 const user = (...roles) => ({ authProvider: 'BBP', bbpOrgId: 'ORG', roles })
 const flush = () => new Promise(resolve => setImmediate(resolve))
-let server, access, router, app, login, users, auth, http, pageLoad
+let server, access, router, app, login, users, auth, http, pageLoad, navigation, sidebar
 
 before(async () => {
   server = await createServer({
@@ -22,6 +22,8 @@ before(async () => {
   pageLoad = await server.ssrLoadModule('/src/utils/pageLoad.js')
   router = await load('router/index.js')
   app = await load('App.vue')
+  navigation = await server.ssrLoadModule('/src/router/navigation.js')
+  sidebar = await load('components/layout/AdminSidebar.vue')
   login = await load('views/LoginView.vue')
   users = await load('views/UserView.vue')
   http = await load('api/http.js')
@@ -81,7 +83,7 @@ test('the BBP login posts credentials without a role and resolves the requested 
 test('menus, landing tabs and probes respect outpatient-only, combined, administrator and local access', async t => {
   const vm = shell()
   const calls = []
-  const menus = () => vm.visibleMenuItems.map(item => item.path)
+  const menus = () => vm.visibleMenuItems.flatMap(item => item.children || [item]).map(item => item.path)
   t.mock.method(http, 'get', async path => { calls.push(path); return { enabled: true } })
   const signIn = async (token, identity) => {
     calls.length = 0
@@ -101,22 +103,24 @@ test('menus, landing tabs and probes respect outpatient-only, combined, administ
   assert.deepEqual(menus(), ['/emr-qc', '/emr-qc-logs'])
   assert.equal(vm.landingPath, '/emr-qc')
   assert.equal(vm.visitedTags[0].title, '门诊病历质控')
+  assert.equal(access.resolveAdminRouteRedirect(router.match('/inpatient-qc-logs'), vm.currentUser), '/emr-qc')
   await signIn('inpatient', user(inpatient))
   assert.deepEqual(calls, ['/admin/api/emr-qc/inpatient/session'])
-  assert.deepEqual(menus(), ['/inpatient-qc'])
+  assert.deepEqual(menus(), ['/inpatient-qc', '/inpatient-qc-logs'])
   assert.equal(vm.landingPath, '/inpatient-qc')
+  assert.equal(access.resolveAdminRouteRedirect(router.match('/emr-qc-logs'), vm.currentUser), '/inpatient-qc')
   assert.equal(vm.visitedTags[0].title, '住院病历质控')
   await signIn('both', user(inpatient, reviewer))
   assert.deepEqual(calls, ['/admin/api/emr-qc/inpatient/session', '/admin/api/emr-qc/session'])
-  assert.deepEqual(menus(), ['/emr-qc', '/inpatient-qc', '/emr-qc-logs'])
+  assert.deepEqual(menus(), ['/emr-qc', '/inpatient-qc', '/emr-qc-logs', '/inpatient-qc-logs'])
   assert.equal(vm.landingPath, '/emr-qc')
   assert.equal(access.resolveAdminRouteRedirect(router.match('/users'), vm.currentUser), '/emr-qc')
   await signIn('all', user(inpatient, analyst, reviewer))
   assert.equal(vm.landingPath, '/analytics')
-  assert.deepEqual(menus(), ['/emr-qc', '/inpatient-qc', '/emr-qc-logs', '/analytics', '/function-usage', '/user-activity'])
+  assert.deepEqual(menus(), ['/analytics', '/function-usage', '/user-activity', '/emr-qc', '/inpatient-qc', '/emr-qc-logs', '/inpatient-qc-logs'])
   await signIn('combined', user(analyst, reviewer))
   assert.deepEqual(calls, ['/admin/api/emr-qc/session'])
-  assert.deepEqual(menus(), ['/emr-qc', '/emr-qc-logs', '/analytics', '/function-usage', '/user-activity'])
+  assert.deepEqual(menus(), ['/analytics', '/function-usage', '/user-activity', '/emr-qc', '/emr-qc-logs'])
   assert.equal(vm.landingPath, '/analytics')
   for (const path of ['/users', '/inpatient-qc', '/ai-user-permissions', '/configs']) {
     assert.equal(access.resolveAdminRouteRedirect(router.match(path), vm.currentUser), '/analytics')
@@ -284,4 +288,41 @@ test('a stale chunk never reloads a working view with potentially unsaved conten
   recovery.fail(new Error('unavailable module'))
   assert.deepEqual(recovery.reloads, [])
   assert.match(recovery.notices[0], /保存/)
+})
+
+test('menu, route titles and workbench layout agree and each page appears once', () => {
+  const pages = navigation.adminMenu.flatMap(item => item.children || [item])
+  assert.deepEqual(navigation.adminMenu.slice(1).map(item => item.label),
+    ['统计分析', '临床业务', 'AI 配置', '日志审计', '系统运维', '基础管理'])
+  const routes = router.options.routes.filter(route => route.component &&
+    !['/login', '/standard-function-usage'].includes(route.path))
+  assert.deepEqual(pages.map(page => page.path).sort(), routes.map(route => route.path).sort())
+  for (const page of pages) {
+    const route = router.match(page.path)
+    assert.equal(route.meta.title, page.label)
+    assert.equal(Boolean(route.meta.containedLayout), ['/emr-qc', '/inpatient-qc'].includes(page.path))
+  }
+  assert.equal(router.match('/emr-qc-logs').meta.title, 'AI 门诊病历质控日志')
+  assert.equal(router.match('/inpatient-qc-logs').meta.title, 'AI 住院病历质控日志')
+})
+
+test('the active group opens after the session probe, with independent clinical and log access', async t => {
+  const vm = shell()
+  t.mock.method(http, 'get', async path => ({ enabled: path.includes('/inpatient/') }))
+  auth.setAdminAuth({ token: 'combined', user: user(inpatient, reviewer) })
+  vm.syncAuthState()
+  assert.deepEqual(vm.visibleMenuItems, [])
+  await flush()
+  const items = vm.visibleMenuItems
+  assert.deepEqual(items.map(item => [item.id, item.children.map(page => page.path)]),
+    [['clinical', ['/inpatient-qc']], ['audit', ['/inpatient-qc-logs']]])
+  const nav = { ...sidebar.data(), ...sidebar.methods, menuItems: [], $route: router.match('/inpatient-qc') }
+  Object.defineProperty(nav, 'currentGroupId', { get: sidebar.computed.currentGroupId })
+  nav.menuItems = items
+  nav[sidebar.watch.menuItems.handler]()
+  assert.deepEqual(nav.expandedGroupIds, ['clinical'])
+  nav.toggleGroup('clinical')
+  nav.$route = router.match('/inpatient-qc-logs')
+  nav[sidebar.watch['$route.path'].handler]()
+  assert.deepEqual(nav.expandedGroupIds, ['audit'])
 })

@@ -4086,6 +4086,8 @@ AI 配置新增 `speechTranscriptionMode`（`batch` / `segmented`，默认 `batc
 
 ## 住院病历质控
 
+本人住院任务的创建、最近任务和指定任务响应增加 `admissionIds`，按任务实际处理顺序返回已选的住院标识。前 `finished` 项已处理，其中 `failed` 中的项可重试。中断任务未处理项也在 `failed` 中。查询沿用本人、租户、机构和运行模式限制，任务响应不增加病历正文或患者姓名。
+
 详情、判读和复核响应的 `result.documentScores` 按文书标识返回各份独立得分和项目，整次汇总字段保持原语义。执行详情的 `documents[].score` 为该次执行的文书评分快照。字段和计算规则见[单份评分](docs/inpatient-qc.md#单份评分)。
 
 列表、详情返回草稿数和原始标题。状态筛选及可评约束见[工作台可评范围](docs/inpatient-qc.md#工作台可评范围)。

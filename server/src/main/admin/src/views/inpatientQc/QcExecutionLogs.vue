@@ -1,22 +1,24 @@
 <script>
+import '../../styles/qc-log.css'
+import '../../styles/qc-workbench.css'
 import api from '../../api/inpatientQc'
-import { CodeTag, StatusPill } from '../../components/ui'
+import './workbench.css'
+import { AdminFilterBar, AdminPagination, CodeTag, StatusPill } from '../../components/ui'
 import QcExecutionDetail from './QcExecutionDetail.vue'
 
 export default {
   name: 'QcExecutionLogs',
-  components: { CodeTag, StatusPill, QcExecutionDetail },
-  props: { simulation: Boolean, admissionId: String, refresh: Number },
+  components: { AdminFilterBar, AdminPagination, CodeTag, StatusPill, QcExecutionDetail },
+  props: { embedded: Boolean, simulation: Boolean, admissionId: String, refresh: Number },
   data() {
     return {
-      keyword: '', status: '', current: 1, size: 10, total: 0, rows: [],
+      simulated: this.simulation, available: this.embedded, keyword: '', status: '', current: 1, size: 10, total: 0, rows: [],
       selectedId: '', loading: false, error: '', sequence: 0
     }
   },
   computed: {
     title() {
-      if (this.selectedId) return '质控执行详情'
-      return this.admissionId ? '本次住院的执行日志' : '病历质控执行日志'
+      return this.admissionId ? '本次住院的执行日志' : 'AI 住院病历质控日志'
     }
   },
   watch: {
@@ -31,12 +33,20 @@ export default {
   created() { this.load() },
   beforeDestroy() { this.sequence++ },
   methods: {
+    reset() { this.keyword = this.status = ''; this.search() },
     search() { this.current = 1; this.load() },
     async load() {
       const seq = ++this.sequence
       this.loading = true
       this.error = ''
       try {
+        if (!this.available) {
+          const session = await api.session()
+          if (seq !== this.sequence) return
+          if (!session.enabled) { this.error = '当前服务未开放住院质控'; return }
+          this.simulated = session.simulation
+          this.available = true
+        }
         const page = await api.executionLogs({
           admissionId: this.admissionId || undefined, keyword: this.keyword.trim(), status: this.status,
           current: this.current, size: this.size
@@ -54,36 +64,45 @@ export default {
     },
     open(row) {
       this.selectedId = row.executionId
-      this.$nextTick(() => this.$refs.back?.$el.focus())
     }
   }
 }
 </script>
 
 <template>
-  <el-dialog :title="title" visible append-to-body width="min(1020px, 96vw)" top="6vh"
-    class="ipqc execution-logs" @close="$emit('close')">
-    <div slot="title" class="ipqc-bar">
-      <el-button v-if="selectedId" ref="back" size="small" icon="el-icon-arrow-left" @click="selectedId = ''">返回日志</el-button>
-      <strong class="el-dialog__title">{{ title }}</strong>
-      <status-pill :tone="simulation ? 'warning' : 'success'">{{ simulation ? '模拟环境' : 'PHIS · AI 判读' }}</status-pill>
-      <span v-if="!selectedId" class="ipqc-muted">仅显示本人执行记录 · 按完成时间倒序</span>
-    </div>
-    <qc-execution-detail v-if="selectedId" :execution-id="selectedId" />
-    <section v-else>
-      <div class="ipqc-bar log-filters">
-        <code-tag v-if="admissionId" :value="admissionId" />
-        <el-input v-else v-model="keyword" aria-label="患者或住院号" size="small" clearable prefix-icon="el-icon-search"
-          placeholder="搜索患者或住院号…" @keyup.enter.native="search" @clear="search" />
-        <el-select v-model="status" aria-label="执行状态" clearable size="small" placeholder="全部状态" @change="search">
-          <el-option v-for="value in ['成功', '部分成功', '失败']" :key="value" :label="value" :value="value" />
-        </el-select>
-        <el-button v-if="!admissionId" type="primary" size="small" @click="search">查询</el-button>
-        <span class="ipqc-spacer" />
-        <el-button size="small" icon="el-icon-refresh" @click="load">刷新</el-button>
+  <qc-execution-detail v-if="selectedId" :execution-id="selectedId" :simulation="simulated" @close="selectedId = ''" />
+  <div v-else class="page-surface qc-log-page ipqc" :class="{ 'ipqc-embedded-logs': embedded }">
+    <admin-filter-bar>
+      <div class="qc-log-page__filters">
+        <el-button v-if="embedded" size="small" icon="el-icon-arrow-left" @click="$emit('close')">{{ admissionId ? '返回病历' : '返回工作台' }}</el-button>
+        <div v-if="admissionId"><span class="filter-label">本次住院编号</span><code-tag :value="admissionId" /></div>
+        <div v-else>
+          <label for="ipqc-log-patient" class="filter-label">患者姓名 / 住院号</label>
+          <el-input id="ipqc-log-patient" v-model="keyword" size="small" clearable placeholder="搜索患者或住院号…" @keyup.enter.native="search" />
+        </div>
+        <div>
+          <label for="ipqc-log-status" class="filter-label">执行状态</label>
+          <el-select id="ipqc-log-status" v-model="status" clearable size="small" placeholder="全部状态">
+            <el-option v-for="value in ['成功', '部分成功', '失败']" :key="value" :label="value" :value="value" />
+          </el-select>
+        </div>
+        <div class="qc-log-page__actions">
+          <el-button type="primary" size="small" @click="search">查询</el-button>
+          <el-button size="small" @click="reset">重置</el-button>
+        </div>
       </div>
-      <el-alert v-if="error" type="error" :title="error" show-icon :closable="false" />
-      <el-table v-loading="loading" :data="rows" row-key="executionId" :max-height="536" @row-click="open"
+    </admin-filter-bar>
+    <section class="page-section page-section--table" :aria-label="title">
+      <div class="page-section__header">
+        <h2 class="page-section__title">{{ title }}</h2>
+        <span class="page-section__meta">{{ simulated ? '模拟环境 · ' : '' }}仅供复核，不定级、不回写</span>
+      </div>
+      <p class="qc-log-page__hint">仅显示本人的执行记录，按完成时间倒序排列。详情保留执行当时的结果。</p>
+      <div v-if="error" role="alert">
+        <el-alert type="error" :title="error" show-icon :closable="false" />
+        <el-button size="small" @click="load">重试</el-button>
+      </div>
+      <el-table v-else v-loading="loading" :data="rows" row-key="executionId" aria-label="住院质控日志列表" @row-click="open"
         :empty-text="error ? '日志加载失败，请刷新' : keyword || status ? '没有匹配的执行记录' : '暂无执行日志，质控结束后将在这里显示'">
         <el-table-column label="开始时间 / 耗时" min-width="168">
           <template #default="{row}">{{ row.startedAt }}<br><span class="ipqc-muted">{{ row.durationMs }} ms</span></template>
@@ -105,7 +124,7 @@ export default {
         </el-table-column>
         <el-table-column label="操作" width="100" align="center" fixed="right">
           <template #default="{row}">
-            <el-button type="text" class="log-action" @click.stop="open(row)">查看详情</el-button>
+            <el-button type="text" size="small" @click.stop="open(row)">详情</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -113,16 +132,11 @@ export default {
         <admin-pagination :current.sync="current" :size.sync="size" :total="total" @change="load" />
       </div>
     </section>
-  </el-dialog>
+  </div>
 </template>
 
 <style scoped>
-.execution-logs :deep(.el-dialog__header) { padding-right: 54px; }
-.execution-logs :deep(.el-dialog__body) { padding: 18px 22px; max-height: calc(88vh - 78px); overflow: auto; }
-.execution-logs :deep(.el-table__row) { cursor: pointer; }
-.execution-logs :deep(td.el-table__cell) { padding: 5px 0; }
-.log-action { padding: 0 6px; }
-.log-filters { margin-bottom: 10px; }
-.log-filters .el-input { width: 215px; }
-.log-filters .el-select { width: 124px; }
+.ipqc-embedded-logs { min-height: 0; overflow: auto; flex: 1; }
+.ipqc-embedded-logs > section { flex-shrink: 0; }
+.qc-log-page :deep(.el-table__row) { cursor: pointer; }
 </style>

@@ -71,6 +71,7 @@
 
 <script>
 import http from './api/http'
+import { visibleAdminMenu } from './router/navigation'
 import AdminLayout from './components/layout/AdminLayout.vue'
 import {
   AUTH_CHANGE_EVENT,
@@ -86,46 +87,12 @@ import {
   resolveAdminRouteRedirect
 } from './utils/access'
 
-const menuItems = [
-  { path: '/overview', label: '概览', icon: 'el-icon-s-home' },
-  { path: '/users', label: '用户', icon: 'el-icon-user' },
-  { path: '/ai-user-permissions', label: 'AI 使用权限', icon: 'el-icon-circle-check' },
-  { path: '/roles', label: '角色', icon: 'el-icon-s-custom' },
-  { path: '/regions', label: '区域', icon: 'el-icon-location' },
-  { path: '/orgs', label: '机构', icon: 'el-icon-office-building' },
-  { path: '/devices', label: '令牌', icon: 'el-icon-key' },
-  { path: '/client-usage', label: '客户端使用情况', icon: 'el-icon-monitor' },
-  { path: '/configs', label: '配置', icon: 'el-icon-setting' },
-  { path: '/prompts', label: '提示词', icon: 'el-icon-edit-outline' },
-  { path: '/symptom-templates', label: '症状模板', icon: 'el-icon-document-checked' },
-  { path: '/emr-qc', label: '门诊病历质控', icon: 'el-icon-document-checked' },
-  { path: '/inpatient-qc', label: '住院病历质控', icon: 'el-icon-document-checked' },
-  { path: '/emr-templates', label: '病历模板', icon: 'el-icon-document-copy' },
-  { path: '/exam-result-entry', label: '检验检查回写', icon: 'el-icon-edit-outline' },
-  { path: '/releases', label: '版本发布', icon: 'el-icon-upload' },
-  { path: '/logs', label: '日志', icon: 'el-icon-document' },
-  { path: '/emr-qc-logs', label: '门诊质控日志', icon: 'el-icon-document-copy' },
-  { path: '/inpatient-emr-logs', label: '住院病历日志', icon: 'el-icon-document-copy' },
-  { path: '/medical-assistant-logs', label: '医学助手日志', icon: 'el-icon-chat-dot-round' },
-  { path: '/user-logs', label: '用户日志', icon: 'el-icon-notebook-2' },
-  { path: '/business-workflow-debug', label: '业务调试', icon: 'el-icon-connection' },
-  { path: '/feedbacks', label: '反馈', icon: 'el-icon-chat-dot-square' },
-  { path: '/recommendation-preferences', label: '推荐偏好', icon: 'el-icon-sort' },
-  { path: '/patient-memories', label: '患者记忆', icon: 'el-icon-collection' },
-  { path: '/analytics', label: '统计分析', icon: 'el-icon-data-analysis' },
-  { path: '/function-usage', label: '辅诊功能', icon: 'el-icon-s-data' },
-  { path: '/user-activity', label: '用户活跃度', icon: 'el-icon-data-line' },
-  { path: '/security-rejections', label: '安全拦截', icon: 'el-icon-lock' },
-  { path: '/security-analytics', label: '安全分析', icon: 'el-icon-warning-outline' }
-]
-
 export default {
   components: {
     AdminLayout
   },
   data() {
     return {
-      menuItems,
       hasToken: false,
       currentUser: null,
       inpatientQcEnabled: false,
@@ -167,7 +134,7 @@ export default {
       return defaultAdminLandingPath(this.currentUser)
     },
     visibleMenuItems() {
-      return this.menuItems.filter(item => {
+      return visibleAdminMenu(item => {
         const route = this.$router.match(item.path)
         if (resolveAdminRouteRedirect(route, this.currentUser)) return false
         if (route.meta.inpatientQc) return this.inpatientQcEnabled

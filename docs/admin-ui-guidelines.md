@@ -8,3 +8,5 @@
 6. 自定义动作必须使用 `button`，导航使用 `router-link`；不得用无 `href` 的 `<a>` 承载动作。图标按钮必须有 `aria-label`，自定义可点击卡片必须有键盘焦点与回车/空格触发。
 7. 管理端文案与样式必须遵守 Web Interface Guidelines：保留可见 `:focus-visible`，占位/加载文案使用 `…`，长文本可截断或折行，禁用 `transition: all` 和无替代焦点样式的 `outline: none`。
 8. 系统大框层固定使用 `admin-shell -> admin-shell__sidebar + admin-shell__main -> admin-shell__topbar + admin-shell__tabs + admin-shell__content`，不得在业务页面重写同义外框 div；侧栏、顶栏、页签栏分别维护在 `AdminSidebar`、`AdminTopbar`、`AdminTabBar`。
+9. 侧栏按统计分析、临床业务、AI 配置、日志审计、系统运维和基础管理分组。切换页面或授权菜单加载后展开当前组。收起侧栏时保留页面图标、名称提示和当前页标记。侧栏、页签、浏览器标题和概览快捷入口共用页面名称。
+10. 需要列表与详情分区滚动的工作台在路由声明 `containedLayout`，由公共布局提供可用高度。其他页面沿用内容区滚动。

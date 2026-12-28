@@ -13,7 +13,7 @@ const compiledTemplate = compileTemplate({ source: parsed.template.content, file
 assert.deepEqual(compiledTemplate.errors, [])
 const compiled = new Function(`${compiledTemplate.code}; return { render, staticRenderFns }`)()
 const imports = {}
-const script = parsed.script.content.replace(/import\s+([\s\S]*?)\s+from\s+['"][^'"]+['"]\s*/g, (_, bindings) => {
+const script = parsed.script.content.replace(/import '[^']+\.css'\n/g, '').replace(/import\s+([\s\S]*?)\s+from\s+['"][^'"]+['"]\s*/g, (_, bindings) => {
   for (const name of bindings.replace(/[{}]/g, '').split(',').map(value => value.trim()).filter(Boolean)) {
     imports[name] = () => {}
   }

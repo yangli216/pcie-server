@@ -218,16 +218,16 @@ class QcStore {
         if (task != null) advance(scope, task, detail);
     }
 
-    void createTask(Scope scope, Task task, List<String> ids, int revision) {
+    void createTask(Scope scope, Task task, int revision) {
         Map<String, Object> args = params(scope);
         args.put("task_id", task.getTaskId());
         args.put("revision", revision);
         args.put("status", task.getStatus());
         args.put("active_token", "ACTIVE");
-        args.put("total_count", ids.size());
+        args.put("total_count", task.getTotal());
         args.put("finished_count", 0);
         args.put("partial_count", 0);
-        args.put("selected_data", encode(ids));
+        args.put("selected_data", encode(task.getAdmissionIds()));
         args.put("failed_data", encode(task.getFailed()));
         jdbc(() -> {
             try {
@@ -294,12 +294,13 @@ class QcStore {
                 String state = rs.getString("status");
                 @SuppressWarnings("unchecked")
                 Map<String, String> failed = decode(rs.getString("failed_data"), LinkedHashMap.class);
+                String[] selected = decode(rs.getString("selected_data"), String[].class);
+                if (selected.length != total || finished < 0 || finished > total) throw unavailable();
                 if ("interrupted".equals(state)) {
-                    String[] selected = decode(rs.getString("selected_data"), String[].class);
-                    if (selected.length != total || finished < 0 || finished > total) throw unavailable();
                     for (int index = finished; index < total; index++) failed.put(selected[index], "任务中断，请重试");
                 }
-                return new Task(rs.getString("task_id"), total, finished, rs.getInt("partial_count"), failed, state);
+                return new Task(rs.getString("task_id"), Collections.unmodifiableList(Arrays.asList(selected)),
+                    finished, rs.getInt("partial_count"), failed, state);
             }).stream().findFirst().orElse(null));
     }
 

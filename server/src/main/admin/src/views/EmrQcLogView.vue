@@ -55,6 +55,7 @@
   </div>
 </template>
 <script>
+import '../styles/qc-log.css'
 import { AdminFilterBar, AdminPagination, StatusPill } from '../components/ui'
 import EmrQcView from './EmrQcView.vue'
 import { fetchQcLogs, fetchQcLogOptions } from '../api/emrQcLogs'
@@ -96,13 +97,3 @@ export default {
   }
 }
 </script>
-<style scoped>
-.qc-log-page__filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
-.qc-log-page__filters > div { min-width: 140px; max-width: 360px; }
-.qc-log-page__filters .filter-label { display: block; margin-bottom: 6px; }
-.qc-log-page__scores { display: flex; align-items: center; gap: 6px; width: 180px; }
-.qc-log-page__actions { display: flex; align-items: center; }
-.qc-log-page__empty { padding: 48px 20px; text-align: center; color: var(--text-color-secondary); }
-.qc-log-page__hint { color: var(--text-color-secondary); padding: 8px 20px; margin: 0; font-size: 12px; }
-.qc-log-page { display: flex; flex-direction: column; gap: 16px; }
-</style>

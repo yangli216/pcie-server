@@ -59,7 +59,7 @@ test('invalid filters make no request and pagination uses applied filters', asyn
 test('log mode uses the existing detail, hides write controls and never initializes clinical tasks', async () => {
   const clinical = await readFile(new URL('../src/views/EmrQcView.vue', import.meta.url), 'utf8')
   const script = compiler.parse({ source: clinical, filename: 'EmrQcView.vue' }).script.content
-  const options = vm.runInNewContext(script.replace(/import[\s\S]*?from ['"][^'"]+['"]\n/g, '').replace('export default', 'result ='), {
+  const options = vm.runInNewContext(script.replace(/import '[^']+\.css'\n/g, '').replace(/import[\s\S]*?from ['"][^'"]+['"]\n/g, '').replace('export default', 'result ='), {
     ...queryHelpers,
     formatDateTime: value => value,
     AdminFilterBar: {}, AdminPagination: {}, ChartPanel: {}, StatusPill: {}, TimeRangeFilter: {}, EmrQcResultPanel: {}, result: undefined

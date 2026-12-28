@@ -1,12 +1,12 @@
 <script>
 import api from '../../api/inpatientQc'
 import QcDocumentScore from './QcDocumentScore.vue'
-import { CodeTag, StatusPill } from '../../components/ui'
+import { ChartPanel, CodeTag, StatusPill } from '../../components/ui'
 
 export default {
   name: 'QcExecutionDetail',
-  components: { CodeTag, StatusPill, QcDocumentScore },
-  props: { executionId: { type: String, required: true } },
+  components: { ChartPanel, CodeTag, StatusPill, QcDocumentScore },
+  props: { simulation: Boolean, executionId: { type: String, required: true } },
   data() { return { detail: null, error: '', loading: false, sequence: 0 } },
   computed: {
     row() { return this.detail.summary },
@@ -20,6 +20,7 @@ export default {
   },
   watch: { executionId: 'load' },
   created() { this.load() },
+  mounted() { this.$refs.back.$el.focus() },
   beforeDestroy() { this.sequence++ },
   methods: {
     async load() {
@@ -38,74 +39,81 @@ export default {
 </script>
 
 <template>
-  <section v-loading="loading" class="execution-detail">
-    <div v-if="error" role="alert">
-      <el-alert :title="error" type="error" show-icon :closable="false" />
-      <el-button type="text" @click="load">重新加载详情</el-button>
-    </div>
-    <template v-if="detail">
-      <div class="ipqc-bar">
-        <strong v-if="row.name">{{ row.name }}</strong>
-        <code-tag v-if="row.inpatientNo" :value="row.inpatientNo" />
-        <span>{{ row.batch ? '批量 · ' : '' }}{{ row.operation }}</span>
-        <status-pill :tone="row.status === '成功' ? 'success' : row.status === '失败' ? 'danger' : 'warning'">{{ row.status }}</status-pill>
-        <span class="ipqc-spacer" />
-        <span>浙江省 2021 版 · 修订 {{ row.revision }}</span>
+  <div class="page-surface emr-qc-page ipqc ipqc-log-detail">
+    <section v-loading="loading" class="emr-qc-page__detail" aria-label="住院质控日志详情">
+      <div class="emr-qc-page__bar">
+        <el-button ref="back" size="small" icon="el-icon-arrow-left" @click="$emit('close')">返回日志</el-button>
+        <h1>住院病历质控详情</h1>
+        <span class="ipqc-muted">{{ simulation ? '模拟环境 · ' : '' }}只读快照</span>
       </div>
-      <p class="ipqc-muted">执行人 {{ row.actor }}　开始于 {{ row.startedAt }}　耗时 {{ row.durationMs }} ms</p>
-      <el-alert v-if="detail.reason" :type="row.status === '失败' ? 'error' : 'warning'" :title="detail.reason" show-icon :closable="false" />
-      <div v-if="result" class="ipqc-note ipqc-bar outcome">
-        <strong>执行后整次结果</strong>
-        <span>覆盖 {{ result.reviewed }} / {{ result.expected }} 份</span>
-        <span>{{ result.unresolved }} 个问题</span>
-        <span>{{ result.pending }} 项待核实</span>
-        <span>试扣 {{ result.deductions }} 分</span>
-        <span v-if="result.untested" class="ipqc-muted">{{ result.untested }} 条次未模拟</span>
+      <div v-if="error" role="alert">
+        <el-alert :title="error" type="error" show-icon :closable="false" />
+        <el-button type="text" @click="load">重新加载详情</el-button>
       </div>
-      <p v-else class="ipqc-muted">本次未发布质控结果。</p>
-      <div class="ipqc-bar">
-        <h3>本次执行文书</h3>
-        <span class="ipqc-muted">判读完成 {{ row.completed }} 份 · 失败 {{ row.failed }} 份</span>
-      </div>
-      <p v-if="!documents.length" class="ipqc-muted">未进入文书判读。</p>
-      <section v-for="doc in documents" :key="doc.documentId" class="ipqc-check">
-        <details v-if="doc.checks.length" :open="documents.length === 1 || doc.findings > 0">
-          <summary>
-            <strong>{{ doc.type }}</strong> <code-tag :value="doc.documentId" />
-            <span class="ipqc-muted">{{ doc.time || '无完成时间' }} · {{ doc.checks.length }} 条</span>
-            <qc-document-score v-if="doc.score" :value="doc.score" />
-            <span v-else-if="doc.findings" class="ipqc-warn"> · {{ doc.findings }} 条有问题或待核实</span>
-          </summary>
-          <div v-for="(check, index) in doc.checks" :key="index" class="clause"
-            :class="{ flagged: check.defect || check.verdict === '待核实' }">
-            <code-tag :value="check.clause" />
-            <span>{{ check.label }}</span>
-            <span>{{ check.verdict }}{{ check.defect ? ' · ' + check.defect : '' }}</span>
-          </div>
-        </details>
-        <div v-else class="ipqc-bar">
-          <strong>{{ doc.type }}</strong><code-tag :value="doc.documentId" />
-          <span class="ipqc-muted">{{ doc.time || '无完成时间' }}</span>
-          <span :class="{ 'ipqc-warn': doc.failure }">{{ doc.failure || '判读完成，结果未发布' }}</span>
+      <template v-if="detail">
+        <div class="page-section page-section--padded emr-qc-page__meta">
+          <div><span>患者</span><strong>{{ row.name || '未记录' }}</strong></div>
+          <div><span>住院号</span><strong>{{ row.inpatientNo || '未记录' }}</strong></div>
+          <div><span>执行方式</span><strong>{{ row.batch ? '批量 · ' : '' }}{{ row.operation }}</strong></div>
+          <div><span>执行人</span><strong>{{ row.actor }}</strong></div>
+          <div><span>开始时间</span><strong>{{ row.startedAt }}</strong></div>
+          <div><span>耗时</span><strong>{{ row.durationMs }} ms</strong></div>
         </div>
-      </section>
-      <div class="ipqc-muted identifiers">
-        <span v-if="row.admissionId">住院编号 <code-tag :value="row.admissionId" /></span>
-        <span>执行编号 <code-tag :value="row.executionId" /></span>
-        <span v-if="detail.taskId">任务编号 <code-tag :value="detail.taskId" /></span>
-      </div>
-    </template>
-  </section>
+        <el-alert v-if="detail.reason" :type="row.status === '失败' ? 'error' : 'warning'" :title="detail.reason" show-icon :closable="false" />
+        <div class="emr-qc-page__columns">
+          <chart-panel title="本次执行文书" class="emr-qc-page__panel">
+            <span slot="actions" class="ipqc-muted">判读完成 {{ row.completed }} 份 · 失败 {{ row.failed }} 份</span>
+            <div class="emr-qc-page__panel-body" tabindex="0" aria-label="执行文书与条款">
+              <p v-if="!documents.length" class="ipqc-muted">未进入文书判读。</p>
+              <section v-for="doc in documents" :key="doc.documentId" class="ipqc-check">
+                <details v-if="doc.checks.length" :open="documents.length === 1 || doc.findings > 0">
+                  <summary>
+                    <strong>{{ doc.type }}</strong> <code-tag :value="doc.documentId" />
+                    <div class="ipqc-muted">{{ doc.time || '无完成时间' }} · {{ doc.checks.length }} 条</div>
+                    <qc-document-score v-if="doc.score" :value="doc.score" />
+                    <span v-else-if="doc.findings" class="ipqc-warn"> · {{ doc.findings }} 条有问题或待核实</span>
+                  </summary>
+                  <div v-for="(check, index) in doc.checks" :key="index" class="clause"
+                    :class="{ flagged: check.defect || check.verdict === '待核实' }">
+                    <code-tag :value="check.clause" />
+                    <span>{{ check.label }}</span>
+                    <span>{{ check.verdict }}{{ check.defect ? ' · ' + check.defect : '' }}</span>
+                  </div>
+                </details>
+                <div v-else class="ipqc-bar">
+                  <strong>{{ doc.type }}</strong><code-tag :value="doc.documentId" />
+                  <span class="ipqc-muted">{{ doc.time || '无完成时间' }}</span>
+                  <span :class="{ 'ipqc-warn': doc.failure }">{{ doc.failure || '判读完成，结果未发布' }}</span>
+                </div>
+              </section>
+            </div>
+          </chart-panel>
+          <chart-panel title="执行后整次结果" class="emr-qc-page__panel">
+            <status-pill slot="actions" :tone="row.status === '成功' ? 'success' : row.status === '失败' ? 'danger' : 'warning'">{{ row.status }}</status-pill>
+            <div class="emr-qc-page__panel-body" tabindex="0" aria-label="执行后整次结果">
+              <div v-if="result" class="ipqc-note ipqc-bar">
+                <strong>试扣 {{ result.deductions }} 分</strong>
+                <span>覆盖 {{ result.reviewed }} / {{ result.expected }} 份</span>
+                <span>{{ result.unresolved }} 个问题</span>
+                <span>{{ result.pending }} 项待核实</span>
+                <span v-if="result.untested" class="ipqc-muted">{{ result.untested }} 条次未模拟</span>
+              </div>
+              <p v-else class="ipqc-muted">本次未发布质控结果。</p>
+              <p>浙江省 2021 版 · 修订 {{ row.revision }}</p>
+              <p v-if="row.admissionId">住院编号 <code-tag :value="row.admissionId" /></p>
+              <p>执行编号 <code-tag :value="row.executionId" /></p>
+              <p v-if="detail.taskId">任务编号 <code-tag :value="detail.taskId" /></p>
+            </div>
+          </chart-panel>
+        </div>
+      </template>
+    </section>
+  </div>
 </template>
 
 <style scoped>
-.execution-detail { min-height: 145px; overflow-wrap: anywhere; }
-.outcome { margin: 14px 0 8px; }
-.execution-detail summary { padding: 6px 0; }
-.execution-detail summary .code-tag { margin: 0 8px; }
 .clause { display: grid; grid-template-columns: 58px minmax(0, 1fr) minmax(0, 1fr); gap: 10px;
   align-items: center; padding: 6px 12px; font-size: 13px; }
 .clause .code-tag { justify-self: start; }
 .clause.flagged { background: var(--color-warning-soft); color: #854f0b; }
-.identifiers { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 16px; }
 </style>

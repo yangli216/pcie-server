@@ -392,6 +392,8 @@ class InpatientQcTest {
         QcTasks.Task done = f.tasks.get(scope, task.getTaskId());
         assertFalse(done.isRunning());
         assertEquals(2, done.getFinished());
+        assertEquals(Arrays.asList("SIM-101", "SIM-106"), task.getAdmissionIds());
+        assertEquals(task.getAdmissionIds(), done.getAdmissionIds());
         assertEquals(Collections.singleton("SIM-106"), done.getFailed().keySet());
         List<QcExecutionLogs.Summary> entries = f.logs.list(scope, new QcExecutionLogs.Filter()).getRecords();
         assertEquals(2, entries.size());

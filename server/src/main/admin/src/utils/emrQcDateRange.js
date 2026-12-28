@@ -1,3 +1,10 @@
+export const qcTimeOptions = [
+  { value: 'day', label: '本日' },
+  { value: 'week', label: '本周' },
+  { value: 'month', label: '本月' },
+  { value: 'custom', label: '自定义' }
+]
+
 function parseIsoDate(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '')
   if (!match) return null

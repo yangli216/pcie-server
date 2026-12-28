@@ -1,35 +1,28 @@
 <template>
-  <div class="page-surface ipqc">
-    <el-alert v-if="error" type="error" :title="error" show-icon @close="error = ''" />
-    <template v-if="session && session.enabled">
-      <div class="ipqc-bar">
-        <strong>{{ session.orgName }} · 浙江省 2021 版</strong>
-        <status-pill :tone="session.simulation ? 'warning' : 'success'">{{ session.simulation ? '模拟环境' : 'PHIS · AI 判读' }}</status-pill>
-        <span class="ipqc-muted">{{ session.simulation ? '合成病历 · 预设判读' : '仅供复核 · 结果按版本保存' }} · 不定级，不回写</span>
-        <span class="ipqc-spacer" />
-        <el-button v-if="!standardOpen" size="small" icon="el-icon-tickets" @click="logsOpen = true">执行日志</el-button>
-        <el-button v-if="!standardOpen" size="small" icon="el-icon-notebook-2" @click="standardOpen = true">评分标准</el-button>
-      </div>
-      <qc-execution-logs v-if="logsOpen" :simulation="session.simulation" :admission-id="selectedId" :refresh="generation" @close="logsOpen = false" />
-      <qc-standard v-if="standardOpen" :simulation="session.simulation" :can-edit="session.canEdit" @close="closeStandard" />
-      <template v-else>
-        <div v-if="task" class="ipqc-bar task" role="status">
-          <status-pill :tone="failures.length ? 'warning' : 'success'">{{ taskLabel }}</status-pill>
-          已处理 {{ task.finished }} / {{ task.total }} 次住院
-          <span v-for="id in failures" :key="id">{{ id }} · {{ task.failed[id] }}</span>
-          <el-button v-if="failures.length" type="text" :disabled="running" @click="start(failures)">{{ task.status === 'interrupted' ? '重试未完成项' : '重试失败项' }}</el-button>
-          <el-button v-if="pollFailed" type="text" @click="poll">刷新进度</el-button>
-          <el-button v-if="!running" type="text" @click="task = null">收起</el-button>
-        </div>
-        <qc-record v-if="selectedId" :id="selectedId" :refresh="generation" :running="running"
-          @close="closeDetail" @start="start([selectedId])" />
-        <div v-else>
+  <div class="ipqc ipqc-workbench">
+    <qc-execution-logs v-if="logsOpen" embedded :simulation="session.simulation" :admission-id="selectedId"
+      :refresh="generation" @close="logsOpen = false" />
+    <div v-show="!logsOpen" class="page-surface emr-qc-page">
+      <el-alert v-if="error" type="error" :title="error" show-icon @close="error = ''" />
+      <template v-if="session && session.enabled">
+        <qc-task-progress v-if="task" :task="task" :visible.sync="taskDialogVisible" :loading="polling"
+          :failed-to-load="pollFailed" :running="running" @refresh="poll" @retry="start(failures)" />
+        <qc-standard v-if="standardOpen" class="ipqc-standards" :simulation="session.simulation"
+          :can-edit="session.canEdit" @close="closeStandard" />
+        <qc-record v-else-if="selectedId" :id="selectedId" :refresh="generation" :running="running"
+          :simulation="session.simulation" @close="closeDetail" @start="start([selectedId])" @logs="logsOpen = true"
+          @standard="standardOpen = true">
+          <button v-if="task" type="button" class="emr-qc-page__task-summary" @click="taskDialogVisible = true">
+            {{ taskSummary }} <i class="el-icon-arrow-right" aria-hidden="true" />
+          </button>
+        </qc-record>
+        <template v-else>
           <admin-filter-bar>
             <div class="filter-row">
               <div class="filter-item">
-                <span class="filter-label">入院日期</span>
-                <el-date-picker v-model="dates" type="daterange" size="small" value-format="yyyy-MM-dd"
-                  start-placeholder="开始日期" end-placeholder="结束日期" range-separator="至" :clearable="false" />
+                <div class="filter-label">入院日期</div>
+                <time-range-filter v-model="preset" :options="timeOptions" :date-from.sync="dateFrom" :date-to.sync="dateTo"
+                  @input="changePreset" @custom-change="changeCustom" />
               </div>
               <div v-for="field in searchFields" :key="field.key" class="filter-item">
                 <label :for="'qc-' + field.key" class="filter-label">{{ field.label }}</label>
@@ -37,8 +30,8 @@
                   :placeholder="field.placeholder || '输入关键词…'" @keyup.enter.native="search" />
               </div>
               <div v-for="field in options" :key="field.key" class="filter-item">
-                <span class="filter-label">{{ field.label }}</span>
-                <el-select v-model="filters[field.key]" :aria-label="field.label" size="small" clearable placeholder="全部">
+                <label :for="'qc-' + field.key" class="filter-label">{{ field.label }}</label>
+                <el-select :id="'qc-' + field.key" v-model="filters[field.key]" :aria-label="field.label" size="small" clearable placeholder="全部">
                   <el-option v-for="opt in field.values" :key="opt" :label="opt" :value="opt" />
                 </el-select>
               </div>
@@ -48,80 +41,94 @@
               </div>
             </div>
           </admin-filter-bar>
-          <section class="page-section page-section--table">
+          <section class="page-section page-section--table emr-qc-page__list">
             <div class="page-section__header">
-              <div class="ipqc-bar">
-                <h1 class="page-section__title">住院病历</h1>
-                <span class="ipqc-muted">共 {{ total }} 次住院 · 仅已出院记录可批量质控</span>
+              <h2 class="page-section__title" :title="session.orgName">住院病历质控</h2>
+              <div class="page-section__meta">
+                <button v-if="task" type="button" class="emr-qc-page__task-summary" @click="taskDialogVisible = true">
+                  {{ taskSummary }} <i class="el-icon-arrow-right" aria-hidden="true" />
+                </button>
+                <span><strong v-if="session.simulation" class="ipqc-warn">模拟环境 · </strong>浙江省 2021 版 · 仅供复核，不定级、不回写</span>
+                <el-button size="small" icon="el-icon-tickets" @click="logsOpen = true">执行日志</el-button>
+                <el-button size="small" icon="el-icon-notebook-2" @click="standardOpen = true">评分标准</el-button>
+                <el-button size="small" icon="el-icon-magic-stick" :loading="starting" title="仅已出院记录可批量质控，最多 50 次住院"
+                  :disabled="!selected.length || selected.length > 50 || running || loading" @click="start(selected)">
+                  批量质控{{ selected.length ? '（' + selected.length + '）' : '' }}
+                </el-button>
               </div>
-              <el-button size="small" type="primary" :disabled="!selected.length || selected.length > 50 || running"
-                @click="start(selected)">批量质控（{{ selected.length }}）</el-button>
             </div>
-            <el-table v-loading="loading" :data="rows" empty-text="所选条件下暂无住院记录" @selection-change="select">
-              <el-table-column type="selection" width="44" :selectable="selectable" />
-              <el-table-column label="患者 / 住院号" min-width="130">
-                <template #default="{row}">{{ row.record.name }}<br><code-tag :value="row.record.inpatientNo" /></template>
-              </el-table-column>
-              <el-table-column :label="session.simulation ? '科室 / 医生' : '科室 ID'" min-width="110">
-                <template #default="{row}">{{ row.record.department }}<template v-if="row.record.doctor"><br><span class="ipqc-muted">{{ row.record.doctor }}</span></template></template>
-              </el-table-column>
-              <el-table-column label="入院 / 出院" min-width="158">
-                <template #default="{row}">{{ row.record.admitted }}<br><span class="ipqc-muted">{{ row.record.discharged || (row.record.stage === '已出院' ? '出院时间未提供' : row.record.stage) }}</span></template>
-              </el-table-column>
-              <el-table-column label="阶段" width="86" prop="record.stage" />
-              <el-table-column label="质控状态" min-width="138">
-                <template #default="{row}">
-                  <status-pill :tone="row.status === '已质控' ? 'success' : row.reviewed ? 'warning' : 'muted'">{{ row.status }}</status-pill>
-                  <span v-if="row.expected">{{ row.reviewed }}/{{ row.expected }}</span>
-                  <div v-if="row.draftCount" class="ipqc-warn">{{ row.draftCount }} 份草稿待定稿</div>
-                  <div v-if="row.outdated" class="ipqc-warn">评分标准已更新</div>
-                </template>
-              </el-table-column>
-              <el-table-column label="问题" width="70">
-                <template #default="{row}">{{ row.reviewed ? row.issues : '—' }}</template>
-              </el-table-column>
-              <el-table-column label="操作" width="178" fixed="right">
-                <template #default="{row}">
-                  <el-button type="text" @click="selectedId = row.record.admissionId">查看</el-button>
-                  <el-button type="text" :disabled="running || !row.canAnalyze" @click="start([row.record.admissionId])">{{ row.canResume ? '补评文书' : row.reviewed ? '重新质控' : '整次质控' }}</el-button>
-                </template>
-              </el-table-column>
-            </el-table>
+            <div class="emr-qc-page__table-body">
+              <el-table v-loading="loading" height="100%" :data="rows" aria-label="住院病历质控列表"
+                empty-text="当前条件下没有住院病历" @selection-change="select">
+                <el-table-column type="selection" width="44" :selectable="selectable" />
+                <el-table-column label="患者 / 住院号" min-width="154" show-overflow-tooltip>
+                  <template #default="{row}">{{ [row.record.name, row.record.inpatientNo].filter(Boolean).join(' / ') || '未记录' }}</template>
+                </el-table-column>
+                <el-table-column :label="session.simulation ? '科室 / 医生' : '科室 ID'" min-width="110" show-overflow-tooltip>
+                  <template #default="{row}">{{ [row.record.department, row.record.doctor].filter(Boolean).join(' / ') || '未记录' }}</template>
+                </el-table-column>
+                <el-table-column label="住院状态" width="86">
+                  <template #default="{row}"><status-pill :tone="row.record.stage === '已出院' ? 'success' : 'muted'" :label="row.record.stage" /></template>
+                </el-table-column>
+                <el-table-column label="入院时间" min-width="122" class-name="ipqc-time" prop="record.admitted" show-overflow-tooltip />
+                <el-table-column label="出院时间" min-width="122" class-name="ipqc-time" show-overflow-tooltip>
+                  <template #default="{row}">{{ row.record.discharged || (row.record.stage === '已出院' ? '时间未提供' : '--') }}</template>
+                </el-table-column>
+                <el-table-column label="质控状态" min-width="104">
+                  <template #default="{row}">
+                    <status-pill :tone="row.status === '已质控' ? 'success' : row.reviewed ? 'warning' : 'muted'" :label="row.status" />
+                    <div v-if="row.draftCount" class="ipqc-warn">{{ row.draftCount }} 份草稿待定稿</div>
+                    <div v-if="row.outdated" class="ipqc-warn">评分标准已更新</div>
+                  </template>
+                </el-table-column>
+                <el-table-column label="已评 / 应评" width="94" align="center">
+                  <template #default="{row}">{{ row.expected ? row.reviewed + ' / ' + row.expected : '--' }}</template>
+                </el-table-column>
+                <el-table-column label="问题" width="56">
+                  <template #default="{row}">{{ row.reviewed ? row.issues : '--' }}</template>
+                </el-table-column>
+                <el-table-column label="操作" width="134" fixed="right">
+                  <template #default="{row}">
+                    <span class="emr-qc-page__row-actions">
+                      <el-button type="text" size="small" @click="selectedId = row.record.admissionId">查看</el-button>
+                      <el-button type="text" size="small" :disabled="running || !row.canAnalyze"
+                        @click="start([row.record.admissionId])">{{ row.canResume ? '补评文书' : row.reviewed ? '重新质控' : '整次质控' }}</el-button>
+                    </span>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </div>
             <div class="page-footer"><admin-pagination :current.sync="current" :size.sync="size" :total="total" @change="load" /></div>
           </section>
-        </div>
+        </template>
       </template>
-    </template>
+    </div>
   </div>
 </template>
-
 <script>
+import '../styles/qc-workbench.css'
 import api from '../api/inpatientQc'
-import { AdminFilterBar, CodeTag, StatusPill } from '../components/ui'
+import { AdminFilterBar, AdminPagination, StatusPill, TimeRangeFilter } from '../components/ui'
+import { assistantLogDateRange } from '../utils/assistantLogDates'
+import { oneYearAfter, qcTimeOptions } from '../utils/emrQcDateRange'
+import QcTaskProgress from './inpatientQc/QcTaskProgress.vue'
 import QcExecutionLogs from './inpatientQc/QcExecutionLogs.vue'
 import QcRecord from './inpatientQc/QcRecord.vue'
 import QcStandard from './inpatientQc/QcStandard.vue'
 import './inpatientQc/workbench.css'
 
-function lastWeek() {
-  const date = new Date()
-  const local = () => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
-  const end = local()
-  date.setDate(date.getDate() - 6)
-  return [local(), end]
-}
-
 export default {
   name: 'InpatientQcView',
-  components: { AdminFilterBar, CodeTag, StatusPill, QcRecord, QcStandard, QcExecutionLogs },
+  components: { AdminFilterBar, AdminPagination, StatusPill, TimeRangeFilter, QcTaskProgress, QcRecord, QcStandard, QcExecutionLogs },
   data() {
     return {
-      session: null, standardOpen: false, logsOpen: false, selectedId: '', dates: lastWeek(), filters: {},
-      fields: [{key: 'name', label: '患者', placeholder: '姓名前缀…'}, {key: 'inpatientNo', label: '住院号', placeholder: '精确查询…'},
+      session: null, standardOpen: false, logsOpen: false, selectedId: '',
+      preset: 'week', timeOptions: qcTimeOptions, dateFrom: '', dateTo: '', filters: {}, applied: {},
+      fields: [{key: 'name', label: '患者姓名', placeholder: '姓名前缀…'}, {key: 'inpatientNo', label: '住院号', placeholder: '精确查询…'},
         {key: 'department', label: '科室'}, {key: 'doctor', label: '医生'}],
-      options: [{key: 'stage', label: '阶段', values: ['在院', '已出院']}, {key: 'status', label: '质控状态', values: ['待质控', '部分质控', '已质控', '另评', '暂无文书', '仅有佐证', '仅有草稿']}],
+      options: [{key: 'stage', label: '住院状态', values: ['在院', '已出院']}, {key: 'status', label: '质控状态', values: ['待质控', '部分质控', '已质控', '另评', '暂无文书', '仅有佐证', '仅有草稿']}],
       rows: [], current: 1, size: 10, total: 0, selected: [], loading: false, error: '', sequence: 0,
-      task: null, timer: null, starting: false, generation: 0, pollFailed: false, disposed: false
+      task: null, taskDialogVisible: false, polling: false, timer: null, starting: false, generation: 0, pollFailed: false, disposed: false
     }
   },
   computed: {
@@ -132,9 +139,15 @@ export default {
     },
     running() { return this.starting || Boolean(this.task && this.task.running) },
     taskLabel() {
+      if (this.pollFailed) return '进度待刷新'
       if (this.running) return '质控中'
       const labels = { interrupted: '任务中断', failed: '任务失败', partial: '部分完成' }
       return labels[this.task && this.task.status] || '任务完成'
+    },
+    taskSummary() {
+      const { finished, total } = this.task
+      return '批量质控 · ' + this.taskLabel + ' ' + finished + '/' + total +
+        (this.failures.length ? ' · 需重试 ' + this.failures.length : '')
     },
     failures() { return Object.keys((this.task && this.task.failed) || {}) }
   },
@@ -142,7 +155,8 @@ export default {
     try {
       this.session = await api.session()
       if (!this.session.enabled) { this.error = '当前服务未开放住院质控'; return }
-      this.load()
+      if (this.disposed) return
+      this.search()
       const task = await api.task()
       if (this.disposed || this.task || !task) return
       this.task = task
@@ -151,8 +165,19 @@ export default {
   },
   beforeDestroy() { this.disposed = true; clearTimeout(this.timer) },
   methods: {
-    search() { this.current = 1; this.load() },
-    reset() { this.dates = lastWeek(); this.filters = {}; this.search() },
+    changePreset() { if (this.preset !== 'custom') this.search() },
+    changeCustom() { if (this.dateFrom && this.dateTo) this.search() },
+    search() {
+      const { dateFrom: from, dateTo: to } = this.preset === 'custom' ? this : assistantLogDateRange(this.preset)
+      if (!from || !to || from > to || to >= oneYearAfter(from)) {
+        this.$message.warning('请选择有效的入院日期范围，最长一年')
+        return
+      }
+      this.applied = { ...this.filters, from, to }
+      this.current = 1
+      this.load()
+    },
+    reset() { this.preset = 'week'; this.dateFrom = this.dateTo = ''; this.filters = {}; this.search() },
     closeDetail() { this.selectedId = ''; this.load() },
     closeStandard() { this.standardOpen = false; this.generation++; this.load() },
     select(rows) { this.selected = rows.map(row => row.record.admissionId) },
@@ -161,34 +186,48 @@ export default {
       const seq = ++this.sequence
       this.loading = true
       this.selected = []
+      this.error = ''
       try {
-        const page = await api.list({ ...this.filters, from: this.dates[0], to: this.dates[1], current: this.current, size: this.size })
-        if (seq !== this.sequence) return
+        const page = await api.list({ ...this.applied, current: this.current, size: this.size })
+        if (this.disposed || seq !== this.sequence) return
         this.rows = page.records
         this.total = page.total
-        if (!page.records.length && this.current > 1) this.search()
+        if (!page.records.length && this.current > 1) { this.current = 1; this.load() }
       } catch (e) { if (seq === this.sequence) { this.error = e.message; this.rows = []; this.total = 0 } }
       finally { if (seq === this.sequence) this.loading = false }
     },
     async start(ids) {
-      if (this.running) return
+      if (this.running || this.disposed) return
       this.starting = true
       try {
         await this.$confirm('将按当前标准试评 ' + ids.length + ' 次住院，同版有待评文书时仅补评，其余整次重评并重置复核决定。操作记录保留。', '整次质控', { confirmButtonText: '开始质控' })
+        if (this.disposed || (this.task && this.task.running)) return
         this.task = await api.start(ids)
+        if (this.disposed) return
+        this.taskDialogVisible = true
         this.poll()
       } catch (e) { if (e.message) this.error = e.message }
       finally { this.starting = false }
     },
     async poll() {
+      if (this.disposed || !this.task || this.polling) return
+      clearTimeout(this.timer)
+      const { taskId, running } = this.task
+      this.polling = true
       this.pollFailed = false
       try {
-        const result = await api.task(this.task.taskId)
-        if (this.disposed) return
+        const result = await api.task(taskId)
+        if (this.disposed || this.task.taskId !== taskId) return
+        if (!result || result.taskId !== taskId) throw new Error('当前任务进度不可用，请重试')
         this.task = result
         if (result.running) this.timer = setTimeout(this.poll, 800)
-        else { this.generation++; this.load() }
-      } catch (e) { this.error = e.message; this.pollFailed = true }
+        else if (running) { this.generation++; this.load() }
+      } catch (e) {
+        if (!this.disposed && this.task.taskId === taskId) { this.error = e.message; this.pollFailed = true }
+      } finally {
+        this.polling = false
+        if (!this.disposed && this.task.taskId !== taskId && this.task.running) this.poll()
+      }
     }
   }
 }

@@ -30,11 +30,15 @@ class QcTasks {
     @Value
     static class Task {
         String taskId;
-        int total;
+        List<String> admissionIds;
         int finished;
         int partialCount;
         Map<String, String> failed;
         String status;
+
+        public int getTotal() {
+            return admissionIds.size();
+        }
 
         public boolean isRunning() {
             return "queued".equals(status) || "running".equals(status);
@@ -55,9 +59,9 @@ class QcTasks {
         if (!hasTarget) throw new BusinessException("所选住院需另评或暂无可质控的文书，请刷新列表");
         if (count > 500) throw new BusinessException("单次任务不能超过 500 份文书");
         QcStandard.Sheet sheet = standard.get(scope);
-        Task task = new Task(UUID.randomUUID().toString(), ids.size(), 0, 0, Collections.emptyMap(), "queued");
-        List<String> selected = new ArrayList<>(ids);
-        store.createTask(scope, task, selected, sheet.revision);
+        List<String> selected = Collections.unmodifiableList(new ArrayList<>(ids));
+        Task task = new Task(UUID.randomUUID().toString(), selected, 0, 0, Collections.emptyMap(), "queued");
+        store.createTask(scope, task, sheet.revision);
         try {
             pool.execute(() -> run(scope, selected, sheet, task.taskId));
         } catch (RejectedExecutionException busy) {
