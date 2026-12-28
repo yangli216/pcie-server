@@ -70,6 +70,10 @@ class InpatientQcExecutionLogsTest {
         assertEquals(0.5, before.at("/result/deductions").asDouble());
         assertEquals(1, before.path("documents").size());
         assertEquals("A", before.at("/documents/0/documentId").asText());
+        assertEquals(24, before.at("/documents/0/score/maxScore").asInt());
+        assertEquals(23.5, before.at("/documents/0/score/score").asDouble());
+        assertEquals(0.5, before.at("/documents/0/score/deductions").asDouble());
+        assertEquals(original.at("/result/documentScores/0"), before.at("/documents/0/score"));
         JsonNode finding = before.at("/documents/0/checks").findValue("defect");
         assertEquals("缺治疗效果", finding.asText());
         assertTrue(before.toString().contains("入院前诊疗"));

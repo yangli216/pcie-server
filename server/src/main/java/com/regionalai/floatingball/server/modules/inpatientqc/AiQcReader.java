@@ -33,10 +33,10 @@ final class AiQcReader implements QcReader {
         + "\n只输出单行紧凑 JSON，不要 Markdown、分析过程或缩进。只有 target 和 checks 两个字段。照抄输入 target。checks 是数组。"
         + "\n按 requiredClauses 的顺序逐个填写，禁止只列问题。每条必填三个字符串：clause 原条款号（保留前导零和末尾零），"
         + "verdict（有记录、未见适用依据、待核实、发现问题四选一），explanation（用一个短句说明依据或缺口，建议 20 字以内）。"
-        + "\n先通读 documents[target].text。quoteOptions 是目标文书原文的定位表，键是编号，值是对应原句。"
+        + "\n只判读 documents 中 isTarget 为 true 的那一份文书。即使有同名病程，其他文书也只用于对照。quoteOptions 是目标文书原文的定位表，键是编号，值是对应原句。"
         + "有记录、发现问题时必须引用证据。选择一处直接支持结论的原句，把它的键原样填入 evidenceId，不要复述原句或自编编号。"
         + "缺项时引用邻近原句，在说明中写明核对范围。仅在无合适编号时改用 evidence 逐字摘录一段连续原文，保留空格和标点。两字段互斥。"
-        + "佐证文书的代号和原句仅写入 explanation。待核实、未见适用依据省略证据字段。"
+        + "其他文书的内容不能作为本份原文的证据。仅在其他文书中找到依据时，标待核实并在 explanation 中说明。待核实、未见适用依据省略证据字段。"
         + "\n证据不足、资料未取得、未到时限、脱敏影响结论时待核实，不能视作漏写。不得将标题或修改时间视为完成时间。"
         + "visit 中 inHosAge 为入院年龄，sdSex 为性别字典值，odsDiag、hosDiag、outNaDiag 分别为门诊、住院、出院主诊断。"
         + "这些字段仅供对照，不代替文书记录，保留来源冲突。"
@@ -91,11 +91,20 @@ final class AiQcReader implements QcReader {
             .put("temperature", 0).put("enable_thinking", false);
         if (model.usesQwen3Template()) {
             payload.putObject("chat_template_kwargs").put("enable_thinking", false);
+            payload.set("response_format", responseFormat(input));
         }
         ArrayNode messages = payload.putArray("messages");
+        String target = input.path("target").asText();
+        int quoteCount = input.path("quoteOptions").size();
+        String evidenceRule = quoteCount == 0 ? "本份没有证据编号，不得填写 evidenceId。"
+            : "本份 evidenceId 只允许 Q1 至 Q" + quoteCount + "，逐字复制 quoteOptions 的键。"
+                + "不要在 evidenceId 中写 D 开头的文书代号或事件编号。";
         messages.addObject().put("role", "system").put("content", SYSTEM
-            + "\n提交前检查 target 为 " + input.path("target").asText() + "，覆盖所有 " + input.path("rules").size()
-            + " 个不同条款号，检查每个 evidenceId 对应的原句确实支持本条结论。");
+            + "\n提交前检查 target 为 " + target + "，覆盖所有 " + input.path("rules").size()
+            + " 个不同条款号。" + evidenceRule
+            + "逐项核对证据与本条结论。编号不合适时可从目标原文逐字摘录 evidence，无法核实则标待核实。"
+            + "最后按 verdict 检查每行字段。只有发现问题时才能写 defect、event、advice。"
+            + "有记录只写 clause、verdict、explanation 及一个证据字段。待核实和未见适用依据只写 clause、verdict、explanation。");
         messages.addObject().put("role", "user").put("content", input.toString());
         String url = model.getBaseUrl().replaceAll("/+$", "") + "/chat/completions";
         access.validate(scope);
@@ -121,6 +130,40 @@ final class AiQcReader implements QcReader {
         return result;
     }
 
+    // Constrain generation as well as validating the response. The schema carries no medical text.
+    private ObjectNode responseFormat(ObjectNode input) {
+        ObjectNode format = json.createObjectNode().put("type", "json_schema");
+        ObjectNode schema = format.putObject("json_schema").put("name", "inpatient_qc").put("strict", true)
+            .putObject("schema").put("type", "object").put("additionalProperties", false);
+        schema.putArray("required").add("target").add("checks");
+        ObjectNode props = schema.putObject("properties");
+        props.putObject("target").put("type", "string").putArray("enum").add(input.path("target").asText());
+        ArrayNode variants = props.putObject("checks").put("type", "array").putObject("items").putArray("anyOf");
+        checkVariant(variants, input, null, "待核实", "未见适用依据");
+        for (String evidence : Arrays.asList("evidenceId", "evidence")) {
+            if ("evidenceId".equals(evidence) && input.path("quoteOptions").isEmpty()) continue;
+            checkVariant(variants, input, evidence, "有记录");
+            checkVariant(variants, input, evidence, "发现问题");
+        }
+        return format;
+    }
+
+    private void checkVariant(ArrayNode variants, ObjectNode input, String evidence, String... verdicts) {
+        ObjectNode row = variants.addObject().put("type", "object").put("additionalProperties", false);
+        ObjectNode fields = row.putObject("properties");
+        fields.putObject("clause").put("type", "string").set("enum", input.path("requiredClauses"));
+        fields.putObject("verdict").put("type", "string").set("enum", json.valueToTree(verdicts));
+        if (evidence != null) fields.putObject(evidence).put("type", "string");
+        fields.putObject("explanation").put("type", "string");
+        if ("发现问题".equals(verdicts[0])) {
+            fields.putObject("advice").put("type", "string");
+            fields.putObject("defect").put("type", "string");
+            fields.putObject("event").put("type", "string");
+        }
+        ArrayNode required = row.putArray("required");
+        fields.fieldNames().forEachRemaining(required::add);
+    }
+
     private ObjectNode input(Request request) {
         Admission admission = request.getAdmission();
         ObjectNode input = json.createObjectNode().put("edition", request.getSheet().edition)
@@ -136,7 +179,7 @@ final class AiQcReader implements QcReader {
                 ObjectNode codes = rules.putObject(clause.key);
                 for (Defect defect : Defect.values()) {
                     if (defect.clauses.contains(clause.key) && defect != Defect.ADMISSION_LATE) {
-                        codes.put(defect.name(), defect.title);
+                        codes.put(defect.name(), ruleDescription(defect));
                     }
                 }
             }
@@ -145,8 +188,9 @@ final class AiQcReader implements QcReader {
         int index = 0;
         for (Document doc : admission.getDocuments()) {
             String alias = "D" + (++index);
-            if (doc.getId().equals(request.getTarget().getId())) input.put("target", alias);
-            ObjectNode entry = docs.putObject(alias).put("type", mask(doc.getType(), admission))
+            boolean isTarget = doc.getId().equals(request.getTarget().getId());
+            if (isTarget) input.put("target", alias);
+            ObjectNode entry = docs.putObject(alias).put("isTarget", isTarget).put("type", mask(doc.getType(), admission))
                 .put("state", doc.getState()).put("titleTime", doc.getTitleTime()).put("completionTime", doc.getTime());
             if (doc.readable()) entry.put("text", mask(doc.getBody(), admission));
             else entry.put("unavailable", true);
@@ -156,11 +200,22 @@ final class AiQcReader implements QcReader {
         Set<String> quotes = excerpts(docs.path(target).path("text").asText());
         quotes.retainAll(excerpts(request.getTarget().getBody()));
         ObjectNode options = input.putObject("quoteOptions");
-        for (String quote : quotes) options.put(target + "-Q" + (options.size() + 1), quote);
+        for (String quote : quotes) options.put("Q" + (options.size() + 1), quote);
         input.set("rules", rules);
         ArrayNode required = input.putArray("requiredClauses");
         rules.fieldNames().forEachRemaining(required::add);
         return input;
+    }
+
+    private static String ruleDescription(Defect defect) {
+        if (defect == Defect.ORDER_CHANGE) {
+            return defect.title + "。必须有独立依据证明已采取或更改一项重要措施或医嘱，说明中点明具体哪项。"
+                + "仅有病情变化后缺处理记录时，13.1 不据此报问题，只在 13.2 核对。";
+        }
+        if (defect == Defect.CHANGE_RESPONSE) {
+            return defect.title + "。新症状或新阳性发现及缺少后续处理记录属于同一事件，合并报一次。";
+        }
+        return defect.title;
     }
 
     private Set<String> excerpts(String text) {

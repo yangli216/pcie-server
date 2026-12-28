@@ -1,5 +1,6 @@
 package com.regionalai.floatingball.server.modules.inpatientqc;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.regionalai.floatingball.server.common.db.DatabaseDialect;
 import com.regionalai.floatingball.server.common.exception.BusinessException;
 import com.regionalai.floatingball.server.common.exception.ConflictException;
@@ -61,6 +62,28 @@ class InpatientQcPersistenceTest {
     }
 
     @Test
+    void legacySnapshotReconstructsScoresWithTheOriginalRevisionWithoutWriting() throws Exception {
+        Detail original = analyze();
+        Map<String, Object> row = database.rows("result").get(0);
+        ObjectNode snapshot = (ObjectNode) f.json.readTree(database.aes.decrypt((String) row.get("result_data")));
+        assertNotNull(((ObjectNode) snapshot.path("result")).remove("documentScores"));
+        // A different historical point budget must still be honored on read.
+        for (com.fasterxml.jackson.databind.JsonNode item : snapshot.at("/sheet/items")) {
+            if ("04".equals(item.path("id").asText())) ((ObjectNode) item).put("points", 5);
+        }
+        String old = database.aes.encrypt(snapshot.toString());
+        row.put("result_data", old);
+        restart();
+        Detail recovered = f.bench.detail(scope, STAY);
+        assertEquals(original.getAnalysisId(), recovered.getAnalysisId());
+        assertEquals(1, recovered.getResult().documentScores.size());
+        assertEquals(23, recovered.getResult().documentScores.get(0).maxScore);
+        assertEquals(22.5, recovered.getResult().documentScores.get(0).score);
+        assertEquals(1, database.rows("result").size());
+        assertEquals(old, database.rows("result").get(0).get("result_data"));
+    }
+
+    @Test
     void reopeningRestoresLatestReviewOriginalExecutionAndProtectedEvidence() throws Exception {
         Detail first = analyze();
         String execution = f.logs.list(scope, new QcExecutionLogs.Filter()).getRecords().get(0).getExecutionId();
@@ -69,6 +92,8 @@ class InpatientQcPersistenceTest {
         restart();
         Detail restored = f.bench.detail(scope, STAY);
         assertEquals(reviewed.getAnalysisId(), restored.getAnalysisId());
+        assertEquals(24.0, restored.getResult().documentScores.get(0).score);
+        assertEquals(23.5, f.logs.get(scope, execution).getDocuments().get(0).getScore().score);
         assertNotEquals(first.getAnalysisId(), restored.getAnalysisId());
         assertEquals(first.getChecks(), restored.getChecks());
         assertEquals(0, restored.getResult().deductions);

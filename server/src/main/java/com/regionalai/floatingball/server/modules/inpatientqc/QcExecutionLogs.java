@@ -80,6 +80,7 @@ class QcExecutionLogs {
     static class DocumentLog {
         String documentId, type, time, failure;
         List<ClauseLog> checks;
+        QcScoring.DocumentScore score;
     }
 
     @Value
@@ -122,9 +123,11 @@ class QcExecutionLogs {
             long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
             Outcome result = null;
             Map<String, List<ClauseLog>> checks = new HashMap<>();
+            Map<String, QcScoring.DocumentScore> scores = new HashMap<>();
             // Only project validated, published checks. Resumed and single runs may also contain older checks.
             if (published != null) {
                 QcScoring.Result score = published.getResult();
+                score.documentScores.forEach(doc -> scores.put(doc.documentId, doc));
                 result = new Outcome(published.getAnalysisId(), published.getRow().getReviewed(), published.getRow().getExpected(),
                     score.unresolved, score.pending, score.untested, score.deductions);
                 Map<String, String> labels = new HashMap<>();
@@ -141,7 +144,8 @@ class QcExecutionLogs {
                 Document doc = entry.getKey();
                 if (entry.getValue() != null) failed++;
                 entries.add(new DocumentLog(doc.getId(), doc.getType(), doc.getTime(), entry.getValue(),
-                    checks.getOrDefault(doc.getId(), Collections.emptyList())));
+                    checks.getOrDefault(doc.getId(), Collections.emptyList()),
+                    entry.getValue() == null ? scores.get(doc.getId()) : null));
             }
             int completed = entries.size() - failed;
             String status = result == null || completed == 0 ? "失败" : failed > 0 ? "部分成功" : "成功";

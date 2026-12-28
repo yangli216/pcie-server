@@ -1,10 +1,11 @@
 <script>
 import api from '../../api/inpatientQc'
+import QcDocumentScore from './QcDocumentScore.vue'
 import { CodeTag, StatusPill } from '../../components/ui'
 
 export default {
   name: 'QcExecutionDetail',
-  components: { CodeTag, StatusPill },
+  components: { CodeTag, StatusPill, QcDocumentScore },
   props: { executionId: { type: String, required: true } },
   data() { return { detail: null, error: '', loading: false, sequence: 0 } },
   computed: {
@@ -72,7 +73,8 @@ export default {
           <summary>
             <strong>{{ doc.type }}</strong> <code-tag :value="doc.documentId" />
             <span class="ipqc-muted">{{ doc.time || '无完成时间' }} · {{ doc.checks.length }} 条</span>
-            <span v-if="doc.findings" class="ipqc-warn"> · {{ doc.findings }} 条有问题或待核实</span>
+            <qc-document-score v-if="doc.score" :value="doc.score" />
+            <span v-else-if="doc.findings" class="ipqc-warn"> · {{ doc.findings }} 条有问题或待核实</span>
           </summary>
           <div v-for="(check, index) in doc.checks" :key="index" class="clause"
             :class="{ flagged: check.defect || check.verdict === '待核实' }">

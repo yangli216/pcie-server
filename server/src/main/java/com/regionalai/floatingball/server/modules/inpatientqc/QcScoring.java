@@ -145,7 +145,18 @@ final class QcScoring {
         public boolean pending, untested;
     }
 
+    /** No evidence is copied here. Detail links to the original checks by document ID. */
+    static class DocumentScore {
+        public String documentId;
+        public int maxScore, pending, unresolved, untested;
+        public Double score;
+        public double deductions, timingDeduction;
+        public boolean provisional, confirmedVeto;
+        public List<Project> projects;
+    }
+
     static class Result {
+        public List<DocumentScore> documentScores;
         public List<Issue> issues = new ArrayList<>();
         public List<Project> projects = new ArrayList<>();
         public double deductions, vetoDeduction, timingDeduction;
@@ -154,9 +165,6 @@ final class QcScoring {
 
     static Result calculate(QcStandard.Sheet sheet, Admission admission, List<Check> checks,
                             Map<String, Decision> decisions) {
-        Result result = new Result();
-        Map<String, Project> projects = new LinkedHashMap<>();
-        Map<String, Issue> issues = new LinkedHashMap<>();
         for (Check check : checks) {
             QcStandard.Item item = sheet.item(check.itemId());
             Document doc = admission.document(check.documentId);
@@ -165,6 +173,54 @@ final class QcScoring {
                 (check.evidence.trim().isEmpty() || !doc.getBody().contains(check.evidence)))) {
                 throw new BusinessException("试评条款或文书依据无效");
             }
+        }
+        boolean discharged = "已出院".equals(admission.getStage());
+        Result result = aggregate(sheet, discharged, checks, decisions);
+        result.documentScores = documentScores(sheet, discharged, checks, decisions);
+        return result;
+    }
+
+    /** Reuse only checks validated at publication, including those in a verified pre-upgrade snapshot. */
+    static List<DocumentScore> documentScores(QcStandard.Sheet sheet, boolean discharged,
+                                               List<Check> checks, Map<String, Decision> decisions) {
+        Map<String, List<Check>> byDocument = new LinkedHashMap<>();
+        for (Check check : checks) {
+            byDocument.computeIfAbsent(check.documentId, key -> new ArrayList<>()).add(check);
+        }
+        List<DocumentScore> scores = new ArrayList<>();
+        byDocument.forEach((id, localChecks) -> {
+            Result local = aggregate(sheet, discharged, localChecks, decisions);
+            DocumentScore doc = new DocumentScore();
+            doc.documentId = id;
+            doc.projects = local.projects;
+            for (Project project : local.projects) {
+                if (project.points != null) doc.maxScore += project.points;
+            }
+            // A confirmed veto applies to the admission once, never to each source document.
+            doc.confirmedVeto = local.vetoDeduction > 0;
+            doc.deductions = local.deductions - local.vetoDeduction;
+            doc.timingDeduction = local.timingDeduction;
+            doc.pending = local.pending;
+            doc.untested = local.untested;
+            doc.unresolved = local.unresolved;
+            boolean hasEvidence = localChecks.stream().anyMatch(check ->
+                ("有记录".equals(check.verdict) || "发现问题".equals(check.verdict))
+                    && sheet.item(check.itemId()).points != null);
+            if (hasEvidence) doc.score = Math.max(0, doc.maxScore - doc.deductions);
+            doc.provisional = doc.pending > 0 || doc.untested > 0 || doc.score == null;
+            scores.add(doc);
+        });
+        return scores;
+    }
+
+    // The same event may occur in several documents. Deduplicate only within the requested scope.
+    private static Result aggregate(QcStandard.Sheet sheet, boolean discharged, List<Check> checks,
+                                    Map<String, Decision> decisions) {
+        Result result = new Result();
+        Map<String, Project> projects = new LinkedHashMap<>();
+        Map<String, Issue> issues = new LinkedHashMap<>();
+        for (Check check : checks) {
+            QcStandard.Item item = sheet.item(check.itemId());
             Project project = projects.computeIfAbsent(item.id, id -> {
                 Project p = new Project();
                 p.id = id;
@@ -210,7 +266,7 @@ final class QcScoring {
             result.unresolved++;
             Check first = issue.evidence.get(0);
             if (issue.veto || issue.discretionary) {
-                if (issue.veto && issue.confirmed && "已出院".equals(admission.getStage())) {
+                if (issue.veto && issue.confirmed && discharged) {
                     result.vetoDeduction = 10;
                 } else {
                     projects.get(first.itemId()).pending = true;

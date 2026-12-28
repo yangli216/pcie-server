@@ -319,6 +319,7 @@ class InpatientQcTest {
         assertEquals("已质控", all.getRow().getStatus());
         assertEquals(2, all.getResult().deductions);
         assertEquals(2, all.getResult().issues.get(0).evidence.size());
+        assertEquals(4.0, all.getResult().documentScores.stream().mapToDouble(d -> d.deductions).sum());
         assertEquals(1, all.getResult().projects.stream().filter(p -> "13".equals(p.id)).count());
         assertThrows(BusinessException.class, () -> review(all, 0, "ignore", "  "));
         Detail ignored = review(all, 0, "ignore", "合成复核");
@@ -345,6 +346,8 @@ class InpatientQcTest {
         Detail first = review(record, 0, "confirm", "复核1");
         Detail both = review(first, 1, "confirm", "复核2");
         assertEquals(10, both.getResult().deductions);
+        assertTrue(both.getResult().documentScores.stream().anyMatch(d -> d.confirmedVeto));
+        assertEquals(0.0, both.getResult().documentScores.stream().mapToDouble(d -> d.deductions).sum());
         Detail second = review(both, 0, "restore", "");
         assertEquals(10, second.getResult().deductions);
         assertEquals(0, review(second, 1, "restore", "").getResult().deductions);

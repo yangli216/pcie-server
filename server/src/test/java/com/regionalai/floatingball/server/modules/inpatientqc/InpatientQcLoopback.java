@@ -197,8 +197,10 @@ final class InpatientQcLoopback implements AutoCloseable {
         check(!request.path("enable_thinking").asBoolean(true));
         if ("Qwen3-32B".equals(model.getModel())) {
             check(!request.at("/chat_template_kwargs/enable_thinking").asBoolean(true));
+            check("json_schema".equals(request.at("/response_format/type").asText()));
         } else {
             check(!request.has("chat_template_kwargs"));
+            check(!request.has("response_format"));
         }
         String content = request.at("/messages/1/content").asText();
         for (String secret : new String[]{"合成患者甲", "ZY999001", "13812345678", "STAY-1000", "WIRE-PATIENT", "SIM-TENANT"}) {
@@ -206,8 +208,33 @@ final class InpatientQcLoopback implements AutoCloseable {
         }
         JsonNode input = json.readTree(content);
         prompts.add(input);
+        if (input.path("rules").has("13.2")) {
+            check(input.at("/rules/13.1/ORDER_CHANGE").asText().contains("只在 13.2 核对"));
+            check(input.at("/rules/13.2/CHANGE_RESPONSE").asText().contains("合并报一次"));
+        }
         String target = input.path("target").asText();
         check(input.path("documents").path(target).has("text"));
+        input.path("documents").fields().forEachRemaining(e ->
+            check(e.getKey().equals(target) == e.getValue().path("isTarget").asBoolean()));
+        if (request.has("response_format")) {
+            JsonNode schema = request.at("/response_format/json_schema/schema/properties");
+            check(target.equals(schema.at("/target/enum/0").asText()));
+            JsonNode variants = schema.at("/checks/items/anyOf");
+            check(variants.size() == 5);
+            for (JsonNode variant : variants) {
+                JsonNode fields = variant.path("properties");
+                boolean problem = "发现问题".equals(fields.at("/verdict/enum/0").asText());
+                check(fields.at("/clause/enum").equals(input.path("requiredClauses")));
+                check(fields.has("event") == problem && fields.has("defect") == problem);
+                check(!fields.has("evidence") || !fields.has("evidenceId"));
+                check(!variant.path("additionalProperties").asBoolean(true));
+            }
+        }
+        JsonNode options = input.path("quoteOptions");
+        for (int i = 1; i <= options.size(); i++) {
+            String quote = options.path("Q" + i).asText();
+            check(!quote.isEmpty() && input.path("documents").path(target).path("text").asText().contains(quote));
+        }
         ObjectNode answer = json.createObjectNode().put("target", target);
         ArrayNode checks = answer.putArray("checks");
         input.path("rules").fieldNames().forEachRemaining(key -> {

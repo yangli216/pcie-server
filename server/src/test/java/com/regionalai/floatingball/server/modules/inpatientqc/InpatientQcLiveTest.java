@@ -125,12 +125,15 @@ class InpatientQcLiveTest {
         assertEquals(1, first.path("partialCount").asInt());
         assertEquals(4, wire.prompts.size());
         mvc.perform(get(STAY)).andExpect(jsonPath("$.data.row.reviewed").value(3))
+            .andExpect(jsonPath("$.data.result.documentScores.length()").value(3))
+            .andExpect(jsonPath("$.data.result.documentScores[?(@.documentId == 'STAY-10001-1')]").isEmpty())
             .andExpect(jsonPath("$.data.row.canResume").value(true));
         wire.changeAnswer = answer -> {};
         assertEquals(0, runOneStay().path("failed").size());
         assertEquals(5, wire.prompts.size());
         assertEquals("D2", wire.prompts.get(4).path("target").asText());
         mvc.perform(get(STAY)).andExpect(jsonPath("$.data.row.reviewed").value(4))
+            .andExpect(jsonPath("$.data.result.documentScores.length()").value(4))
             .andExpect(jsonPath("$.data.result.deductions").value(0.5));
     }
 
@@ -157,6 +160,9 @@ class InpatientQcLiveTest {
         assertEquals("10.2", clauses.get(17).asText());
         JsonNode quotes = input.path("quoteOptions");
         assertTrue(quotes.isObject() && quotes.size() > 0);
+        assertTrue(quotes.has("Q1"));
+        assertTrue(input.at("/documents/D1/isTarget").asBoolean());
+        assertFalse(input.at("/documents/D2/isTarget").asBoolean(true));
         assertTrue(quotes.toString().contains("昨日在社区门诊口服止咳药"));
         assertFalse(quotes.toString().contains("[姓名]"));
         assertFalse(quotes.toString().contains("检验报告"));
@@ -189,14 +195,24 @@ class InpatientQcLiveTest {
 
     @Test
     void invalidOrAmbiguousReferencesCannotReplaceMissingOrFabricatedEvidence() throws Exception {
-        for (String id : new String[]{"D2-Q1", "D1-Q9999", "", "D1-Q1"}) {
+        for (String id : new String[]{"D2-Q1", "Q9999", "", "Q1"}) {
             wire.changeAnswer = answer -> answer.get("checks").forEach(check -> {
                 if (!check.has("defect")) return;
                 ObjectNode row = (ObjectNode) check;
                 row.put("evidenceId", id);
-                if ("D1-Q1".equals(id)) row.put("evidence", "伪造的原文");
+                if ("Q1".equals(id)) row.put("evidence", "伪造的原文");
                 else row.remove("evidence");
             });
+            analyze().andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("IPQC_AI_RESPONSE"));
+        }
+        mvc.perform(get(STAY)).andExpect(jsonPath("$.data.result").doesNotExist());
+    }
+
+    @Test
+    void aPendingClauseCannotCarryAnEventOrDefectAndPublishAScore() throws Exception {
+        for (String field : new String[]{"event", "defect"}) {
+            wire.changeAnswer = answer -> ((ObjectNode) answer.at("/checks/0")).put(field,
+                "event".equals(field) ? "D1-1" : "ADMISSION_LATE");
             analyze().andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("IPQC_AI_RESPONSE"));
         }
         mvc.perform(get(STAY)).andExpect(jsonPath("$.data.result").doesNotExist());
@@ -317,6 +333,8 @@ class InpatientQcLiveTest {
         assertEquals(6, wire.prompts.size());
         assertFalse(wire.prompts.stream().anyMatch(p -> p.path("rules").has("15.1")));
         mvc.perform(get(STAY))
+            .andExpect(jsonPath("$.data.result.documentScores.length()").value(3))
+            .andExpect(jsonPath("$.data.result.documentScores[?(@.documentId == 'STAY-10001-3')]").isEmpty())
             .andExpect(jsonPath("$.data.row.draftCount").value(1))
             .andExpect(jsonPath("$.data.row.reviewed").value(3))
             .andExpect(jsonPath("$.data.row.status").value("部分质控"))

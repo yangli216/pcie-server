@@ -232,6 +232,11 @@ class QcWorkbench {
         if (access.live() && snapshot != null) {
             snapshot = checkedEvidence(source.load(scope, record), snapshot);
         }
+        if (snapshot != null && snapshot.result.documentScores == null) {
+            // Old encrypted snapshots contain all the validated inputs. Never use today's standard for them.
+            snapshot.result.documentScores = QcScoring.documentScores(snapshot.sheet, "已出院".equals(record.getStage()),
+                snapshot.checks, snapshot.decisions);
+        }
         return detail(record, snapshot, standard.get(scope).revision, snapshot == null ? Collections.emptyList()
             : store.history(scope, record, snapshot.version));
     }

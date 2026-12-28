@@ -11,7 +11,7 @@
 .ipqc-warn { color: #975912; }
 .ipqc-space { margin: 18px 0; }
 .ipqc-summary, .ipqc .task { padding: 10px 16px; border-radius: 8px; background: white; }
-.ipqc-grid { display: grid; grid-template-columns: 185px minmax(240px, 1fr) minmax(315px, .95fr); min-height: 440px; }
+.ipqc-grid { display: grid; grid-template-columns: 218px minmax(240px, 1fr) minmax(315px, .95fr); min-height: 440px; }
 .ipqc-standard { grid-template-columns: minmax(210px, 23%) minmax(0, 1fr); }
 .ipqc-nav, .ipqc-pane { max-height: max(470px, calc(100vh - 305px)); overflow: auto; padding: 14px 20px; min-width: 0; overflow-wrap: anywhere; }
 .ipqc-standard .ipqc-pane, .ipqc-standard .ipqc-nav { max-height: max(470px, calc(100vh - 240px)); }
@@ -19,6 +19,7 @@
 .ipqc-nav h3 { padding: 0 10px; }
 .ipqc-nav button { display: grid; gap: 4px; border: 0; width: 100%; text-align: left; line-height: 1.65; padding: 11px;
   color: inherit; background: none; border-radius: 6px; cursor: pointer; }
+.ipqc-grid:not(.ipqc-standard) .ipqc-nav button { padding-block: 8px; gap: 2px; }
 .ipqc-nav button:hover { background: var(--border-color-light); }
 .ipqc-nav button.active { color: var(--color-primary-hover); background: var(--color-primary-soft); }
 .ipqc-pane { border-left: 1px solid var(--border-color-base); }

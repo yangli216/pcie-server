@@ -272,3 +272,49 @@ test('drafts remain readable but only written documents can be analyzed', async 
   for (const status of ['暂无文书', '仅有佐证', '仅有草稿']) assert.ok(options.values.includes(status))
   vm.$destroy()
 })
+
+test('same-title daily notes show their own scores and projects across switches, regrading and review', async t => {
+  const documents = ['D1', 'D2'].map(id => ({ id, type: '日常病程记录', state: '已写', titleTime: '10:30' }))
+  const grade = (documentId, score) => ({
+    documentId, maxScore: 18, score, deductions: 18 - score, unresolved: score < 18 ? 1 : 0,
+    projects: [{ id: '13', points: 18, remaining: score }]
+  })
+  const issue = { id: 'event', title: '合成问题', deduction: 2,
+    evidence: [{ documentId: 'D2', clause: '13.2', event: 'D2-1', defect: 'COURSE_INTERVAL' }] }
+  const detail = score => ({
+    row: { record: { admissionId: 'stay', stage: '已出院', documents }, canAnalyze: true },
+    checks: [{ documentId: 'D1', clause: '13.2' }, issue.evidence[0]],
+    analysisId: 'revision-' + score,
+    result: {
+      projects: [{ id: '13', points: 18, remaining: score - 1 }], issues: [issue],
+      documentScores: [grade('D1', 17), grade('D2', score)]
+    }, history: []
+  })
+  t.mock.method(api, 'detail', async () => detail(15))
+  t.mock.method(api, 'body', async (_, id) => id)
+  t.mock.method(api, 'analyze', async () => detail(16))
+  t.mock.method(api, 'review', async () => detail(18))
+  const vm = new Vue({ ...record, propsData: { id: 'stay' } })
+  vm.$confirm = async () => {}
+  vm.$prompt = async () => ({ value: '合成复核' })
+  await flush()
+  assert.equal(vm.documentTitle(vm.doc), '日常病程记录 · 第 2 份')
+  assert.equal(vm.selectedScore.score, 15)
+  assert.equal(vm.checks[0].issue.id, 'event')
+  assert.equal(vm.projects[0].remaining, 15)
+  assert.equal(vm.courseProject.remaining, 14)
+  await vm.choose(documents[0])
+  assert.equal(vm.documentTitle(vm.doc), '日常病程记录 · 第 1 份')
+  assert.equal(vm.selectedScore.score, 17)
+  assert.equal(vm.projectScore(vm.projects[0]), '17 / 18 分')
+  assert.equal(vm.checks[0].issue, undefined)
+  await vm.choose(documents[1])
+  await vm.analyze()
+  assert.deepEqual(api.analyze.mock.calls[0].arguments, ['stay', 'D2'])
+  assert.equal(vm.selectedScore.score, 16)
+  await vm.review(issue, 'ignore')
+  assert.equal(vm.selectedScore.score, 18)
+  assert.equal(vm.scores.get('D1').score, 17)
+  assert.equal(api.analyze.mock.callCount(), 1)
+  vm.$destroy()
+})
