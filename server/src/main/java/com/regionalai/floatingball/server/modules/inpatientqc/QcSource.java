@@ -54,7 +54,7 @@ interface QcSource {
         }
 
         boolean eligible() {
-            return available() && !draft() && !"佐证".equals(state) && !"未写".equals(state);
+            return available() && !"佐证".equals(state) && !"未写".equals(state);
         }
 
         boolean readable() {

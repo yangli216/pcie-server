@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -114,8 +115,10 @@ class InpatientQcLiveTest {
         mvc.perform(get(ROOT + "/execution-logs")).andExpect(jsonPath("$.data.total").value(2));
     }
 
-    @Test
-    void partialFailureRetriesOnlyFailedTargetAndDoesNotDuplicateDeductions() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void partialFailureRetriesOnlyFailedTargetAndDoesNotDuplicateDeductions(boolean draftsOnly) throws Exception {
+        wire.draftsOnly = draftsOnly;
         wire.changeAnswer = answer -> {
             if ("D2".equals(answer.path("target").asText())) answer.remove("checks");
         };
@@ -311,37 +314,66 @@ class InpatientQcLiveTest {
     }
 
     @Test
-    void draftsAreReadableButRejectedBeforeAnalysisAndTaskCreation() throws Exception {
+    void allDraftTargetsSupportSingleReviewAndResumeWithoutScoringTheSupportingReport() throws Exception {
         wire.draftsOnly = true;
         mvc.perform(get(STAY + "/documents/STAY-10001-0")).andExpect(status().isOk());
         mvc.perform(get(STAY))
-            .andExpect(jsonPath("$.data.row.canAnalyze").value(false))
+            .andExpect(jsonPath("$.data.row.canAnalyze").value(true))
             .andExpect(jsonPath("$.data.row.draftCount").value(4))
-            .andExpect(jsonPath("$.data.row.status").value("仅有草稿"));
-        mvc.perform(get(ROOT + "/records").param("status", "待质控")).andExpect(jsonPath("$.data.total").value(0));
-        mvc.perform(get(ROOT + "/records").param("status", "仅有草稿")).andExpect(jsonPath("$.data.total").value(2));
-        analyze().andExpect(status().isBadRequest());
-        mvc.perform(post(ROOT + "/tasks").contentType("application/json")
-            .content("{\"admissionIds\":[\"STAY-10001\"]}")).andExpect(status().isBadRequest());
+            .andExpect(jsonPath("$.data.row.status").value("待质控"));
+        mvc.perform(get(ROOT + "/records").param("status", "待质控")).andExpect(jsonPath("$.data.total").value(2));
         assertTrue(wire.prompts.isEmpty());
+        analyze().andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.row.reviewed").value(1))
+            .andExpect(jsonPath("$.data.row.canResume").value(true))
+            .andExpect(jsonPath("$.data.row.status").value("部分质控"))
+            .andExpect(jsonPath("$.data.result.documentScores[0].documentId").value("STAY-10001-0"))
+            .andExpect(jsonPath("$.data.result.documentScores[0].deductions").value(0.5));
+        assertEquals(0, runOneStay().path("failed").size());
+        assertEquals(4, wire.prompts.size());
+        for (int i = 0; i < 4; i++) {
+            JsonNode prompt = wire.prompts.get(i);
+            String target = "D" + (i + 1);
+            assertEquals(target, prompt.path("target").asText());
+            assertEquals("草稿", prompt.path("documents").path(target).path("state").asText());
+            assertEquals("佐证", prompt.at("/documents/D5/state").asText());
+        }
+        mvc.perform(get(STAY))
+            .andExpect(jsonPath("$.data.result.documentScores.length()").value(4))
+            .andExpect(jsonPath("$.data.result.deductions").value(0.5))
+            .andExpect(jsonPath("$.data.row.reviewed").value(4))
+            .andExpect(jsonPath("$.data.row.draftCount").value(4))
+            .andExpect(jsonPath("$.data.row.status").value("已质控"));
+        mvc.perform(get(ROOT + "/records").param("status", "已质控")).andExpect(jsonPath("$.data.total").value(1));
+        wire.changedBody = "草稿正文变更";
+        mvc.perform(get(STAY)).andExpect(jsonPath("$.data.row.status").value("待质控"))
+            .andExpect(jsonPath("$.data.result").doesNotExist());
     }
 
     @Test
-    void mixedDraftsStayPartialUntilFinalized() throws Exception {
+    void mixedDraftsAreScoredInBatchAndFinalizationInvalidatesOnlyTheCurrentView() throws Exception {
         wire.draftDischarge = true;
         runComparisonPair();
-        assertEquals(6, wire.prompts.size());
-        assertFalse(wire.prompts.stream().anyMatch(p -> p.path("rules").has("15.1")));
+        assertEquals(8, wire.prompts.size());
+        assertEquals(2, wire.prompts.stream().filter(p -> p.path("rules").has("15.1")
+            && "草稿".equals(p.at("/documents/D4/state").asText())).count());
         mvc.perform(get(STAY))
-            .andExpect(jsonPath("$.data.result.documentScores.length()").value(3))
-            .andExpect(jsonPath("$.data.result.documentScores[?(@.documentId == 'STAY-10001-3')]").isEmpty())
+            .andExpect(jsonPath("$.data.result.documentScores.length()").value(4))
+            .andExpect(jsonPath("$.data.result.documentScores[?(@.documentId == 'STAY-10001-3')]").isNotEmpty())
             .andExpect(jsonPath("$.data.row.draftCount").value(1))
-            .andExpect(jsonPath("$.data.row.reviewed").value(3))
-            .andExpect(jsonPath("$.data.row.status").value("部分质控"))
+            .andExpect(jsonPath("$.data.row.reviewed").value(4))
+            .andExpect(jsonPath("$.data.row.status").value("已质控"))
             .andExpect(jsonPath("$.data.row.canResume").value(false));
         wire.draftDischarge = false;
         mvc.perform(get(STAY)).andExpect(jsonPath("$.data.row.status").value("待质控"))
+            .andExpect(jsonPath("$.data.row.draftCount").value(0))
             .andExpect(jsonPath("$.data.analysisId").doesNotExist());
+        String logId = data(mvc.perform(get(ROOT + "/execution-logs").param("admissionId", "STAY-10001")))
+            .at("/records/0/executionId").asText();
+        mvc.perform(get(ROOT + "/execution-logs/" + logId))
+            .andExpect(jsonPath("$.data.documents[3].state").value("草稿"))
+            .andExpect(jsonPath("$.data.documents[3].score.documentId").value("STAY-10001-3"))
+            .andExpect(jsonPath("$.data.result.reviewed").value(4));
     }
 
     @Test

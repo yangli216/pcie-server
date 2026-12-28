@@ -38,6 +38,8 @@ import java.util.stream.Collectors;
 @Service
 @lombok.extern.slf4j.Slf4j
 class QcStore {
+    // Part of the persisted directory digest. Keep existing results usable when resuming a mixed stay.
+    private static final String LEGACY_DRAFT_DIGEST_TOKEN = "草稿-仅供查阅";
     private static final String SCOPE = " WHERE tenant_id=:tenant_id AND org_id=:org_id AND source_mode=:source_mode";
     private static final String OWNER = SCOPE + " AND actor_id=:actor_id";
     private static final String ADMISSION = SCOPE + " AND admission_id=:admission_id";
@@ -106,8 +108,7 @@ class QcStore {
             record.getName(), record.getDepartment(), record.getDoctor(), record.getAdmitted(), record.getDischarged(),
             record.getStage(), record.isSeparate(), record.getPatientId(), new TreeMap<>(record.getClinicalContext()),
             record.getDocuments().stream().map(d -> Arrays.asList(d.getId(), d.getType(), d.getTime(), d.getTitleTime(),
-                // Pre-change results could have counted drafts as reviewed.
-                d.draft() ? "草稿-仅供查阅" : d.getState(), d.getSourceId(), d.getVersion())).collect(Collectors.toList()))));
+                d.draft() ? LEGACY_DRAFT_DIGEST_TOKEN : d.getState(), d.getSourceId(), d.getVersion())).collect(Collectors.toList()))));
     }
 
     Map<String, Coverage> coverage(Scope scope, List<Admission> records) {

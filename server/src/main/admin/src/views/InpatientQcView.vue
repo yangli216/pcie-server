@@ -77,7 +77,7 @@
                 <el-table-column label="质控状态" min-width="104">
                   <template #default="{row}">
                     <status-pill :tone="row.status === '已质控' ? 'success' : row.reviewed ? 'warning' : 'muted'" :label="row.status" />
-                    <div v-if="row.draftCount" class="ipqc-warn">{{ row.draftCount }} 份草稿待定稿</div>
+                    <div v-if="row.draftCount" class="ipqc-warn">{{ row.draftCount }} 份草稿</div>
                     <div v-if="row.outdated" class="ipqc-warn">评分标准已更新</div>
                   </template>
                 </el-table-column>
@@ -126,7 +126,7 @@ export default {
       preset: 'week', timeOptions: qcTimeOptions, dateFrom: '', dateTo: '', filters: {}, applied: {},
       fields: [{key: 'name', label: '患者姓名', placeholder: '姓名前缀…'}, {key: 'inpatientNo', label: '住院号', placeholder: '精确查询…'},
         {key: 'department', label: '科室'}, {key: 'doctor', label: '医生'}],
-      options: [{key: 'stage', label: '住院状态', values: ['在院', '已出院']}, {key: 'status', label: '质控状态', values: ['待质控', '部分质控', '已质控', '另评', '暂无文书', '仅有佐证', '仅有草稿']}],
+      options: [{key: 'stage', label: '住院状态', values: ['在院', '已出院']}, {key: 'status', label: '质控状态', values: ['待质控', '部分质控', '已质控', '另评', '暂无文书', '仅有佐证']}],
       rows: [], current: 1, size: 10, total: 0, selected: [], loading: false, error: '', sequence: 0,
       task: null, taskDialogVisible: false, polling: false, timer: null, starting: false, generation: 0, pollFailed: false, disposed: false
     }

@@ -202,6 +202,7 @@ class InpatientQcPhisTest {
         assertEquals("首次病程记录", record.document("A2").getType());
         assertEquals("日常病程记录", record.document("A3").getType());
         assertEquals("草稿", record.document("A3").getState());
+        assertTrue(record.document("A3").eligible());
         assertEquals("出院记录", record.document("A4").getType());
         assertEquals("首次病程记录", record.document("A5").getType());
         assertEquals("出院记录", record.document("A6").getType());

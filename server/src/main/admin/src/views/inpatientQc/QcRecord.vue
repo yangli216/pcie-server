@@ -65,8 +65,8 @@
           <template v-else>
             <div v-if="currentEntry" class="ipqc-current">
               <strong :title="currentEntry.hint">{{ currentEntry.title }}</strong>
-              <status-pill v-if="doc.state !== '已写' || currentEntry.tone === 'failed'" :tone="currentEntry.tone === 'failed' ? 'danger' : 'muted'">
-                {{ currentEntry.tone === 'failed' ? '试评失败' : doc.state }}
+              <status-pill v-if="doc.state !== '已写' || currentEntry.tone === 'failed'" :tone="currentEntry.tone === 'failed' ? 'danger' : doc.state === '草稿' ? 'warning' : 'muted'">
+                {{ currentEntry.tone === 'failed' ? doc.state + ' · 试评失败' : doc.state }}
               </status-pill>
             </div>
             <div ref="recordBody" class="emr-qc-page__panel-body" tabindex="0" aria-label="住院文书原文">
@@ -214,7 +214,7 @@ export default {
     },
     reviewed() { return this.checks.length > 0 },
     offset() { return this.body.indexOf(this.highlight) },
-    canAnalyze() { return !this.overview && !!this.doc && !this.record.separate && !['佐证', '未写', '草稿'].includes(this.doc.state) }
+    canAnalyze() { return !this.overview && !!this.doc && !this.record.separate && this.detail.row.canAnalyze !== false && !['佐证', '未写'].includes(this.doc.state) }
   },
   watch: { refresh: 'load', id: 'load' },
   created() { this.load() },
@@ -242,7 +242,6 @@ export default {
       if (!doc) return
       if (this.failedIds.has(doc.id)) return '试评失败，可补评'
       if (doc.state === '佐证') return '仅供对照'
-      if (doc.state === '草稿') return '定稿后可评'
       if (doc.state === '未写') return '暂无正文'
       const score = this.scores.get(doc.id)
       if (score && score.unresolved) return score.unresolved + ' 个问题'
@@ -277,7 +276,11 @@ export default {
         const first = this.issues.find(item => !item.ignored)
         if (previousId && this.document(previousId)) await this.choose(this.document(previousId))
         else if (first) await this.locate(first.evidence[0])
-        else await this.choose(this.record.documents[0])
+        else {
+          const documents = this.record.documents
+          await this.choose(documents.find(d => this.reviewedIds.has(d.id)) ||
+            documents.find(d => !['佐证', '未写'].includes(d.state)) || documents[0])
+        }
       } catch (e) { if (generation === this.generation) this.error = e.message }
       finally { if (generation === this.generation) this.busy = false }
     },

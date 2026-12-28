@@ -210,7 +210,6 @@ class QcWorkbench {
         if (record.isSeparate()) return "另评";
         if (record.getDocuments().isEmpty()) return "暂无文书";
         if (record.canAnalyze()) return "待质控";
-        if (record.getDocuments().stream().anyMatch(Document::draft)) return "仅有草稿";
         return record.getDocuments().stream().allMatch(d -> "佐证".equals(d.getState())) ? "仅有佐证" : "暂无可评文书";
     }
 

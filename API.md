@@ -4090,7 +4090,7 @@ AI 配置新增 `speechTranscriptionMode`（`batch` / `segmented`，默认 `batc
 
 详情、判读和复核响应的 `result.documentScores` 按文书标识返回各份独立得分和项目，整次汇总字段保持原语义。执行详情的 `documents[].score` 为该次执行的文书评分快照。字段和计算规则见[单份评分](docs/inpatient-qc.md#单份评分)。
 
-列表、详情返回草稿数和原始标题。状态筛选及可评约束见[工作台可评范围](docs/inpatient-qc.md#工作台可评范围)。
+列表和详情的 `draftCount` 为目标草稿数，`record.documents[].state` 保留“草稿”。目标草稿与定稿遵循相同的可评及覆盖规则。仅含目标草稿的普通住院初始状态为“待质控”。执行详情的 `documents[].state` 为执行时的文书状态，旧快照可缺省。状态筛选及可评约束见[工作台可评范围](docs/inpatient-qc.md#工作台可评范围)。
 
 管理端 `/admin/api/emr-qc/inpatient` 使用现有 Bearer 和有效 BBP 会话，机构取自登录身份。接口、版本冲突、试评及任务约束见[住院质控接口](docs/inpatient-qc.md#接口)。服务端按 [PHIS 查询协议](docs/inpatient-qc.md#phis-查询复用方案)以一次住院分页，姓名前缀匹配、住院号精确匹配。目录和单份正文走 `phis.aiAdapterService`，固定 `idApp="41"`。住院历史和文书接口分别核对机构主键和 HIS 机构编码。文书 `type` 按[标题分类规则](docs/inpatient-qc.md#机构回显与文书分类)识别，兼容带月日、时间前缀的标准文书。正文按需读取，返回纯文本。session.simulation 区分预设判读与真实 PHIS 和 AI。真实模式在人工发起时逐份调用模型，服务端核实原文与计分。列表与详情的行字段 `canAnalyze` 表示存在可评文书且不需另评。详情 `failedDocumentIds` 标记本次未成功的文书，任务按住院计入失败重试。目录或版本变化时旧复核返回 IPQC_STALE。无设备 API 变化。
 

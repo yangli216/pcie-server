@@ -78,7 +78,7 @@ class QcExecutionLogs {
     @lombok.Builder
     @lombok.extern.jackson.Jacksonized
     static class DocumentLog {
-        String documentId, type, time, failure;
+        String documentId, type, time, state, failure;
         List<ClauseLog> checks;
         QcScoring.DocumentScore score;
     }
@@ -143,7 +143,7 @@ class QcExecutionLogs {
             for (Map.Entry<Document, String> entry : documents.entrySet()) {
                 Document doc = entry.getKey();
                 if (entry.getValue() != null) failed++;
-                entries.add(new DocumentLog(doc.getId(), doc.getType(), doc.getTime(), entry.getValue(),
+                entries.add(new DocumentLog(doc.getId(), doc.getType(), doc.getTime(), doc.getState(), entry.getValue(),
                     checks.getOrDefault(doc.getId(), Collections.emptyList()),
                     entry.getValue() == null ? scores.get(doc.getId()) : null));
             }

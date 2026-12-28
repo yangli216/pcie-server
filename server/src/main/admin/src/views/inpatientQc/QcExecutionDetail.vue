@@ -68,7 +68,9 @@ export default {
               <section v-for="doc in documents" :key="doc.documentId" class="ipqc-check">
                 <details v-if="doc.checks.length" :open="documents.length === 1 || doc.findings > 0">
                   <summary>
-                    <strong>{{ doc.type }}</strong> <code-tag :value="doc.documentId" />
+                    <strong>{{ doc.type }}</strong>
+                    <status-pill v-if="doc.state === '草稿'" tone="warning">草稿</status-pill>
+                    <code-tag :value="doc.documentId" />
                     <div class="ipqc-muted">{{ doc.time || '无完成时间' }} · {{ doc.checks.length }} 条</div>
                     <qc-document-score v-if="doc.score" :value="doc.score" />
                     <span v-else-if="doc.findings" class="ipqc-warn"> · {{ doc.findings }} 条有问题或待核实</span>
@@ -81,7 +83,9 @@ export default {
                   </div>
                 </details>
                 <div v-else class="ipqc-bar">
-                  <strong>{{ doc.type }}</strong><code-tag :value="doc.documentId" />
+                  <strong>{{ doc.type }}</strong>
+                  <status-pill v-if="doc.state === '草稿'" tone="warning">草稿</status-pill>
+                  <code-tag :value="doc.documentId" />
                   <span class="ipqc-muted">{{ doc.time || '无完成时间' }}</span>
                   <span :class="{ 'ipqc-warn': doc.failure }">{{ doc.failure || '判读完成，结果未发布' }}</span>
                 </div>
