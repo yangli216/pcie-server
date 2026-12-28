@@ -75,6 +75,9 @@ class InpatientQcLiveTest {
         assertEquals(0.5, detail.at("/result/deductions").asDouble());
         assertEquals("昨日在社区门诊口服止咳药", detail.at("/result/issues/0/evidence/0/evidence").asText());
         assertEquals("待核实", detail.at("/checks/0/verdict").asText());
+        assertEquals("入院前诊疗", detail.at("/clauseLabels/04.3").asText());
+        assertEquals("medium", detail.at("/result/issues/0/evidence/0/severity").asText());
+        assertEquals("核实治疗效果记录", detail.at("/result/issues/0/evidence/0/advice").asText());
         assertEquals(1, wire.prompts.size());
         JsonNode prompt = wire.prompts.get(0);
         assertEquals("D1", prompt.path("target").asText());
@@ -212,10 +215,26 @@ class InpatientQcLiveTest {
     }
 
     @Test
+    void displayPriorityIsOptionalForLegacyAnswersAndCannotAffectScore() throws Exception {
+        wire.changeAnswer = answer -> answer.get("checks").forEach(row -> {
+            if (row.has("defect")) ((ObjectNode) row).put("severity", "critical");
+        });
+        analyze().andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("IPQC_AI_RESPONSE"));
+        wire.changeAnswer = answer -> answer.get("checks").forEach(row -> ((ObjectNode) row).remove("severity"));
+        JsonNode result = data(analyze());
+        assertEquals(0.5, result.at("/result/deductions").asDouble());
+        assertFalse(result.at("/result/issues/0/evidence/0/severity").isTextual());
+        wire.changeAnswer = answer -> answer.get("checks").forEach(row -> {
+            if (row.has("defect")) ((ObjectNode) row).put("severity", "high");
+        });
+        assertEquals(0.5, data(analyze()).at("/result/deductions").asDouble());
+    }
+
+    @Test
     void aPendingClauseCannotCarryAnEventOrDefectAndPublishAScore() throws Exception {
-        for (String field : new String[]{"event", "defect"}) {
+        for (String field : new String[]{"event", "defect", "severity"}) {
             wire.changeAnswer = answer -> ((ObjectNode) answer.at("/checks/0")).put(field,
-                "event".equals(field) ? "D1-1" : "ADMISSION_LATE");
+                "event".equals(field) ? "D1-1" : "severity".equals(field) ? "high" : "ADMISSION_LATE");
             analyze().andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("IPQC_AI_RESPONSE"));
         }
         mvc.perform(get(STAY)).andExpect(jsonPath("$.data.result").doesNotExist());

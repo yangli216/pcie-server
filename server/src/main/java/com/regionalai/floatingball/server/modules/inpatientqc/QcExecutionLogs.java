@@ -130,8 +130,7 @@ class QcExecutionLogs {
                 score.documentScores.forEach(doc -> scores.put(doc.documentId, doc));
                 result = new Outcome(published.getAnalysisId(), published.getRow().getReviewed(), published.getRow().getExpected(),
                     score.unresolved, score.pending, score.untested, score.deductions);
-                Map<String, String> labels = new HashMap<>();
-                sheet.items.forEach(item -> item.clauses.forEach(c -> labels.put(c.key, c.label)));
+                Map<String, String> labels = sheet.clauseLabels();
                 for (Check check : published.getChecks()) {
                     checks.computeIfAbsent(check.getDocumentId(), k -> new ArrayList<>()).add(
                         new ClauseLog(check.getClause(), labels.get(check.getClause()), check.getVerdict(),

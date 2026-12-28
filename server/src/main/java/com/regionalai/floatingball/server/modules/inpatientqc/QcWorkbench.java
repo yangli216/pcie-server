@@ -105,6 +105,7 @@ class QcWorkbench {
         Result result;
         Set<String> failedDocumentIds;
         List<Log> history;
+        Map<String, String> clauseLabels;
     }
 
     @Data
@@ -243,8 +244,10 @@ class QcWorkbench {
     private Detail detail(Admission record, Snapshot snapshot, int revision, List<Log> history) {
         snapshot = current(record, snapshot);
         Row row = row(record, snapshot == null ? null : snapshot.coverage(), revision);
-        return snapshot == null ? new Detail(row, null, null, Collections.emptyList(), null, Collections.emptySet(), Collections.emptyList())
-            : new Detail(row, snapshot.id, snapshot.sheet.revision, snapshot.checks, snapshot.result, snapshot.failedDocumentIds, history);
+        return snapshot == null
+            ? new Detail(row, null, null, Collections.emptyList(), null, Collections.emptySet(), Collections.emptyList(), Collections.emptyMap())
+            : new Detail(row, snapshot.id, snapshot.sheet.revision, snapshot.checks, snapshot.result,
+                snapshot.failedDocumentIds, history, snapshot.sheet.clauseLabels());
     }
 
     String body(Scope scope, String id, String doc) {

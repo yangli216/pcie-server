@@ -202,6 +202,10 @@ final class InpatientQcLoopback implements AutoCloseable {
             check(!request.has("chat_template_kwargs"));
             check(!request.has("response_format"));
         }
+        String system = request.at("/messages/0/content").asText();
+        check(system.contains("其他章节已有等效内容") && system.contains("脱敏占位符"));
+        check(system.contains("可执行的书写建议") && system.contains("不编造补写内容"));
+        check(system.contains("草稿按当前正文") && system.contains("书写复核优先级"));
         String content = request.at("/messages/1/content").asText();
         for (String secret : new String[]{"合成患者甲", "ZY999001", "13812345678", "STAY-1000", "WIRE-PATIENT", "SIM-TENANT"}) {
             check(!content.contains(secret));
@@ -226,6 +230,11 @@ final class InpatientQcLoopback implements AutoCloseable {
                 boolean problem = "发现问题".equals(fields.at("/verdict/enum/0").asText());
                 check(fields.at("/clause/enum").equals(input.path("requiredClauses")));
                 check(fields.has("event") == problem && fields.has("defect") == problem);
+                check(fields.has("severity") == problem && fields.has("advice") == problem);
+                if (problem) {
+                    check(fields.at("/severity/enum").size() == 4);
+                    check(variant.path("required").size() == fields.size());
+                }
                 check(!fields.has("evidence") || !fields.has("evidenceId"));
                 check(!variant.path("additionalProperties").asBoolean(true));
             }
@@ -242,7 +251,7 @@ final class InpatientQcLoopback implements AutoCloseable {
             if ("04.3".equals(key)) {
                 row.put("verdict", "发现问题").put("defect", "TREATMENT_EFFECT").put("event", target + "-1")
                     .put("evidence", "昨日在社区门诊口服止咳药").put("explanation", "现病史缺入院前治疗效果")
-                    .put("advice", "核实治疗效果记录");
+                    .put("advice", "核实治疗效果记录").put("severity", "medium");
             }
         });
         changeAnswer.accept(answer);

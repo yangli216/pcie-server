@@ -1,5 +1,6 @@
 <script>
 import api from '../../api/inpatientQc'
+import { reviewOrder } from './inpatientResults'
 import QcDocumentScore from './QcDocumentScore.vue'
 import { ChartPanel, CodeTag, StatusPill } from '../../components/ui'
 
@@ -14,6 +15,7 @@ export default {
     documents() {
       return this.detail.documents.map(doc => ({
         ...doc,
+        checks: reviewOrder(doc.checks),
         findings: doc.checks.filter(c => c.defect || c.verdict === '待核实').length
       }))
     }
@@ -95,12 +97,13 @@ export default {
           <chart-panel title="执行后整次结果" class="emr-qc-page__panel">
             <status-pill slot="actions" :tone="row.status === '成功' ? 'success' : row.status === '失败' ? 'danger' : 'warning'">{{ row.status }}</status-pill>
             <div class="emr-qc-page__panel-body" tabindex="0" aria-label="执行后整次结果">
-              <div v-if="result" class="ipqc-note ipqc-bar">
-                <strong>试扣 {{ result.deductions }} 分</strong>
-                <span>已覆盖 {{ result.reviewed }} 份</span>
-                <span>{{ result.unresolved }} 个问题</span>
-                <span>{{ result.pending }} 项待核实</span>
-                <span v-if="result.untested" class="ipqc-muted">{{ result.untested }} 条次未模拟</span>
+              <div v-if="result" class="snapshot">
+                <div class="ipqc-bar">
+                  <span>试扣 <strong>{{ result.deductions }}</strong> 分</span>
+                  <span>问题 <b>{{ result.unresolved }}</b></span>
+                  <span>待核实 <b>{{ result.pending }}</b></span>
+                </div>
+                已覆盖 {{ result.reviewed }} 份<span v-if="result.untested"> · {{ result.untested }} 条次未模拟</span>
               </div>
               <p v-else class="ipqc-muted">本次未发布质控结果。</p>
               <p>浙江省 2021 版 · 修订 {{ row.revision }}</p>
@@ -116,6 +119,10 @@ export default {
 </template>
 
 <style scoped>
+.snapshot { padding-bottom: 8px; border-bottom: 1px solid var(--border-color-base); font-size: 12px; color: var(--color-text-secondary); }
+.snapshot .ipqc-bar { align-items: baseline; }
+.snapshot strong, .snapshot b { font-size: 16px; color: var(--color-text-primary); }
+.snapshot strong { font-size: 30px; line-height: 1.1; }
 .clause { display: grid; grid-template-columns: 58px minmax(0, 1fr) minmax(0, 1fr); gap: 10px;
   align-items: center; padding: 6px 12px; font-size: 13px; }
 .clause .code-tag { justify-self: start; }

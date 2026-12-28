@@ -56,15 +56,16 @@
               <span class="ipqc-muted">{{ simulation ? '预设判读仅演示流程，修改文字会更新提示词，不改变模拟结论。' : '使用合成样例调用当前机构 AI，不读取患者病历，不保存结果。' }}</span>
             </div>
             <div v-if="preview" class="ipqc-note">
-              <details open><summary>{{ dirty ? '草稿提示词' : '当前生效提示词' }}</summary><div class="ipqc-prompt">{{ preview.prompt }}</div></details>
+              <details><summary>{{ dirty ? '草稿提示词' : '当前生效提示词' }}</summary><div class="ipqc-prompt">{{ preview.prompt }}</div></details>
               <details><summary>本次合成资料 · {{ preview.admissionId }}</summary>
                 <div v-for="(body, name) in preview.documents" :key="name"><strong>{{ name }}</strong><p class="ipqc-pre">{{ body }}</p></div>
               </details>
               <h4>{{ simulation ? '模拟结果' : 'AI 试评结果' }} · {{ outcome }}</h4>
-              <div v-for="c in preview.checks" :key="[c.documentId, c.clause, c.defect, c.event].join('/')" class="ipqc-check">
-                <code-tag :value="c.clause" /> {{ c.documentId }} · {{ c.verdict }}
-                <div v-if="c.evidence">“{{ c.evidence }}”</div>
-                <div>{{ c.explanation }} {{ c.advice }}</div>
+              <div v-for="c in previewChecks" :key="[c.documentId, c.clause, c.defect, c.event].join('/')" class="ipqc-check">
+                <code-tag :value="c.clause" /> <strong>{{ c.label }}</strong> · {{ c.documentId }} · {{ c.verdict }}
+                <div :class="{ 'ipqc-warn': c.defect }">{{ c.explanation }}</div>
+                <div v-if="c.advice"><strong>建议</strong> {{ c.advice }}</div>
+                <details v-if="c.evidence"><summary>原文摘录</summary>{{ c.evidence }}</details>
               </div>
             </div>
           </el-tab-pane>
@@ -94,6 +95,7 @@
 </template>
 <script>
 import api from '../../api/inpatientQc'
+import { reviewOrder } from './inpatientResults'
 import { CodeTag, StatusPill } from '../../components/ui'
 
 export default {
@@ -108,6 +110,10 @@ export default {
     item() { return this.sheet && this.sheet.items.find(x => x.id === this.id) },
     changes() { return this.history.filter(x => x.itemId === this.id) },
     dirty() { return this.item && (this.how !== this.item.how || this.supplement !== this.item.supplement) },
+    previewChecks() {
+      const labels = new Map(this.item.clauses.map(c => [c.key, c.label]))
+      return reviewOrder(this.preview.checks).map(c => ({ ...c, label: labels.get(c.clause) }))
+    },
     outcome() {
       const p = this.preview.result.projects[0]
       if (p.remaining != null) return p.remaining + ' / ' + p.points + ' 分'

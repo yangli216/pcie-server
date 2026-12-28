@@ -49,6 +49,12 @@ public class QcStandard {
         public List<Item> items;
         public List<List<String>> notes, operating;
 
+        Map<String, String> clauseLabels() {
+            Map<String, String> labels = new HashMap<>();
+            items.forEach(item -> item.clauses.forEach(c -> labels.put(c.key, c.label)));
+            return labels;
+        }
+
         Item item(String id) {
             return items.stream().filter(x -> x.id.equals(id)).findFirst()
                 .orElseThrow(() -> new BusinessException("评分项目不存在"));

@@ -75,74 +75,11 @@
           </template>
         </chart-panel>
         <chart-panel v-show="!overview" title="AI 书写质控参考" class="emr-qc-page__panel" aria-label="质控参考面板">
-          <div class="emr-qc-page__panel-body" tabindex="0" aria-label="质控参考内容">
-            <qc-document-score v-if="selectedScore" :value="selectedScore" />
-            <span v-else class="ipqc-muted">本份文书暂无试评结果</span>
-            <div class="ipqc-bar ipqc-note ipqc-summary">
-              <strong>整次住院</strong>
-              <status-pill :tone="detail.row.status === '已质控' ? 'success' : 'muted'">{{ detail.row.status }}</status-pill>
-              <span>已覆盖 {{ detail.row.reviewed }} 份</span>
-              <span v-if="detail.row.draftCount" class="ipqc-warn">{{ detail.row.draftCount }} 份草稿</span>
-              <span v-if="record.separate" class="ipqc-warn">特殊住院，需另行核对评分标准</span>
-              <template v-else-if="result">
-                <span v-if="detail.revision != null">修订 {{ detail.revision }}</span>
-                <span v-if="detail.row.outdated" class="ipqc-warn">标准已更新，请整次重评</span>
-                <strong>{{ result.unresolved }} 个问题 · {{ result.pending }} 项待核实</strong>
-                <span v-if="result.untested" class="ipqc-muted">另有 {{ result.untested }} 条次未模拟</span>
-                <span>{{ isDischarged ? '整次试扣' : '过程试扣' }} {{ result.deductions }} 分</span>
-                <span v-if="courseProject" class="ipqc-muted">日常病程合并计分 · {{ projectScore(courseProject) }}</span>
-                <span v-if="result.timingDeduction">含时限 {{ result.timingDeduction }} 分</span>
-                <span v-if="result.vetoDeduction">含否决 {{ result.vetoDeduction }} 分（整次一次）</span>
-              </template>
-            </div>
-            <el-tabs v-model="tab">
-              <el-tab-pane :label="'整次问题（' + issues.length + '）'" name="issues">
-                <p v-if="!issues.length" class="ipqc-muted">{{ !result ? '暂无试评结果' : '未发现计分问题，请同时查看待核实条款。' }}</p>
-                <section v-for="issue in issues" :key="issue.id" class="ipqc-block">
-                  <div class="ipqc-bar">
-                    <strong>{{ issue.title }}</strong>
-                    <status-pill :tone="issue.ignored ? 'muted' : 'warning'">{{ issueStatus(issue) }}</status-pill>
-                  </div>
-                  <div v-for="item in issue.evidence" :key="item.clause + item.documentId">
-                    <el-button type="text" @click="locate(item)">{{ item.clause }} · {{ documentTitle(document(item.documentId)) }} · 定位原文</el-button>
-                    <div>“{{ item.evidence }}”</div>
-                  </div>
-                  <p v-if="issue.evidence.length > 1" class="ipqc-warn">同一事件的多条依据，合并计一次。</p>
-                  <p>{{ issue.evidence[0].explanation }}</p>
-                  <p class="ipqc-muted">{{ issue.evidence[0].advice }}</p>
-                  <p v-if="issue.decision">复核原因 · {{ issue.decision.reason }}</p>
-                  <el-button v-if="issue.decision" size="mini" :disabled="running" @click="review(issue, 'restore')">恢复</el-button>
-                  <template v-else>
-                    <el-button size="mini" :disabled="running" @click="review(issue, 'ignore')">忽略</el-button>
-                    <el-button v-if="issue.veto && isDischarged" size="mini" :disabled="running" @click="review(issue, 'confirm')">确认否决</el-button>
-                  </template>
-                </section>
-              </el-tab-pane>
-              <el-tab-pane label="本份条款" name="checks">
-                <p v-if="!checks.length" class="ipqc-muted">本份文书暂无条款结果</p>
-                <section v-for="p in projects" :key="p.id" class="ipqc-block">
-                  <strong>{{ p.id }} {{ p.title }}</strong>
-                  <p>{{ projectScore(p) }}</p>
-                  <div v-for="c in checks.filter(x => x.clause.startsWith(p.id + '.'))" :key="[c.clause, c.defect, c.event].join('/')" class="ipqc-check">
-                    <code-tag :value="c.clause" /> {{ c.verdict }}
-                    <el-button v-if="c.evidence" type="text" @click="locate(c)">定位</el-button>
-                    <strong v-if="c.issue" class="ipqc-warn">{{ c.issue.title }} · {{ issueStatus(c.issue) }}</strong>
-                    <div v-if="c.defect && c.evidence">“{{ c.evidence }}”</div>
-                    <div class="ipqc-muted">{{ c.explanation }}</div>
-                    <div v-if="c.advice">{{ c.advice }}</div>
-                  </div>
-                </section>
-              </el-tab-pane>
-              <el-tab-pane label="操作记录" name="history">
-                <p v-if="!detail.history.length">暂无操作记录</p>
-                <div v-for="(entry,index) in detail.history" :key="index" class="ipqc-block">
-                  <strong>{{ entry.operation }}</strong>
-                  <p>{{ entry.time }} · {{ entry.actor }} · 修订 {{ entry.revision }}</p>
-                  <div>{{ entry.reason }}</div>
-                </div>
-              </el-tab-pane>
-            </el-tabs>
-          </div>
+          <segmented-switch slot="actions" v-model="scope" aria-label="质控结果范围" :options="scopes" />
+          <qc-result-panel :key="scope === 'stay' ? 'stay' : 'doc-' + (doc && doc.id) + '-' + run"
+            :detail="detail" :whole="scope === 'stay'" :view="view" :entries="entries" :entry="currentEntry"
+            :checks="checks" :active-key="activeKey" :running="running"
+            @locate="locate" @review="review" />
         </chart-panel>
       </div>
     </template>
@@ -152,18 +89,21 @@
 import api from '../../api/inpatientQc'
 import QcDocumentDirectory from './QcDocumentDirectory.vue'
 import QcDocumentScore from './QcDocumentScore.vue'
-import { ChartPanel, CodeTag, StatusPill } from '../../components/ui'
+import QcResultPanel from './QcResultPanel.vue'
+import { firstFinding, resultView } from './inpatientResults'
+import { ChartPanel, SegmentedSwitch, StatusPill } from '../../components/ui'
 
-const narrow = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1140px)').matches
+const narrowScreen = typeof window !== 'undefined' && window.matchMedia('(max-width: 1140px)')
 
 export default {
   name: 'QcRecord',
-  components: { ChartPanel, CodeTag, StatusPill, QcDocumentScore, QcDocumentDirectory },
+  components: { ChartPanel, SegmentedSwitch, StatusPill, QcResultPanel, QcDocumentScore, QcDocumentDirectory },
   props: { id: { type: String, required: true }, running: Boolean, refresh: Number, simulation: Boolean },
   data() {
     return {
-      detail: null, busy: false, reading: false, error: '', body: '', doc: null, tab: 'issues',
-      highlight: '', sequence: 0, generation: 0, overview: false, directoryOpen: !narrow()
+      detail: null, busy: false, reading: false, error: '', body: '', doc: null,
+      scope: 'document', activeKey: null, run: 0,
+      highlight: '', sequence: 0, generation: 0, overview: false, directoryOpen: !narrowScreen.matches
     }
   },
   computed: {
@@ -178,8 +118,13 @@ export default {
     issues() { return this.result ? this.result.issues : [] },
     scores() { return new Map(((this.result && this.result.documentScores) || []).map(s => [s.documentId, s])) },
     selectedScore() { return this.doc && this.scores.get(this.doc.id) },
-    projects() { return this.selectedScore ? this.selectedScore.projects : [] },
-    courseProject() { return this.result && this.result.projects && this.result.projects.find(p => p.id === '13') },
+    scopes() {
+      return [{ label: '本份文书', value: 'document' }, { label: '整次住院', value: 'stay' }]
+    },
+    view() {
+      if (this.scope === 'stay') return resultView(this.detail)
+      return this.doc ? resultView(this.detail, this.doc.id) : null
+    },
     documentIndex() { return this.doc ? this.record.documents.findIndex(d => d.id === this.doc.id) : -1 },
     currentEntry() { return this.entries[this.documentIndex] },
     reviewedIds() { return new Set(this.detail.checks.map(c => c.documentId)) },
@@ -218,11 +163,19 @@ export default {
   },
   watch: { refresh: 'load', id: 'load' },
   created() { this.load() },
-  beforeDestroy() { this.generation++; this.sequence++ },
+  mounted() { narrowScreen.addEventListener('change', this.foldOnResize) },
+  beforeDestroy() {
+    if (narrowScreen) narrowScreen.removeEventListener('change', this.foldOnResize)
+    this.generation++
+    this.sequence++
+  },
   methods: {
+    foldOnResize(event) {
+      if (event.matches) this.directoryOpen = false
+    },
     showOverview() {
       this.overview = true
-      if (narrow()) this.directoryOpen = false
+      if (narrowScreen.matches) this.directoryOpen = false
     },
     openDirectory() {
       this.directoryOpen = true
@@ -248,24 +201,14 @@ export default {
       if (score && score.pending) return score.pending + ' 项待核实'
       return this.reviewedIds.has(doc.id) ? '已试评' : '未试评'
     },
-    issueStatus(x) {
-      if (x.ignored) return '已忽略'
-      if (x.confirmed) return '已确认否决'
-      if (x.veto) return this.isDischarged ? '疑似否决 · 待复核' : '过程提醒'
-      return x.discretionary ? '区间待复核' : '扣 ' + x.deduction + ' 分'
-    },
-    projectScore(p) {
-      if (p.points == null) return '时限单列 · 扣 ' + p.deduction + ' 分'
-      if (p.remaining != null) return p.remaining + ' / ' + p.points + ' 分'
-      return '已扣 ' + p.deduction + ' 分' + (p.pending ? ' · 待核实' : '') + (p.untested ? ' · 含未模拟条款' : '')
-    },
     async load() {
       const previousId = this.detail && this.record.admissionId === this.id && this.doc && this.doc.id
       const generation = ++this.generation
       this.sequence++
       this.busy = true
       this.reading = false
-      this.detail = this.doc = null
+      this.detail = this.doc = this.activeKey = null
+      this.scope = 'document'
       this.overview = false
       this.body = this.highlight = this.error = ''
       try {
@@ -273,9 +216,9 @@ export default {
         if (generation !== this.generation) return
         this.detail = detail
         if (!this.record.documents.length) return
-        const first = this.issues.find(item => !item.ignored)
+        const first = firstFinding(resultView(detail))
         if (previousId && this.document(previousId)) await this.choose(this.document(previousId))
-        else if (first) await this.locate(first.evidence[0])
+        else if (first) await this.locate(first.evidence[0], first.key)
         else {
           const documents = this.record.documents
           await this.choose(documents.find(d => this.reviewedIds.has(d.id)) ||
@@ -284,10 +227,14 @@ export default {
       } catch (e) { if (generation === this.generation) this.error = e.message }
       finally { if (generation === this.generation) this.busy = false }
     },
-    locate(check) { return this.choose(this.document(check.documentId), check.evidence) },
-    async choose(doc, evidence = '') {
+    locate(check, key = null) {
+      return this.choose(this.document(check.documentId), check.evidence, key)
+    },
+    async choose(doc, evidence = '', key = null) {
+      if (!evidence) this.scope = 'document'
+      this.activeKey = null
       this.overview = false
-      if (narrow()) this.directoryOpen = false
+      if (narrowScreen.matches) this.directoryOpen = false
       if (doc && this.doc && doc.id === this.doc.id) this.$refs.directory?.reveal()
       const seq = ++this.sequence
       this.error = ''
@@ -305,7 +252,10 @@ export default {
         this.body = text
         if (evidence && text.includes(evidence)) {
           this.highlight = evidence
-          this.$nextTick(() => { if (this.$refs.mark) this.$refs.mark.scrollIntoView({ block: 'nearest' }) })
+          this.activeKey = key
+          this.$nextTick(() => { if (seq === this.sequence) this.$refs.mark?.scrollIntoView({ block: 'nearest' }) })
+        } else if (evidence) {
+          this.$message?.warning('当前正文未匹配到原文摘录，请核对文书版本。')
         }
       } catch (e) { if (seq === this.sequence) this.error = e.message }
       finally { if (seq === this.sequence) this.reading = false }
@@ -321,9 +271,11 @@ export default {
         const next = await api.analyze(this.id, doc.id)
         if (generation !== this.generation) return
         this.detail = next
-        this.tab = 'checks'
-        const found = this.checks.find(c => c.defect)
-        if (found) this.locate(found)
+        this.scope = 'document'
+        this.run++
+        const first = firstFinding(this.view)
+        if (first) await this.locate(first.evidence[0], first.key)
+        else await this.choose(doc)
       } catch (e) { if (generation === this.generation && e.message) this.error = e.message }
       finally { if (generation === this.generation) this.busy = false }
     },
@@ -334,7 +286,8 @@ export default {
       let reason = ''
       try {
         if (action !== 'restore') {
-          const input = await this.$prompt('请填写复核原因（1–200 字），避免填写患者身份信息。', action === 'confirm' ? '确认否决' : '忽略问题', {
+          const scopeHint = issue.evidence?.length > 1 ? '本次操作对该问题的全部依据生效。' : ''
+          const input = await this.$prompt(scopeHint + '请填写复核原因（1–200 字），避免填写患者身份信息。', action === 'confirm' ? '确认否决' : '忽略问题', {
             inputType: 'textarea', inputValidator: v => Boolean(v && v.trim() && v.length <= 200) || '请填写 1–200 字原因'
           })
           reason = input.value

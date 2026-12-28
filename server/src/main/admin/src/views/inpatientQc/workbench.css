@@ -7,7 +7,6 @@
 .ipqc .emr-qc-page__bar-actions { display: flex; align-items: center; justify-content: flex-end; }
 .ipqc .emr-qc-page__bar-actions .el-button + .el-button, .ipqc .page-section__meta .el-button + .el-button { margin-left: 0; }
 .ipqc .emr-qc-page__panel-body, .ipqc-standards { line-height: 1.65; }
-.ipqc-summary { margin: 10px 0 4px; font-size: 13px; }
 .ipqc-text { min-height: 100px; white-space: pre-wrap; font-size: 13px; line-height: 1.72; }
 .ipqc-columns { position: relative; }
 .ipqc-columns.show-overview { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
@@ -38,7 +37,6 @@
 }
 .ipqc .el-tabs__active-bar { background: var(--color-primary); }
 .ipqc .el-tabs__item.is-active, .ipqc .el-tabs__item:hover { color: var(--color-primary); }
-.ipqc .emr-qc-page__panel-body > .doc-score strong { font-size: 24px; line-height: 1.25; }
 .ipqc .ipqc-time .cell { font-size: 12px; padding-inline: 5px; white-space: nowrap; }
 .ipqc h3, .ipqc h4 { margin: 8px 0; font-weight: 600; }
 .ipqc h3 { font-size: 15px; }
@@ -83,4 +81,9 @@
   .ipqc-nav button { min-width: 155px; }
   .ipqc .ipqc-pane { padding: 10px 12px; max-height: none; }
   .ipqc .el-range-editor { max-width: 260px; }
+}
+
+@media (max-width: 760px) {
+  .ipqc .ipqc-columns:not(.show-overview) { grid-template-rows: minmax(200px, 2fr) minmax(380px, 3fr); min-height: 590px; }
+  .ipqc .ipqc-columns .chart-panel__header { flex-wrap: wrap; gap: 6px; }
 }

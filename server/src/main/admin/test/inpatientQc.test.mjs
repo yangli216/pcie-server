@@ -4,13 +4,14 @@ import { fileURLToPath } from 'node:url'
 import Vue from 'vue'
 import { createServer } from 'vite'
 
-let server, access, api, workbench, record, standard, executionLogs, executionDetail, progress
+let server, results, access, api, workbench, record, standard, executionLogs, executionDetail, progress
 before(async () => {
   server = await createServer({
     root: fileURLToPath(new URL('..', import.meta.url)),
     server: { middlewareMode: true, hmr: false, ws: false },
     optimizeDeps: { noDiscovery: true }
   })
+  results = await server.ssrLoadModule('/src/views/inpatientQc/inpatientResults.js')
   access = await server.ssrLoadModule('/src/utils/access.js')
   api = (await server.ssrLoadModule('/src/api/inpatientQc.js')).default
   workbench = (await server.ssrLoadModule('/src/views/InpatientQcView.vue')).default
@@ -79,7 +80,7 @@ test('opening a log reads only its snapshot and keeps old results out of a faile
     if (id === 'first') return new Promise(resolve => { first = resolve })
     if (id === 'gone') return Promise.reject(new Error('未找到本人的执行日志'))
     return Promise.resolve({ summary: { executionId: id }, documents: [
-      { documentId: 'A', checks: [{ verdict: '待核实' }, { verdict: '未模拟' }] },
+      { documentId: 'A', checks: [{ verdict: '未模拟' }, { verdict: '待核实' }, { verdict: '发现问题', defect: '缺项' }] },
       { documentId: 'F', failure: '文书判读失败', checks: [] }
     ] })
   })
@@ -90,7 +91,9 @@ test('opening a log reads only its snapshot and keeps old results out of a faile
   first({ summary: { executionId: 'first' } })
   await flush()
   assert.equal(vm.row.executionId, 'next')
-  assert.equal(vm.documents[0].findings, 1)
+  assert.equal(vm.documents[0].findings, 2)
+  assert.deepEqual(vm.documents[0].checks.map(c => c.verdict), ['发现问题', '待核实', '未模拟'])
+  assert.equal(vm.detail.documents[0].checks[0].verdict, '未模拟')
   assert.equal(vm.documents[1].failure, '文书判读失败')
   vm.executionId = 'gone'
   await flush()
@@ -133,9 +136,11 @@ test('document preview never triggers analysis or allows a stale body to replace
 })
 
 test('preview and reset keep the original immutable and save with the observed revision', async t => {
-  const item = { id: '04', title: '现病史', defaultHow: '默认', how: '已保存', supplement: '补充', included: true }
+  const item = { id: '04', title: '现病史', clauses: [{ key: '04.3', label: '入院前诊疗' }], defaultHow: '默认', how: '已保存', supplement: '补充', included: true }
   t.mock.method(api, 'standard', async () => ({ revision: 4, items: [item] }))
-  t.mock.method(api, 'preview', async draft => ({ prompt: draft.how }))
+  t.mock.method(api, 'preview', async draft => ({ prompt: draft.how, checks: [
+    { clause: '04.1', verdict: '待核实' }, { clause: '04.3', defect: '缺项', advice: '核实后补充' }
+  ] }))
   t.mock.method(api, 'save', async draft => ({ revision: 5, items: [{...item, how: draft.how, supplement: draft.supplement}] }))
   const vm = new Vue({ ...standard, propsData: { canEdit: true } })
   vm.$confirm = async () => {}
@@ -144,6 +149,8 @@ test('preview and reset keep the original immutable and save with the observed r
   vm.how = '草稿'
   await vm.trial()
   assert.equal(vm.preview.prompt, '草稿')
+  assert.equal(vm.previewChecks[0].label, '入院前诊疗')
+  assert.equal(vm.previewChecks[0].advice, '核实后补充')
   assert.equal(vm.item.how, '已保存')
   assert.equal(api.save.mock.callCount(), 0)
   vm.defaults()
@@ -199,11 +206,11 @@ test('discharge status controls batch selection and veto review even when the ti
   await flush()
   assert.equal(list.selectable(list.rows[0]), true)
   assert.equal(detail.endTime, '出院时间未提供')
-  assert.equal(detail.issueStatus({ veto: true }), '疑似否决 · 待复核')
+  assert.equal(results.issueStatus({ veto: true }, detail.isDischarged), '疑似否决 · 待复核')
   assert.equal(detail.documentTime({ titleTime: '10:30' }), '标题时间 10:30')
   row.record.stage = '待核实'
   assert.equal(list.selectable(row), false)
-  assert.equal(detail.issueStatus({ veto: true }), '过程提醒')
+  assert.equal(results.issueStatus({ veto: true }, detail.isDischarged), '过程提醒')
   list.$destroy()
   detail.$destroy()
 })
@@ -320,12 +327,15 @@ test('same-title daily notes show their own scores and projects across switches,
   assert.equal(vm.documentTitle(vm.doc), '日常病程记录 · 第 2 份')
   assert.equal(vm.selectedScore.score, 15)
   assert.equal(vm.checks[0].issue.id, 'event')
-  assert.equal(vm.projects[0].remaining, 15)
-  assert.equal(vm.courseProject.remaining, 14)
+  assert.equal(vm.view.dimensions[0].score, 15)
+  vm.scope = 'stay'
+  assert.equal(vm.view.dimensions[0].score, 14)
+  assert.match(vm.view.dimensions[0].summary, /合并计分/)
   await vm.choose(documents[0])
   assert.equal(vm.documentTitle(vm.doc), '日常病程记录 · 第 1 份')
   assert.equal(vm.selectedScore.score, 17)
-  assert.equal(vm.projectScore(vm.projects[0]), '17 / 18 分')
+  assert.equal(vm.scope, 'document')
+  assert.equal(results.projectScore(vm.view.score.projects[0]), '17 / 18 分')
   assert.equal(vm.checks[0].issue, undefined)
   await vm.choose(documents[1])
   await vm.analyze()
@@ -492,4 +502,81 @@ test('folding document groups preserves selection and finding evidence reveals i
   assert.equal(vm.isOpen('病程记录'), true)
   assert.equal(vm.groups.flatMap(g => g.items).length, entries.length)
   vm.$destroy()
+})
+
+test('inpatient cards match the selected document, keeping a merged event and all source-specific advice in the stay', async t => {
+  const documents = ['D1', 'D2', 'R'].map(id => ({ id, type: '日常病程记录', state: id === 'R' ? '佐证' : '草稿' }))
+  const evidence = ['D1', 'D2'].map((documentId, i) => ({
+    documentId, clause: '13.1', defect: 'COURSE_FORMAT', event: 'D1-1', verdict: '发现问题',
+    evidence: '原文' + i, explanation: '问题' + i, advice: '建议' + i, severity: i ? 'low' : 'high'
+  }))
+  const summary = { projects: [{ id: '13', title: '日常病程记录', remaining: 17.5, points: 18, deduction: 0.5 }], deductions: 0.5 }
+  const data = {
+    row: { record: { stage: '在院', documents }, canAnalyze: true },
+    checks: evidence, clauseLabels: { '13.1': '诊疗与医嘱变更' }, history: [],
+    result: {
+      ...summary, issues: [{ id: 'same', title: '病程缺项', deduction: 0.5, evidence }],
+      documentScores: ['D1', 'D2'].map(documentId => ({ ...summary, documentId, maxScore: 18, score: 17.5 }))
+    }
+  }
+  t.mock.method(api, 'detail', async () => data)
+  t.mock.method(api, 'body', async (_, id) => id === 'D1' ? '第一份原文0' : '第二份原文1')
+  t.mock.method(api, 'analyze', async () => data)
+  const vm = new Vue({ ...record, propsData: { id: 'stay' } })
+  vm.$confirm = async () => {}
+  await flush()
+  assert.equal(vm.activeKey, 'same')
+  assert.equal(vm.highlight, '原文0')
+  await vm.choose(documents[1])
+  const f = vm.view.findings[0]
+  assert.deepEqual([f.severity, f.category, f.sectionName, f.issue, f.suggestion, f.excerpt, f.deductionLabel],
+    ['low', '日常病程记录', '诊疗与医嘱变更', '问题1', '建议1', '原文1', '扣 0.5 分'])
+  assert.equal(vm.activeKey, null)
+  assert.equal(f.evidence.length, 1)
+  vm.scope = 'stay'
+  const stay = vm.view
+  assert.equal(stay.findings.length, 1)
+  assert.equal(stay.findings[0].severity, 'high')
+  assert.equal(stay.findings[0].evidence.length, 2)
+  assert.equal(stay.score.deductions, 0.5)
+  assert.equal(stay.score.score, undefined)
+  await vm.locate(evidence[0], f.key)
+  assert.equal(vm.scope, 'stay')
+  assert.equal(vm.doc.id, 'D1')
+  assert.equal(vm.highlight, '原文0')
+  await vm.analyze()
+  assert.equal(vm.scope, 'document')
+  assert.equal(vm.activeKey, 'same')
+  await vm.choose(documents[2])
+  assert.equal(vm.view, null)
+  await vm.locate({ documentId: 'D2', evidence: '版本变化' }, 'same')
+  assert.equal(vm.highlight, '')
+  assert.equal(vm.activeKey, null)
+  vm.$destroy()
+})
+
+test('inpatient display priorities never invent points or turn uncertain and ignored findings into problems', () => {
+  const checks = [{ documentId: 'A', clause: '02.1', verdict: '待核实' }]
+  const issues = [{ ignored: true, severity: 'high' }, {}, { veto: true }, { discretionary: true }].map((x, i) => ({
+    ...x, id: String(i), title: '名称' + i, deduction: 0, evidence: [{ documentId: 'A', clause: '04.3', severity: x.severity }]
+  }))
+  const detail = {
+    row: { record: { stage: '在院' } }, checks,
+    result: { issues, documentScores: [{ documentId: 'A', score: null, projects: [
+      { id: '02', title: '时限', points: null, remaining: null, pending: true, deduction: 0 },
+      { id: '04', title: '现病史', points: 6, remaining: null, pending: true, deduction: 7 }
+    ] }] }
+  }
+  const view = results.resultView(detail, 'A')
+  assert.equal(view.score.score, null)
+  assert.equal(view.pending.length, 1)
+  assert.equal(view.review.length, 2)
+  assert.equal(view.overLimit.length, 1)
+  assert.equal(view.findings[1].severity, 'info')
+  assert.equal(view.findings[1].sectionName, '名称1')
+  assert.equal(results.firstFinding(view).key, '2')
+  assert.equal(results.firstFinding(view).deductionLabel, '过程提醒')
+  assert.match(view.dimensions[0].summary, /时限单列/)
+  assert.doesNotMatch(view.dimensions[1].summary, /名称0/)
+  assert.equal(view.dimensions[1].score, null)
 })

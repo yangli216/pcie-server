@@ -52,7 +52,7 @@ class InpatientQcDocumentScoreTest {
                         defect = Defect.COURSE_INTERVAL;
                     }
                     checks.add(new Check(doc.getId(), clause.key, defect == null ? "有记录" : "发现问题",
-                        doc.getBody(), "合成", null, defect, defect == null ? null : "event-1", defect == null ? 0 : 1));
+                        doc.getBody(), "合成", null, defect, defect == null ? null : "event-1", defect == null ? 0 : 1, null));
                 }
             }
             return checks;
@@ -120,7 +120,7 @@ class InpatientQcDocumentScoreTest {
     @Test
     void rawDeductionsStayVisibleWhenScoreReachesZero() {
         QcSource.Admission record = f.source.get(scope, STAY);
-        Check check = new Check("A", "04.3", "发现问题", "主诉", "合成", null, Defect.TREATMENT_EFFECT, "visit", 14);
+        Check check = new Check("A", "04.3", "发现问题", "主诉", "合成", null, Defect.TREATMENT_EFFECT, "visit", 14, null);
         DocumentScore score = QcScoring.calculate(sheet, record, Collections.singletonList(check),
             Collections.emptyMap()).documentScores.get(0);
         assertEquals(6, score.maxScore);

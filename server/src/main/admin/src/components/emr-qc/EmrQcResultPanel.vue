@@ -2,31 +2,32 @@
   <div class="qc-results">
     <template v-if="qc">
       <div class="qc-results__overview">
-        <div class="qc-results__score"><strong>{{ displayScore == null ? '--' : displayScore }}</strong><span>/ {{ total }} 分</span></div>
+        <div class="qc-results__score"><slot name="score"><strong>{{ displayScore == null ? '--' : displayScore }}</strong><span>/ {{ total }} 分</span></slot></div>
         <div class="qc-results__counts">
           <span>问题 <b>{{ displayFindingCount }}</b></span>
           <span :class="{ 'qc-results__high': displayHighSeverityCount > 0 }">重点 <b>{{ displayHighSeverityCount }}</b></span>
+          <slot name="counts" />
           <status-pill v-if="proxyLabel" :tone="qc.stale ? 'warning' : 'muted'" :label="proxyLabel" />
           <status-pill v-else-if="editing" tone="warning" label="调整中" />
           <status-pill v-else-if="qc.resultSource === 'manual'" tone="warning" label="人工调整" />
         </div>
         <details class="qc-results__metadata">
           <summary>质控信息</summary>
-          <div>{{ formatDateTime(qc.analyzedAt) }} · {{ qc.proxyRefill ? '规则免检（未调用AI）' : qc.model || '未记录模型' }} · {{ qc.ruleVersion || '未记录规则版本' }}</div>
+          <slot name="metadata"><div>{{ formatDateTime(qc.analyzedAt) }} · {{ qc.proxyRefill ? '规则免检（未调用AI）' : qc.model || '未记录模型' }} · {{ qc.ruleVersion || '未记录规则版本' }}</div>
           <div v-if="qc.resultSource === 'manual'">
             人工调整：{{ qc.reviewedByName || '未记录' }} · {{ formatDateTime(qc.reviewedAt) }} · AI 原始总分 {{ qc.aiScore == null ? '--' : qc.aiScore }}
           </div>
-          <div v-if="qc.resultSource === 'manual' && qc.reviewReason">理由：{{ qc.reviewReason }}</div>
+          <div v-if="qc.resultSource === 'manual' && qc.reviewReason">理由：{{ qc.reviewReason }}</div></slot>
         </details>
       </div>
-      <p class="qc-results__notice">{{ editing ? '正在人工调整，仅修改本平台书写参考，不回写 PHIS；保存时必须填写调整理由。' : (qc.proxyRefill ? (qc.stale ? '上次按代配药规则免质控计100分，须重新核验当前病历；不代表医学审核通过。' : '按代配药规则免质控，计100分；不代表医学审核通过。') : qc.resultSource === 'manual' ? '本结果已经人工调整，仅作书写参考，不代表质控通过或医学审核通过。' : '仅作 AI 书写参考，不代表质控通过或医学审核通过。') }}</p>
+      <p class="qc-results__notice"><slot name="notice">{{ editing ? '正在人工调整，仅修改本平台书写参考，不回写 PHIS；保存时必须填写调整理由。' : (qc.proxyRefill ? (qc.stale ? '上次按代配药规则免质控计100分，须重新核验当前病历；不代表医学审核通过。' : '按代配药规则免质控，计100分；不代表医学审核通过。') : qc.resultSource === 'manual' ? '本结果已经人工调整，仅作书写参考，不代表质控通过或医学审核通过。' : '仅作 AI 书写参考，不代表质控通过或医学审核通过。') }}</slot></p>
       <div class="qc-results__body" tabindex="0" aria-label="质控参考内容">
         <details v-if="displayDimensions.length" class="qc-results__dimensions" :open="editing">
           <summary>维度评分（{{ displayDimensions.length }} 项，点击展开）</summary>
           <div class="qc-results__dimension-grid">
             <div v-for="dimension in displayDimensions" :key="dimension.code" class="qc-results__dimension">
               <div class="qc-results__dimension-head">
-                <span>{{ dimension.name }} <small>满分 {{ dimension.weight }}</small></span>
+                <span>{{ dimension.name }} <small v-if="dimension.weight != null">满分 {{ dimension.weight }}</small></span>
                 <el-input-number
                   v-if="editing"
                    :value="dimension.score"
@@ -41,7 +42,7 @@
                 />
                 <b v-else>{{ dimension.score == null ? '--' : dimension.score }}</b>
               </div>
-              <div class="qc-results__meter" aria-hidden="true"><span :style="{ width: `${dimensionPercent(dimension.score, dimension.weight)}%` }"></span></div>
+              <div v-if="dimension.weight != null && (dimension.score != null || editing)" class="qc-results__meter" aria-hidden="true"><span :style="{ width: `${dimensionPercent(dimension.score, dimension.weight)}%` }"></span></div>
               <el-input v-if="editing" v-model="dimension.summary" class="qc-results__dimension-summary" size="mini" maxlength="200" placeholder="维度说明（可选）" />
               <p v-else-if="dimension.summary" :title="dimension.summary">{{ dimension.summary }}</p>
             </div>
@@ -62,7 +63,7 @@
         <div v-if="findings.length" class="qc-results__findings">
           <article
             v-for="(finding, index) in findings"
-            :key="editing ? finding._key : finding.originalIndex"
+            :key="findingKey(finding)"
             class="qc-results__finding"
             :class="[
               `qc-results__finding--${finding.severity}`,
@@ -77,8 +78,8 @@
             :role="editing ? null : 'button'"
             :aria-current="!editing && activeFindingKey === findingKey(finding) ? 'true' : null"
             @click="selectFinding(finding)"
-            @keydown.enter.prevent="selectFinding(finding)"
-            @keydown.space.prevent="selectFinding(finding)"
+            @keydown.enter.self.prevent="selectFinding(finding)"
+            @keydown.space.self.prevent="selectFinding(finding)"
           >
             <template v-if="editing">
               <div class="qc-results__finding-head qc-results__finding-edit-head">
@@ -124,7 +125,7 @@
                 <span class="qc-results__number">{{ index + 1 }}.</span>
                 <status-pill :tone="severityTone(finding.severity)" :label="severityLabel(finding.severity)" />
                 <span>{{ findingLocation(finding) }}</span>
-                <span class="qc-results__deduction">{{ finding.deduction ? `扣 ${finding.deduction} 分` : '提示，不计分' }}</span>
+                <span v-if="finding.deductionLabel !== ''" class="qc-results__deduction">{{ finding.deductionLabel || (finding.deduction ? `扣 ${finding.deduction} 分` : '提示，不计分') }}</span>
                 <status-pill v-if="finding.ignored" tone="muted" label="已忽略" />
                 <span v-if="activeFindingKey === findingKey(finding)" class="qc-results__relation">已关联病历</span>
               </div>
@@ -133,10 +134,12 @@
                 <p v-if="finding.suggestion" class="qc-results__suggestion"><span>建议</span>{{ finding.suggestion }}</p>
                 <details v-if="finding.excerpt" class="qc-results__excerpt"><summary>原文摘录</summary><blockquote>{{ finding.excerpt }}</blockquote></details>
               </div>
+              <slot name="finding-footer" :finding="finding" />
             </template>
           </article>
         </div>
-        <p v-else class="qc-results__empty">{{ allFindings.length ? '当前严重程度下没有问题。' : (editing ? '无问题明细，可点击「添加问题」新增。' : qc.proxyRefill ? '代配药免质控，不产生问题项。' : '本次分析未发现可识别的书写问题。') }}</p>
+        <p v-else class="qc-results__empty"><slot name="empty">{{ allFindings.length ? '当前严重程度下没有问题。' : (editing ? '无问题明细，可点击「添加问题」新增。' : qc.proxyRefill ? '代配药免质控，不产生问题项。' : '本次分析未发现可识别的书写问题。') }}</slot></p>
+        <slot name="supplement" />
       </div>
       <div v-if="editing" class="qc-results__review-footer">
         <el-input
@@ -154,7 +157,7 @@
         </div>
       </div>
     </template>
-    <div v-else class="qc-results__empty">尚未质控，点击右上角「立即质控」查看书写参考。</div>
+    <div v-else class="qc-results__empty"><slot name="unreviewed">尚未质控，点击右上角「立即质控」查看书写参考。</slot></div>
   </div>
 </template>
 
@@ -227,7 +230,7 @@ export default {
     formatDateTime,
     dimensionPercent,
     findingLocation,
-    findingKey(finding) { return this.editing ? `draft-${finding._key}` : `finding-${finding.originalIndex}` },
+    findingKey(finding) { return this.editing ? `draft-${finding._key}` : (finding.key || `finding-${finding.originalIndex}`) },
     selectFinding(finding, force = false) {
       if (this.editing && !force) return
       this.$emit('locate', { finding, key: this.findingKey(finding) })

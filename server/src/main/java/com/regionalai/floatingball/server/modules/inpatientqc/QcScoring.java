@@ -113,6 +113,7 @@ final class QcScoring {
         Defect defect;
         String event;
         int count;
+        String severity; // Display priority only. Pre-upgrade checks have no severity.
 
         String itemId() {
             return clause.substring(0, clause.indexOf('.'));

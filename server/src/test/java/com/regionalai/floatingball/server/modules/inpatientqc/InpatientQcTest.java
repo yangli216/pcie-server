@@ -376,7 +376,7 @@ class InpatientQcTest {
     void forgedEvidenceAndUnknownClauseAreRejected() {
         for (String clause : Arrays.asList("04.3", "04.99", "15.2")) {
             QcScoring.Check check = new QcScoring.Check("A", clause, "发现问题", "捏造原句", "", "",
-                QcScoring.Defect.TREATMENT_EFFECT, "e", 1);
+                QcScoring.Defect.TREATMENT_EFFECT, "e", 1, null);
             assertThrows(BusinessException.class, () -> QcScoring.calculate(sheet, f.source.get(scope, "SIM-101"),
                 Collections.singletonList(check), Collections.emptyMap()));
         }
