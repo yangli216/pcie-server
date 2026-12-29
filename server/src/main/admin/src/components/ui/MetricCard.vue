@@ -6,7 +6,10 @@
     :class="['metric-card', isInteractive ? 'metric-card--clickable' : '', toneClass]"
     @click="handleClick"
   >
-    <div class="metric-card__label">{{ label }}</div>
+    <div class="metric-card__label">
+      {{ label }}
+      <i v-if="to" class="el-icon-arrow-right" aria-hidden="true"></i>
+    </div>
     <div class="metric-card__value">{{ value }}</div>
     <div v-if="growthText" :class="['metric-card__growth', growthUp ? 'is-up' : 'is-down']">
       <i :class="growthIcon" aria-hidden="true"></i>
@@ -82,11 +85,11 @@ export default {
 
 <style scoped>
 .metric-card {
-  min-height: 118px;
-  padding: 18px 20px;
+  min-height: 96px;
+  min-width: 0;
+  padding: 14px 16px;
   background: #fff;
-  border: 0.5px solid var(--border-color-base);
-  border-radius: 8px;
+  border: 0;
   display: grid;
   align-content: start;
   gap: 4px;
@@ -101,10 +104,24 @@ export default {
 }
 
 .metric-card--clickable:hover {
-  border-color: #c8e8dc;
+  background: #F3FAF7;
+}
+
+.metric-card--clickable:focus-visible {
+  outline-offset: -3px;
 }
 
 .metric-card__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--color-text-regular);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.metric-card__label i {
   color: var(--color-text-secondary);
   font-size: 12px;
 }
@@ -113,8 +130,9 @@ export default {
   min-width: 0;
   padding: 4px 0;
   color: var(--color-text-primary);
-  font-size: 28px;
-  font-weight: 500;
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
@@ -123,7 +141,8 @@ export default {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #0f6e56;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-primary-hover);
   font-size: 12px;
 }
 
@@ -140,9 +159,7 @@ export default {
 }
 
 .metric-card__desc {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 0.5px solid var(--border-color-light);
+  margin-top: 4px;
   color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.5;

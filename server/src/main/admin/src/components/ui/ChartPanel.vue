@@ -41,11 +41,10 @@ export default {
 <style scoped>
 .chart-panel {
   min-width: 0;
-  padding: 20px;
+  padding: 14px 16px;
   background: #fff;
-  border: 0.5px solid var(--border-color-base);
-  border-radius: 8px;
-  box-shadow: var(--shadow-card);
+  border: 1px solid var(--border-color-base);
+  border-radius: var(--radius-card);
 }
 
 .chart-panel__header {
@@ -53,7 +52,8 @@ export default {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
 }
 
 .chart-panel__title-group {
@@ -76,7 +76,7 @@ export default {
 }
 
 .chart-panel__actions {
-  flex: 0 0 auto;
+  max-width: 100%;
 }
 
 .chart-panel__empty {
@@ -84,9 +84,6 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 0.5px dashed var(--border-color-base);
-  border-radius: 8px;
-  background: var(--background-color-base);
   color: var(--color-text-secondary);
   font-size: 13px;
 }

@@ -41,7 +41,12 @@
 .ipqc h3, .ipqc h4 { margin: 8px 0; font-weight: 600; }
 .ipqc h3 { font-size: 15px; }
 .ipqc p { margin: 8px 0; }
-.ipqc .filter-item .el-select, .ipqc .filter-item > .el-input { width: 132px; }
+.ipqc .filter-row { gap: 10px; }
+.ipqc .filter-item .el-select, .ipqc .filter-item > .el-input { width: 124px; }
+@media (max-width: 760px) {
+  .ipqc .filter-item:not(:first-child) { flex: 1 1 124px; }
+  .ipqc .filter-item .el-select, .ipqc .filter-item > .el-input { width: 100%; }
+}
 .ipqc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .ipqc-spacer { flex: 1; }
 .ipqc-muted, .ipqc-nav button span { color: var(--color-text-regular); font-size: 12px; }

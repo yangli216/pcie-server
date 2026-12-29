@@ -34,7 +34,7 @@
           {{ formatDateTime(row.updateTime || row.dtUpdate) }}
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="180" fixed="right">
+      <el-table-column label="操作" width="110" fixed="right">
         <template slot-scope="{ row }">
           <div class="table-actions">
             <table-action @click="openEdit(row)">编辑</table-action>

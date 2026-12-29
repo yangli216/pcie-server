@@ -51,8 +51,8 @@ export default {
   align-items: center;
   gap: 6px;
   padding: 0 10px;
-  border: 0.5px solid var(--border-color-base);
-  border-radius: 8px;
+  border: 1px solid var(--border-color-base);
+  border-radius: var(--radius-control);
   background: #fff;
   color: var(--color-text-regular);
   cursor: pointer;
@@ -71,6 +71,6 @@ export default {
   align-items: flex-end;
   gap: 10px;
   padding-top: 10px;
-  border-top: 0.5px solid var(--border-color-light);
+  border-top: 1px solid var(--border-color-light);
 }
 </style>

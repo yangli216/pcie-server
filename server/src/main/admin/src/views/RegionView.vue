@@ -17,31 +17,31 @@
 
     <section class="page-section page-section--table">
       <el-table :data="records" v-loading="loading">
-      <el-table-column label="区域编码" min-width="140"><template slot-scope="{ row }"><code-tag :value="row.cdRegion" /></template></el-table-column>
+      <el-table-column label="区域编码" min-width="122"><template slot-scope="{ row }"><code-tag :value="row.cdRegion" /></template></el-table-column>
       <el-table-column prop="naRegion" label="区域名称" min-width="160" />
-      <el-table-column label="上级区域" min-width="160">
+      <el-table-column label="上级区域" min-width="124">
         <template slot-scope="{ row }">
           {{ resolveParentName(row.idParent) }}
         </template>
       </el-table-column>
-      <el-table-column prop="sdRegionType" label="区域类型" min-width="120" />
-      <el-table-column label="状态" width="90">
+      <el-table-column prop="sdRegionType" label="区域类型" min-width="100" />
+      <el-table-column label="状态" width="82">
         <template slot-scope="{ row }">
           <status-pill :tone="statusTone(statusMeta(row.sdStatus).type)" :label="statusMeta(row.sdStatus).label" />
         </template>
       </el-table-column>
-      <el-table-column prop="sortOrder" label="排序" width="90" />
+      <el-table-column prop="sortOrder" label="排序" align="right" width="64" />
       <el-table-column label="更新时间" width="170">
         <template slot-scope="{ row }">
           {{ formatDateTime(row.updateTime) }}
         </template>
       </el-table-column>
-      <el-table-column label="说明" min-width="220">
+      <el-table-column label="说明" min-width="164">
         <template slot-scope="{ row }">
           {{ row.desRegion || '--' }}
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="180" fixed="right">
+      <el-table-column label="操作" width="110" fixed="right">
         <template slot-scope="{ row }">
           <div class="table-actions">
             <table-action @click="openEdit(row)">编辑</table-action>

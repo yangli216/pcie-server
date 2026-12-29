@@ -102,8 +102,10 @@
           value-format="yyyy-MM-dd HH:mm:ss"
           class="filter-date"
         />
-        <el-button type="primary" icon="el-icon-search" @click="handleSearch">查询</el-button>
-        <el-button @click="reset">重置</el-button>
+        <div class="filter-actions">
+          <el-button type="primary" icon="el-icon-search" @click="handleSearch">查询</el-button>
+          <el-button @click="reset">重置</el-button>
+        </div>
       </div>
     </section>
 
@@ -729,10 +731,10 @@ export default {
 .log-filter-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
 }
 
-.search-input {
+.log-filter-grid > .el-input.search-input {
   width: 260px;
 }
 
@@ -762,13 +764,13 @@ export default {
 }
 
 .log-main-text {
-  color: #2C2C2A;
+  color: var(--color-text-primary);
   line-height: 1.5;
 }
 
 .log-sub-text {
   margin-top: 2px;
-  color: #888780;
+  color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.4;
 }
@@ -784,17 +786,17 @@ export default {
   padding: 12px;
   border-radius: 8px;
   background: #F9FCFB;
-  border: 0.5px solid #E8EEEC;
+  border: 1px solid var(--border-color-base);
 }
 
 .detail-card__label {
   margin-bottom: 6px;
   font-size: 12px;
-  color: #888780;
+  color: var(--color-text-secondary);
 }
 
 .detail-card__value {
-  color: #2C2C2A;
+  color: var(--color-text-primary);
   font-weight: 500;
   word-break: break-all;
 }
@@ -850,13 +852,13 @@ export default {
 }
 
 .payload-section__title {
-  color: #2C2C2A;
+  color: var(--color-text-primary);
   font-size: 14px;
   font-weight: 600;
 }
 
 .payload-section__status {
-  color: #888780;
+  color: var(--color-text-secondary);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -872,10 +874,13 @@ export default {
 }
 
 @media (max-width: 960px) {
-  .search-input,
-  .filter-input,
-  .filter-input--wide,
-  .filter-select,
+  .log-filter-grid .filter-input,
+  .log-filter-grid .filter-select {
+    width: calc(50% - 4px);
+    min-width: 0;
+  }
+
+  .log-filter-grid > .el-input.search-input,
   .filter-date {
     width: 100%;
   }

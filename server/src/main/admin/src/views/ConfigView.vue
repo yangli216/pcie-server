@@ -17,28 +17,28 @@
 
     <section class="page-section page-section--table">
       <el-table :data="records" v-loading="loading">
-      <el-table-column label="配置编码" min-width="140"><template slot-scope="{ row }"><code-tag :value="row.cdConfig" /></template></el-table-column>
-      <el-table-column prop="naConfig" label="配置名称" min-width="160" />
-      <el-table-column prop="provider" label="提供商" width="120" />
-      <el-table-column prop="modelName" label="模型" min-width="140" />
+      <el-table-column label="配置编码" min-width="116"><template slot-scope="{ row }"><code-tag :value="row.cdConfig" /></template></el-table-column>
+      <el-table-column prop="naConfig" label="配置名称" min-width="124" />
+      <el-table-column prop="provider" label="提供商" width="96" />
+      <el-table-column prop="modelName" label="模型" min-width="128" />
       <el-table-column label="作用域" min-width="140">
         <template slot-scope="{ row }">
           {{ resolveScope(row) }}
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="90">
+      <el-table-column label="状态" width="80">
         <template slot-scope="{ row }">
           <status-pill :tone="statusTone(statusMeta(row.sdStatus).type)" :label="statusMeta(row.sdStatus).label" />
         </template>
       </el-table-column>
-      <el-table-column label="接口密钥" min-width="140"><template slot-scope="{ row }"><code-tag :value="row.apiKeyMasked" /></template></el-table-column>
-      <el-table-column label="语音密钥" min-width="140"><template slot-scope="{ row }"><code-tag :value="row.audioApiKeyMasked" placeholder="复用主密钥" /></template></el-table-column>
-      <el-table-column label="功能开关" min-width="220">
+      <el-table-column label="接口密钥" min-width="108"><template slot-scope="{ row }"><code-tag :value="row.apiKeyMasked" /></template></el-table-column>
+      <el-table-column label="语音密钥" min-width="108"><template slot-scope="{ row }"><code-tag :value="row.audioApiKeyMasked" placeholder="复用主密钥" /></template></el-table-column>
+      <el-table-column label="功能开关" min-width="140">
         <template slot-scope="{ row }">
           {{ truncate(row.featuresJson) }}
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="160" fixed="right">
+      <el-table-column label="操作" width="110" fixed="right">
         <template slot-scope="{ row }">
           <div class="table-actions">
             <table-action @click="openEdit(row)">编辑</table-action>

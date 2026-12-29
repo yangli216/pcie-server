@@ -20,36 +20,36 @@
 
     <section class="page-section page-section--table">
       <el-table :data="records" v-loading="loading">
-      <el-table-column label="机构编码" min-width="140"><template slot-scope="{ row }"><code-tag :value="row.cdOrg" /></template></el-table-column>
+      <el-table-column label="机构编码" min-width="122"><template slot-scope="{ row }"><code-tag :value="row.cdOrg" /></template></el-table-column>
       <el-table-column prop="naOrg" label="机构名称" min-width="160" />
       <el-table-column v-if="!bbpMode" label="所属区域" min-width="160">
         <template slot-scope="{ row }">
           {{ resolveRegionName(row.idRegion) }}
         </template>
       </el-table-column>
-      <el-table-column label="上级机构" min-width="160">
+      <el-table-column label="上级机构" min-width="124">
         <template slot-scope="{ row }">
           {{ row.parentName || resolveParentName(row.idParent) }}
         </template>
       </el-table-column>
-      <el-table-column prop="sdOrgType" label="机构类型" min-width="120" />
-      <el-table-column label="状态" width="90">
+      <el-table-column prop="sdOrgType" label="机构类型" min-width="100" />
+      <el-table-column label="状态" width="82">
         <template slot-scope="{ row }">
           <status-pill :tone="statusTone(statusMeta(row.sdStatus).type)" :label="statusMeta(row.sdStatus).label" />
         </template>
       </el-table-column>
-      <el-table-column v-if="!bbpMode" prop="sortOrder" label="排序" width="90" />
+      <el-table-column v-if="!bbpMode" prop="sortOrder" label="排序" align="right" width="64" />
       <el-table-column v-if="!bbpMode" label="更新时间" width="170">
         <template slot-scope="{ row }">
           {{ formatDateTime(row.updateTime) }}
         </template>
       </el-table-column>
-      <el-table-column label="说明" min-width="220">
+      <el-table-column label="说明" min-width="164">
         <template slot-scope="{ row }">
           {{ row.desOrg || '--' }}
         </template>
       </el-table-column>
-      <el-table-column v-if="!bbpMode" label="操作" width="180" fixed="right">
+      <el-table-column v-if="!bbpMode" label="操作" width="110" fixed="right">
         <template slot-scope="{ row }">
           <div class="table-actions">
             <table-action @click="openEdit(row)">编辑</table-action>

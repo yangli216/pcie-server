@@ -65,8 +65,10 @@
             :value="item.idOrg"
           />
         </el-select>
-        <el-button type="primary" icon="el-icon-search" @click="search">查询</el-button>
-        <el-button @click="reset">重置</el-button>
+        <div class="filter-actions">
+          <el-button type="primary" icon="el-icon-search" @click="search">查询</el-button>
+          <el-button @click="reset">重置</el-button>
+        </div>
       </div>
       <div class="table-actions">
         <el-tag v-if="bbpMode" size="small" :type="accessManageAvailable ? 'success' : 'info'">
@@ -136,7 +138,7 @@
           {{ formatDateTime(resolveUserTime(row)) }}
         </template>
       </el-table-column>
-      <el-table-column v-if="!bbpMode" label="操作" width="180" fixed="right">
+      <el-table-column v-if="!bbpMode" label="操作" width="110" fixed="right">
         <template slot-scope="{ row }">
           <div class="table-actions">
             <table-action @click="openEdit(row)">编辑</table-action>
@@ -674,11 +676,11 @@ export default {
 
 <style scoped>
 .user-filters {
-  flex-wrap: wrap;
+  flex: 1 1 450px;
 }
 
-.filter-select {
-  width: 180px;
+.user-filters > .el-select.filter-select {
+  width: 146px;
 }
 
 .bbp-org-select {

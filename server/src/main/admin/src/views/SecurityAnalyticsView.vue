@@ -356,13 +356,13 @@ export default {
           type: 'category',
           data: days,
           axisLine: { lineStyle: { color: '#E2E8F0' } },
-          axisLabel: { color: '#94A3B8', fontSize: 12 }
+          axisLabel: { color: '#576B73', fontSize: 12 }
         },
         yAxis: {
           type: 'value',
           minInterval: 1,
           splitLine: { lineStyle: { color: '#F1F5F9' } },
-          axisLabel: { color: '#94A3B8', fontSize: 12 }
+          axisLabel: { color: '#576B73', fontSize: 12 }
         },
         series: [{
           type: 'line',
@@ -448,13 +448,13 @@ export default {
           type: 'category',
           data: data.map(d => d.name),
           axisLine: { lineStyle: { color: '#E2E8F0' } },
-          axisLabel: { color: '#94A3B8', fontSize: 11, rotate: 30 }
+          axisLabel: { color: '#576B73', fontSize: 12, rotate: 30 }
         },
         yAxis: {
           type: 'value',
           minInterval: 1,
           splitLine: { lineStyle: { color: '#F1F5F9' } },
-          axisLabel: { color: '#94A3B8', fontSize: 12 }
+          axisLabel: { color: '#576B73', fontSize: 12 }
         },
         series: [{
           type: 'bar',
@@ -486,13 +486,13 @@ export default {
           type: 'category',
           data: data.map(d => d.name),
           axisLine: { lineStyle: { color: '#E2E8F0' } },
-          axisLabel: { color: '#94A3B8', fontSize: 11, rotate: 30, formatter: v => v.length > 20 ? v.slice(0, 20) + '…' : v }
+          axisLabel: { color: '#576B73', fontSize: 12, rotate: 30, formatter: v => v.length > 20 ? v.slice(0, 20) + '…' : v }
         },
         yAxis: {
           type: 'value',
           minInterval: 1,
           splitLine: { lineStyle: { color: '#F1F5F9' } },
-          axisLabel: { color: '#94A3B8', fontSize: 12 }
+          axisLabel: { color: '#576B73', fontSize: 12 }
         },
         series: [{
           type: 'bar',
@@ -524,13 +524,13 @@ export default {
           type: 'category',
           data: data.map(d => d.name),
           axisLine: { lineStyle: { color: '#E2E8F0' } },
-          axisLabel: { color: '#94A3B8', fontSize: 11, rotate: 30, formatter: v => v.length > 16 ? v.slice(0, 16) + '…' : v }
+          axisLabel: { color: '#576B73', fontSize: 12, rotate: 30, formatter: v => v.length > 16 ? v.slice(0, 16) + '…' : v }
         },
         yAxis: {
           type: 'value',
           minInterval: 1,
           splitLine: { lineStyle: { color: '#F1F5F9' } },
-          axisLabel: { color: '#94A3B8', fontSize: 12 }
+          axisLabel: { color: '#576B73', fontSize: 12 }
         },
         series: [{
           type: 'bar',

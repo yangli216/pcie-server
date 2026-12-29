@@ -144,7 +144,7 @@ const CARD_DEFS = [
   { key: 'consultationTotal', label: '问诊总数', desc: '问诊记录总数' }
 ]
 
-const COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#8B5CF6', '#EF4444', '#EC4899']
+const COLORS = ['#087D60', '#3875B2', '#C18732', '#7967A9', '#C65650', '#B35489']
 
 export default {
   components: {
@@ -471,12 +471,12 @@ export default {
           type: 'category',
           data: days,
           axisLine: { lineStyle: { color: '#E2E8F0' } },
-          axisLabel: { color: '#94A3B8', fontSize: 12 }
+          axisLabel: { color: '#576B73', fontSize: 12 }
         },
         yAxis: {
           type: 'value',
           splitLine: { lineStyle: { color: '#F1F5F9' } },
-          axisLabel: { color: '#94A3B8', fontSize: 12 }
+          axisLabel: { color: '#576B73', fontSize: 12 }
         },
         series: [{
           type: 'line',
@@ -484,12 +484,12 @@ export default {
           smooth: true,
           symbol: 'circle',
           symbolSize: 6,
-          lineStyle: { color: '#3B82F6', width: 2 },
-          itemStyle: { color: '#3B82F6' },
+          lineStyle: { color: '#087D60', width: 2 },
+          itemStyle: { color: '#087D60' },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: 'rgba(59,130,246,0.15)' },
-              { offset: 1, color: 'rgba(59,130,246,0)' }
+              { offset: 0, color: 'rgba(29,158,117,0.10)' },
+              { offset: 1, color: 'rgba(29,158,117,0)' }
             ])
           }
         }]
@@ -527,29 +527,26 @@ export default {
           type: 'category',
           data: data.map(d => d.name),
           axisLine: { lineStyle: { color: '#E2E8F0' } },
-          axisLabel: { color: '#94A3B8', fontSize: 11, rotate: 30 }
+          axisLabel: { color: '#576B73', fontSize: 12, rotate: 30 }
         },
         yAxis: {
           type: 'value',
           splitLine: { lineStyle: { color: '#F1F5F9' } },
-          axisLabel: { color: '#94A3B8', fontSize: 12 }
+          axisLabel: { color: '#576B73', fontSize: 12 }
         },
         series: [{
           type: 'bar',
           data: data.map(d => d.value),
           barWidth: 36,
           itemStyle: {
-            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: '#60A5FA' },
-              { offset: 1, color: '#3B82F6' }
-            ]),
+            color: '#208C71',
             borderRadius: [4, 4, 0, 0]
           },
           label: {
             show: true,
             position: 'top',
             color: '#475569',
-            fontSize: 11
+            fontSize: 12
           }
         }]
       })

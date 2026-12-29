@@ -18,23 +18,26 @@ export default {
 <style scoped>
 .admin-filter-bar {
   min-width: 0;
-  display: grid;
-  gap: 14px;
-  padding: 18px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 16px;
+  padding: 12px 16px;
   background: #fff;
-  border: 0.5px solid var(--border-color-base);
-  border-radius: 8px;
-  box-shadow: var(--shadow-card);
+  border: 1px solid var(--border-color-base);
+  border-radius: var(--radius-card);
 }
 
 .admin-filter-bar__main {
+  flex: 1 1 540px;
   min-width: 0;
 }
 
 .admin-filter-bar__actions {
   display: flex;
   justify-content: flex-end;
-  padding-top: 14px;
-  border-top: 0.5px solid var(--border-color-light);
+  margin-left: auto;
+  flex-wrap: wrap;
+  max-width: 100%;
 }
 </style>

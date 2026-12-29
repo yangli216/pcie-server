@@ -122,7 +122,7 @@ const TIME_RANGES = [
   { value: 'custom', label: '自定义' }
 ]
 
-const COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#8B5CF6', '#EF4444', '#EC4899', '#06B6D4', '#F97316']
+const COLORS = ['#087D60', '#3875B2', '#C18732', '#7967A9', '#C65650', '#B35489', '#06B6D4', '#F97316']
 
 export default {
   name: 'XiaoshanFunctionUsageView',
@@ -330,7 +330,7 @@ export default {
       this.rankChart.setOption({
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
         grid: { left: 140, right: 40, top: 10, bottom: 20 },
-        xAxis: { type: 'value', splitLine: { lineStyle: { color: '#F1F5F9' } }, axisLabel: { color: '#94A3B8', fontSize: 11 } },
+        xAxis: { type: 'value', splitLine: { lineStyle: { color: '#F1F5F9' } }, axisLabel: { color: '#576B73', fontSize: 12 } },
         yAxis: {
           type: 'category',
           data: data.map(d => d.moduleName),
@@ -342,13 +342,10 @@ export default {
           data: data.map(d => d.callCount),
           barWidth: 20,
           itemStyle: {
-            color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
-              { offset: 0, color: '#60A5FA' },
-              { offset: 1, color: '#3B82F6' }
-            ]),
+            color: '#208C71',
             borderRadius: [0, 4, 4, 0]
           },
-          label: { show: true, position: 'right', color: '#475569', fontSize: 11 }
+          label: { show: true, position: 'right', color: '#475569', fontSize: 12 }
         }]
       })
       this.bindResize()
@@ -368,12 +365,12 @@ export default {
           type: 'category',
           data: days,
           axisLine: { lineStyle: { color: '#E2E8F0' } },
-          axisLabel: { color: '#94A3B8', fontSize: 11 }
+          axisLabel: { color: '#576B73', fontSize: 12 }
         },
         yAxis: {
           type: 'value',
           splitLine: { lineStyle: { color: '#F1F5F9' } },
-          axisLabel: { color: '#94A3B8', fontSize: 11 }
+          axisLabel: { color: '#576B73', fontSize: 12 }
         },
         series: modules.map((m, i) => ({
           name: m,

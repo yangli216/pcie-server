@@ -66,7 +66,8 @@ export default {
 <style scoped>
 .time-range-filter {
   display: grid;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .time-range-filter__tabs {
@@ -74,21 +75,25 @@ export default {
   align-items: center;
   width: max-content;
   max-width: 100%;
-  border: 0.5px solid var(--border-color-base);
-  border-radius: 8px;
+  border: 1px solid var(--border-color-base);
+  border-radius: var(--radius-control);
   overflow: hidden;
   background: #fff;
 }
 
 .time-range-filter__tab {
-  height: 34px;
-  padding: 0 14px;
+  height: 32px;
+  padding: 0 11px;
   border: none;
-  border-left: 0.5px solid var(--border-color-base);
+  border-left: 1px solid var(--border-color-base);
   background: #fff;
   color: var(--color-text-secondary);
   font-size: 12px;
   cursor: pointer;
+}
+
+.time-range-filter__tab:focus-visible {
+  outline-offset: -3px;
 }
 
 .time-range-filter__tab:first-child {
@@ -104,7 +109,8 @@ export default {
 .time-range-filter__custom {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .time-range-filter__custom .el-date-editor {
@@ -127,8 +133,9 @@ export default {
     flex: 1 0 auto;
   }
 
-  .time-range-filter__custom {
-    flex-wrap: wrap;
+  .time-range-filter__custom .el-date-editor {
+    flex: 1;
+    min-width: 0;
   }
 }
 </style>

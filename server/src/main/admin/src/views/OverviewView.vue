@@ -1,28 +1,28 @@
 <template>
   <div class="page-surface overview-page">
-    <admin-filter-bar>
+    <section class="page-section overview-summary">
       <div class="overview-actions">
+        <h2 class="section-title">平台资源</h2>
         <el-button type="primary" icon="el-icon-refresh" @click="loadData">刷新</el-button>
         <router-link class="el-button el-button--default overview-link-button" to="/users">
           <i class="el-icon-user" aria-hidden="true"></i>
           <span>用户管理</span>
         </router-link>
       </div>
-    </admin-filter-bar>
-
-    <div class="overview-grid" v-loading="loading">
-      <metric-card
-        v-for="item in statCards"
-        :key="item.key"
-        :label="item.label"
-        :value="item.value"
-        clickable
-        :to="item.path"
-      />
-    </div>
+      <div class="overview-grid" v-loading="loading">
+        <metric-card
+          v-for="item in statCards"
+          :key="item.key"
+          :label="item.label"
+          :value="item.value"
+          clickable
+          :to="item.path"
+        />
+      </div>
+    </section>
 
     <section class="page-section page-section--padded quick-panel">
-      <div class="section-title">快速入口</div>
+      <h2 class="section-title">快速入口</h2>
       <div class="quick-links">
         <router-link
           v-for="item in quickLinks"
@@ -31,7 +31,7 @@
           :to="item.path"
         >
           <span>{{ item.label }}</span>
-          <span class="quick-link__arrow">›</span>
+          <i class="el-icon-arrow-right quick-link__arrow" aria-hidden="true"></i>
         </router-link>
       </div>
     </section>
@@ -40,7 +40,7 @@
 
 <script>
 import http from '../api/http'
-import { AdminFilterBar, MetricCard } from '../components/ui'
+import { MetricCard } from '../components/ui'
 import { adminPageMeta } from '../router/navigation'
 
 const statDefinitions = [
@@ -54,7 +54,6 @@ const statDefinitions = [
 
 export default {
   components: {
-    AdminFilterBar,
     MetricCard
   },
   data() {
@@ -100,9 +99,18 @@ export default {
 <style scoped>
 .overview-actions {
   display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.overview-actions .section-title {
+  margin-right: auto;
+}
+
+.overview-actions .overview-link-button {
+  margin-left: 0;
 }
 
 .overview-link-button {
@@ -112,8 +120,14 @@ export default {
   text-decoration: none;
 }
 
+.overview-summary {
+  overflow: hidden;
+}
+
 .overview-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-width: 1px 0 0;
+  border-radius: 0;
 }
 
 .quick-panel {
@@ -135,37 +149,31 @@ export default {
   height: 38px;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 10px;
   padding: 0 12px;
-  border: 0.5px solid #E8EEEC;
-  border-radius: 8px;
-  background: #fff;
-  color: #5F5E5A;
+  border-radius: var(--radius-control);
+  background: var(--background-color-base);
+  color: var(--color-text-regular);
   font-size: 13px;
   text-decoration: none;
 }
 
 .quick-link:hover {
-  border-color: #1D9E75;
-  color: #0F6E56;
+  background: var(--color-primary-soft);
+  color: var(--color-primary-hover);
 }
 
 .quick-link__arrow {
-  color: #888780;
+  color: var(--color-text-secondary);
+  font-size: 12px;
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 960px) {
   .overview-grid,
   .quick-links {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 640px) {
-  .overview-grid,
-  .quick-links {
-    grid-template-columns: 1fr;
-  }
-}
 </style>
