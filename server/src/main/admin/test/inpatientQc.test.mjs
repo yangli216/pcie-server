@@ -580,3 +580,86 @@ test('inpatient display priorities never invent points or turn uncertain and ign
   assert.doesNotMatch(view.dimensions[1].summary, /名称0/)
   assert.equal(view.dimensions[1].score, null)
 })
+
+test('inpatient templates retain PHIS text order, missing fields, unknown lines, signatures and original offsets', async () => {
+  const { documentSections, fieldParts } = await server.ssrLoadModule('/src/views/inpatientQc/documentPreview.js')
+  const examples = [
+    ['病区\t床号\t0\r\n主 诉：咳嗽。现病史:一周。\n\n既往史\n自述无特殊\n初步诊断：', ['', '主诉', '现病史', '既往史', '初步诊断']],
+    ['【病例特点】原文【拟诊讨论】待完善\n诊疗计划\t随访', ['病例特点', '拟诊讨论', '诊疗计划']],
+    ['记录中提到出院医嘱和签名。\n14:15 复查。\n<标签>0</标签>', ['', '', '']],
+    ['病情变化：0\n处理意见：\n自定义字段：原文\n医师签名：甲', ['病情变化', '处理意见', '医师签名']],
+    ['入院情况\n文本\n诊疗经过：文字\n出院诊断：0\n出院情况：\n出院医嘱：待核对\n签名：住院医师：甲', ['入院情况', '诊疗经过', '出院诊断', '出院情况', '出院医嘱', '签名']],
+    ['', []]
+  ]
+  for (const [text, expected] of examples) {
+    const sections = documentSections(text)
+    assert.deepEqual(sections.map(row => row.label), expected)
+    const visible = sections.flatMap(({ start, bodyStart, end }) =>
+      fieldParts(text, start, bodyStart).concat(fieldParts(text, bodyStart, end))).map(part => part.text).join('')
+    assert.equal(visible.replace(/\s/g, ''), text.replace(/\s/g, ''))
+    assert.equal(sections.some(row => row.signature), expected.some(label => label.includes('签名')))
+  }
+})
+
+test('template problem markers use only unambiguous, non-ignored evidence in this document', async () => {
+  const { documentSections, documentProblems, excerptOffset } = await server.ssrLoadModule('/src/views/inpatientQc/documentPreview.js')
+  const text = '诊疗经过：好转。\n出院情况：好转。\n出院医嘱：复查。\n签名：甲'
+  const source = (evidence, documentId = 'D1') => ({ documentId, evidence })
+  const issues = [
+    { evidence: [source('好转。'), source('复查。'), source('甲', 'D2')] },
+    { ignored: true, evidence: [source('签名：甲')] },
+    { evidence: [source('旧版本'), source('  '), source(null)] }
+  ]
+  const ranges = documentProblems(text, 'D1', issues, documentSections(text))
+  assert.equal(ranges.length, 1)
+  assert.equal(ranges[0].label, '出院医嘱')
+  assert.equal(text.slice(ranges[0].start, ranges[0].end), '复查。')
+  assert.equal(excerptOffset(text, '好转。'), -1)
+  assert.equal(excerptOffset('aaa', 'aa'), -1)
+  assert.equal(excerptOffset(text, '诊疗经过'), 0)
+  issues[1].ignored = false
+  assert.equal(documentProblems(text, 'D1', issues, documentSections(text)).length, 2)
+})
+
+test('template selection spans line breaks and field boundaries without moving the excerpt', async () => {
+  const { documentSections, fieldParts } = await server.ssrLoadModule('/src/views/inpatientQc/documentPreview.js')
+  const text = '主诉：咳嗽\r\n现病史：一周前开始。'
+  const selected = { start: text.indexOf('嗽'), end: text.indexOf('前') }
+  const parts = documentSections(text).flatMap(({ start, bodyStart, end }) => [
+    ...fieldParts(text, start, bodyStart, selected), ...fieldParts(text, bodyStart, end, selected)
+  ])
+  assert.equal(parts.filter(p => p.marked).map(p => p.text).join(''), '嗽现病史：一周')
+  assert.equal(parts.map(p => p.text).join(''), text.replace('\r\n', ''))
+})
+
+test('retrying a failed evidence read keeps the stay scope, switching views never requests another body', async t => {
+  const doc = { id: 'D1', type: '入院记录', state: '已写' }
+  const text = '主诉：合成文本。\n现病史：0'
+  t.mock.method(api, 'detail', async () => ({ row: { record: { documents: [doc] } }, checks: [] }))
+  let fail = false
+  t.mock.method(api, 'body', async () => {
+    if (fail) throw Error('读取失败')
+    return text
+  })
+  const vm = new Vue({ ...record, propsData: { id: 'stay' } })
+  await flush()
+  assert.equal(vm.mode, 'template')
+  vm.scope = 'stay'
+  fail = true
+  await vm.locate({ documentId: doc.id, evidence: '合成文本' }, 'I1')
+  assert.equal(vm.body, '')
+  assert.equal(vm.readError.message, '读取失败')
+  fail = false
+  await vm.choose(doc, vm.readError.evidence, vm.readError.key)
+  assert.equal(vm.scope, 'stay')
+  assert.equal(vm.readError, null)
+  assert.equal(vm.activeKey, 'I1')
+  vm.mode = 'raw'
+  await flush()
+  assert.equal(vm.body, text)
+  assert.equal(text.slice(vm.selectedRange.start, vm.selectedRange.end), '合成文本')
+  vm.mode = 'template'
+  await flush()
+  assert.equal(api.body.mock.callCount(), 3)
+  vm.$destroy()
+})

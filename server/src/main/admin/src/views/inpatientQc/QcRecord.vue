@@ -2,7 +2,12 @@
   <section v-loading="busy" class="emr-qc-page__detail" aria-label="住院病历详情与质控结果">
     <div class="emr-qc-page__bar">
       <el-button size="small" icon="el-icon-arrow-left" @click="$emit('close')">返回列表</el-button>
-      <h1>住院病历详情</h1>
+      <template v-if="detail">
+        <h1>{{ record.name || '姓名未记录' }}</h1>
+        <span class="ipqc-number">住院号 {{ record.inpatientNo || '未记录' }}</span>
+        <span class="ipqc-department" :title="department">{{ department }}</span>
+      </template>
+      <h1 v-else>住院病历详情</h1>
       <strong v-if="simulation" class="ipqc-warn">模拟环境</strong>
       <div class="emr-qc-page__bar-actions">
         <slot />
@@ -18,13 +23,16 @@
     </div>
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
     <template v-if="detail">
-      <div class="page-section page-section--padded emr-qc-page__meta">
-        <div><span>患者</span><strong>{{ record.name || '未记录' }}</strong></div>
-        <div><span>住院号</span><strong>{{ record.inpatientNo || '未记录' }}</strong></div>
-        <div><span>{{ simulation ? '科室 / 医生' : '科室 ID' }}</span><strong>{{ [record.department, record.doctor].filter(Boolean).join(' / ') || '未记录' }}</strong></div>
-        <div><span>住院状态</span><strong>{{ record.stage }}</strong></div>
-        <div><span>入院时间</span><strong>{{ record.admitted || '未记录' }}</strong></div>
-        <div><span>出院时间</span><strong>{{ endTime }}</strong></div>
+      <div class="page-section ipqc-summary">
+        <strong>{{ record.stage }}</strong>
+        <span>入院 <b>{{ record.admitted || '未记录' }}</b></span>
+        <span v-if="record.discharged">出院 <b>{{ record.discharged }}</b></span>
+        <span v-else-if="record.stage !== '在院'">{{ endTime }}</span>
+        <span v-if="detail.revision != null">浙江省 2021 版 · 修订 {{ detail.revision }}</span>
+        <span v-if="detail.history.length" :title="detail.history[0].operation">最近操作 <b>{{ detail.history[0].time }}</b></span>
+        <span>{{ detail.row.status }} · 已覆盖 <b>{{ detail.row.reviewed }}</b> 份</span>
+        <span v-if="detail.row.draftCount">草稿 {{ detail.row.draftCount }} 份</span>
+        <span v-if="result">{{ isDischarged ? '整次试扣' : '过程试扣' }} <b>{{ result.deductions }}</b> 分</span>
       </div>
       <div class="emr-qc-page__columns ipqc-columns" :class="{ 'directory-visible': directoryOpen && entries.length, 'show-overview': overview }">
         <qc-document-directory v-if="entries.length" v-show="directoryOpen" ref="directory"
@@ -53,9 +61,11 @@
             </table>
           </div>
         </chart-panel>
-        <chart-panel v-show="!overview" title="病历正文" class="emr-qc-page__panel" aria-label="病历正文面板">
+        <chart-panel v-show="!overview" :title="previewTitle"
+          class="emr-qc-page__panel ipqc-reader" aria-label="病历正文面板">
           <div v-if="entries.length" slot="actions" class="ipqc-controls">
             <el-button v-if="!directoryOpen" size="mini" icon="el-icon-s-fold" @click="openDirectory">文书目录</el-button>
+            <segmented-switch v-model="mode" aria-label="病历预览方式" :options="modes" />
             <el-button size="mini" icon="el-icon-arrow-left" aria-label="上一份文书" :disabled="documentIndex <= 0"
               @click="choose(record.documents[documentIndex - 1])" />
             <el-button size="mini" icon="el-icon-arrow-right" aria-label="下一份文书" :disabled="documentIndex >= entries.length - 1"
@@ -63,22 +73,29 @@
           </div>
           <p v-if="!entries.length" class="ipqc-muted">本次住院暂无文书，暂时无法质控。</p>
           <template v-else>
-            <div v-if="currentEntry" class="ipqc-current">
-              <strong :title="currentEntry.hint">{{ currentEntry.title }}</strong>
-              <status-pill v-if="doc.state !== '已写' || currentEntry.tone === 'failed'" :tone="currentEntry.tone === 'failed' ? 'danger' : doc.state === '草稿' ? 'warning' : 'muted'">
+            <div v-if="currentEntry && (doc.state !== '已写' || currentEntry.tone === 'failed')" class="ipqc-current">
+              <status-pill :tone="currentEntry.tone === 'failed' ? 'danger' : doc.state === '草稿' ? 'warning' : 'muted'">
                 {{ currentEntry.tone === 'failed' ? doc.state + ' · 试评失败' : doc.state }}
               </status-pill>
             </div>
-            <div ref="recordBody" class="emr-qc-page__panel-body" tabindex="0" aria-label="住院文书原文">
-              <div v-loading="reading" class="ipqc-text"><template v-if="highlight">{{ body.slice(0, offset) }}<mark ref="mark">{{ highlight }}</mark>{{ body.slice(offset + highlight.length) }}</template><template v-else>{{ body }}</template></div>
+            <div ref="recordBody" v-loading="reading" class="emr-qc-page__panel-body" tabindex="0" aria-label="住院文书只读预览">
+              <template v-if="!reading && doc">
+                <div v-if="readError" class="ipqc-read-error" role="alert">
+                  {{ readError.message }}
+                  <el-button type="text" size="small" @click="choose(doc, readError.evidence, readError.key)">重新读取</el-button>
+                </div>
+                <p v-else-if="doc.state === '未写' || !body.trim()" class="ipqc-muted">{{ currentEntry.title }} · 暂无正文</p>
+                <qc-document-preview v-else :doc="doc" :record="record" :text="body" :simulation="simulation"
+                  :raw="mode === 'raw'" :sections="sections" :problems="problems" :selected="selectedRange" />
+              </template>
             </div>
           </template>
         </chart-panel>
-        <chart-panel v-show="!overview" title="AI 书写质控参考" class="emr-qc-page__panel" aria-label="质控参考面板">
+        <chart-panel v-show="!overview" :title="resultTitle" class="emr-qc-page__panel ipqc-score-panel" aria-label="质控参考面板">
           <segmented-switch slot="actions" v-model="scope" aria-label="质控结果范围" :options="scopes" />
           <qc-result-panel :key="scope === 'stay' ? 'stay' : 'doc-' + (doc && doc.id) + '-' + run"
             :detail="detail" :whole="scope === 'stay'" :view="view" :entries="entries" :entry="currentEntry"
-            :checks="checks" :active-key="activeKey" :running="running"
+            :checks="checks" :problems="problems" :active-key="activeKey" :running="running"
             @locate="locate" @review="review" />
         </chart-panel>
       </div>
@@ -88,6 +105,8 @@
 <script>
 import api from '../../api/inpatientQc'
 import QcDocumentDirectory from './QcDocumentDirectory.vue'
+import QcDocumentPreview from './QcDocumentPreview.vue'
+import { documentSections, documentProblems, excerptOffset } from './documentPreview'
 import QcDocumentScore from './QcDocumentScore.vue'
 import QcResultPanel from './QcResultPanel.vue'
 import { firstFinding, resultView } from './inpatientResults'
@@ -97,17 +116,37 @@ const narrowScreen = typeof window !== 'undefined' && window.matchMedia('(max-wi
 
 export default {
   name: 'QcRecord',
-  components: { ChartPanel, SegmentedSwitch, StatusPill, QcResultPanel, QcDocumentScore, QcDocumentDirectory },
+  components: { ChartPanel, SegmentedSwitch, StatusPill, QcDocumentPreview, QcResultPanel, QcDocumentScore, QcDocumentDirectory },
   props: { id: { type: String, required: true }, running: Boolean, refresh: Number, simulation: Boolean },
   data() {
     return {
       detail: null, busy: false, reading: false, error: '', body: '', doc: null,
+      mode: 'template', readError: null,
+      modes: [{ label: '模板', value: 'template' }, { label: '原文', value: 'raw' }],
       scope: 'document', activeKey: null, run: 0,
       highlight: '', sequence: 0, generation: 0, overview: false, directoryOpen: !narrowScreen.matches
     }
   },
   computed: {
     record() { return this.detail.row.record },
+    department() {
+      const department = this.record.department
+      return [department && !this.simulation ? '科室 ID ' + department : department, this.record.doctor].filter(Boolean).join(' / ')
+    },
+    sections() { return documentSections(this.body) },
+    problems() { return this.doc ? documentProblems(this.body, this.doc.id, this.issues, this.sections) : [] },
+    previewTitle() {
+      if (this.mode === 'raw' && this.currentEntry) return this.currentEntry.title
+      const number = this.currentEntry?.courseNumber
+      return number ? '病历预览 · 第 ' + number + ' 份' : '病历预览'
+    },
+    resultTitle() {
+      if (this.scope === 'stay') return '整次质控结果'
+      return this.doc?.type ? '质控结果 · ' + this.doc.type : '质控结果'
+    },
+    selectedRange() {
+      return this.highlight ? { start: this.offset, end: this.offset + this.highlight.length } : null
+    },
     isDischarged() { return this.record.stage === '已出院' },
     endTime() {
       if (this.record.discharged) return this.record.discharged
@@ -134,14 +173,16 @@ export default {
         const title = this.documentTitle(doc)
         const time = this.documentTime(doc)
         const status = this.state(doc)
+        const score = this.scores.get(doc.id)
+        const points = score?.score != null ? (score.provisional ? '暂计 ' : '') + score.score + ' / ' + score.maxScore + ' 分' : ''
         let tone = ''
         if (this.failedIds.has(doc.id)) tone = 'failed'
         else if (doc.state === '草稿') tone = 'draft'
         else if (this.reviewedIds.has(doc.id)) tone = 'reviewed'
         else if (doc.state === '已写' && !this.record.separate) tone = 'pending'
         return {
-          doc, title, time, status, tone, score: this.scores.get(doc.id), courseNumber: this.courseNumbers.get(doc.id),
-          hint: [title, time, doc.state, status].join(' · ')
+          doc, title, time, status, tone, score, courseNumber: this.courseNumbers.get(doc.id),
+          hint: [title, time, doc.state, status, points].filter(Boolean).join(' · ')
         }
       })
     },
@@ -161,7 +202,7 @@ export default {
     offset() { return this.body.indexOf(this.highlight) },
     canAnalyze() { return !this.overview && !!this.doc && !this.record.separate && this.detail.row.canAnalyze !== false && !['佐证', '未写'].includes(this.doc.state) }
   },
-  watch: { refresh: 'load', id: 'load' },
+  watch: { refresh: 'load', id: 'load', mode: 'scrollToExcerpt' },
   created() { this.load() },
   mounted() { narrowScreen.addEventListener('change', this.foldOnResize) },
   beforeDestroy() {
@@ -227,6 +268,18 @@ export default {
       } catch (e) { if (generation === this.generation) this.error = e.message }
       finally { if (generation === this.generation) this.busy = false }
     },
+    scrollToExcerpt() {
+      this.$nextTick(() => {
+        const body = this.$refs.recordBody
+        const mark = body?.querySelector('mark')
+        if (!mark) return
+        const bounds = body.getBoundingClientRect()
+        const target = mark.getBoundingClientRect()
+        if (target.top < bounds.top || target.bottom > bounds.bottom) {
+          body.scrollTop += target.top - bounds.top - body.clientHeight / 3
+        }
+      })
+    },
     locate(check, key = null) {
       return this.choose(this.document(check.documentId), check.evidence, key)
     },
@@ -238,27 +291,31 @@ export default {
       if (doc && this.doc && doc.id === this.doc.id) this.$refs.directory?.reveal()
       const seq = ++this.sequence
       this.error = ''
+      this.readError = null
       this.doc = doc
       if (this.$refs.recordBody) this.$refs.recordBody.scrollTop = 0
       this.body = ''
       this.highlight = ''
       this.reading = false
-      if (!doc) return
-      if (doc.state === '未写') { this.body = '该文书未写。'; return }
+      if (!doc || doc.state === '未写') return
       this.reading = true
       try {
         const text = await api.body(this.id, doc.id)
         if (seq !== this.sequence) return
-        this.body = text
-        if (evidence && text.includes(evidence)) {
+        this.body = text ?? ''
+        if (excerptOffset(this.body, evidence) !== -1) {
           this.highlight = evidence
           this.activeKey = key
-          this.$nextTick(() => { if (seq === this.sequence) this.$refs.mark?.scrollIntoView({ block: 'nearest' }) })
+          this.scrollToExcerpt()
         } else if (evidence) {
-          this.$message?.warning('当前正文未匹配到原文摘录，请核对文书版本。')
+          this.$message?.warning(this.body.includes(evidence)
+            ? '正文中有多处相同摘录，请核对原文。' : '当前正文未匹配到原文摘录，请核对文书版本。')
         }
-      } catch (e) { if (seq === this.sequence) this.error = e.message }
-      finally { if (seq === this.sequence) this.reading = false }
+      } catch (e) {
+        if (seq === this.sequence) this.readError = { message: e.message || '正文读取失败', evidence, key }
+      } finally {
+        if (seq === this.sequence) this.reading = false
+      }
     },
     async analyze() {
       if (!this.canAnalyze || this.busy || this.running || this.detail.row.outdated) return
@@ -295,7 +352,12 @@ export default {
         if (generation !== this.generation || this.running) return
         this.busy = true
         const next = await api.review(this.id, issue.id, action, { baseAnalysisId, reason })
-        if (generation === this.generation) this.detail = next
+        if (generation !== this.generation) return
+        this.detail = next
+        if (this.activeKey === issue.id && action === 'ignore') {
+          this.activeKey = null
+          this.highlight = ''
+        }
       } catch (e) { if (generation === this.generation && e.message) { this.$message.error(e.message); await this.load() } }
       finally { if (generation === this.generation) this.busy = false }
     }

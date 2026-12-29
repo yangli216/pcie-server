@@ -123,7 +123,9 @@
               <div class="qc-results__finding-head">
                 <span class="qc-results__number">{{ index + 1 }}.</span>
                 <status-pill :tone="severityTone(finding.severity)" :label="severityLabel(finding.severity)" />
-                <span>{{ findingLocation(finding) }}</span>
+                <slot name="finding-location" :finding="finding" :location="findingLocation(finding)">
+                  <span>{{ findingLocation(finding) }}</span>
+                </slot>
                 <span v-if="finding.deductionLabel !== ''" class="qc-results__deduction">{{ finding.deductionLabel || (finding.deduction ? `扣 ${finding.deduction} 分` : '提示，不计分') }}</span>
                 <status-pill v-if="finding.ignored" tone="muted" label="已忽略" />
                 <span v-if="activeFindingKey === findingKey(finding)" class="qc-results__relation">已关联病历</span>

@@ -7,7 +7,7 @@
       <span v-else-if="entry.doc.state === '佐证'">该文书仅供对照，不单独计分。</span>
       <span v-else-if="entry.doc.state === '未写'">暂无正文，无法质控。</span>
       <span v-else-if="entry.tone === 'failed'">本份试评失败，请补评或查看执行日志。</span>
-      <span v-else>本份尚未质控，点击右上角「单份质控」查看书写参考。</span>
+      <span v-else>本份尚未质控。</span>
       <div>整次住院 · 已覆盖 {{ row.reviewed }} 份</div>
     </template>
     <template #score>
@@ -33,13 +33,20 @@
     </template>
     <template #notice>
       <span v-if="row.outdated" class="ipqc-warn">标准已更新，请整次重评。 </span>
-      <span v-if="whole">已覆盖 {{ row.reviewed }} 份<span v-if="row.draftCount"> · 草稿 {{ row.draftCount }} 份</span>。 </span>
       <span v-if="score.untested">{{ score.untested }} 条未模拟。 </span>
       <span v-if="score.confirmedVeto" class="ipqc-warn">已确认否决，仅在整次扣分。 </span>
       仅作 AI 书写参考，不代表质控通过或医学审核通过。
     </template>
     <template #empty>
       {{ view.findings.length ? '当前严重程度下没有问题。' : emptyMessage }}
+    </template>
+    <template #finding-location="{ finding, location }">
+      <template v-if="!whole && sectionLabels.has(finding.evidence[0])">
+        <strong class="problem-section" :title="location">{{ sectionLabels.get(finding.evidence[0]) }}</strong>
+        <span v-if="finding.category && finding.category !== entry.doc.type">{{ location }}</span>
+        <span v-else-if="finding.sectionName !== sectionLabels.get(finding.evidence[0])">{{ finding.sectionName }}</span>
+      </template>
+      <span v-else>{{ location }}</span>
     </template>
     <template #finding-footer="{ finding }">
       <div class="review-actions" @click.stop>
@@ -121,10 +128,14 @@ export default {
     entries: { type: Array, required: true },
     entry: Object,
     checks: { type: Array, required: true },
+    problems: { type: Array, required: true },
     activeKey: String,
     running: Boolean
   },
   computed: {
+    sectionLabels() {
+      return new Map(this.problems.filter(problem => problem.label).map(problem => [problem.source, problem.label]))
+    },
     row() { return this.detail.row },
     score() { return this.view.score },
     discharged() { return this.row.record.stage === '已出院' },
@@ -151,12 +162,22 @@ export default {
 <style scoped>
 .ipqc-results { container-type: inline-size; }
 .ipqc-results :deep(summary) { color: var(--color-text-secondary); padding: 0; line-height: 1.6; }
-.ipqc-results :deep(.qc-results__overview) { gap: 6px 14px; }
+.ipqc-results :deep(.qc-results__overview) { gap: 6px 14px; align-items: center; padding-block: 4px; }
 .ipqc-results :deep(.qc-results__metadata[open]) { overflow: auto; max-height: 80px; }
 .ipqc-results :deep(.qc-results__counts) { gap: 10px; }
 .ipqc-results :deep(.qc-results__dimension-head b) { white-space: nowrap; }
 .ipqc-results :deep(.qc-results__dimension-head small) { display: inline-block; }
 .ipqc-results :deep(.qc-results__finding-head) { line-height: 1.5; }
+.problem-section { font-size: 14px; color: var(--color-text-primary); }
+.ipqc-results :deep(.qc-results__finding) { padding: 10px 12px; border-radius: 0; border-width: 0 0 1px 3px; }
+.ipqc-results :deep(.qc-results__finding--selected) { box-shadow: none; border-bottom-color: var(--border-color-light); }
+.ipqc-results :deep(.qc-results__finding--ignored) { border-left-color: var(--border-color-base); }
+.ipqc-results :deep(.qc-results__excerpt summary) { font-size: 12px; }
+.ipqc-results :deep(.qc-results__issue) { margin-top: 6px; }
+.ipqc-results :deep(.qc-results__counts b) { font-size: 18px; }
+.ipqc-results :deep(.qc-results__finding-content:not(.qc-results__finding-content--single)) { grid-template-columns: minmax(0, 1fr); }
+.ipqc-results :deep(.qc-results__suggestion) { padding-left: 0; border: none; color: var(--color-text-regular); }
+.ipqc-results :deep(.qc-results__score strong) { font-size: 36px; }
 .ipqc-results :deep(.qc-results__excerpt) { width: fit-content; max-width: 100%; }
 .ipqc-results :deep(.qc-results__excerpt[open]) { width: 100%; }
 .ipqc-results button {
@@ -178,14 +199,9 @@ export default {
 .suggest { color: var(--color-primary-hover); }
 @container (max-width: 540px) {
   .ipqc-results :deep(.qc-results__dimension-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ipqc-results :deep(.qc-results__finding-content:not(.qc-results__finding-content--single)) {
-    grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px;
-  }
 }
 @container (max-width: 375px) {
-  .ipqc-results :deep(.qc-results__toolbar-hint) { display: none; }
-  .ipqc-results :deep(.qc-results__finding-content:not(.qc-results__finding-content--single)),
+  .ipqc-results :deep(.qc-results__finding) { padding: 8px; }
   .ipqc-results :deep(.qc-results__dimension-grid) { grid-template-columns: minmax(0, 1fr); }
-  .ipqc-results :deep(.qc-results__suggestion) { padding-left: 0; border: none; }
 }
 </style>
