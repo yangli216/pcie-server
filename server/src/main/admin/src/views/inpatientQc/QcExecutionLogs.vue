@@ -97,13 +97,13 @@ export default {
         <h2 class="page-section__title">{{ title }}</h2>
         <strong v-if="simulated" class="ipqc-warn">模拟环境</strong>
       </div>
-      <p class="qc-log-page__hint">仅显示本人的执行记录，按完成时间倒序排列。详情保留执行当时的结果。</p>
+      <p class="qc-log-page__hint">仅本人记录，按完成时间倒序。详情为执行时的结果。</p>
       <div v-if="error" role="alert">
         <el-alert type="error" :title="error" show-icon :closable="false" />
         <el-button size="small" @click="load">重试</el-button>
       </div>
       <el-table v-else v-loading="loading" :data="rows" row-key="executionId" aria-label="住院质控日志列表" @row-click="open"
-        :empty-text="error ? '日志加载失败，请刷新' : keyword || status ? '没有匹配的执行记录' : '暂无执行日志，质控结束后将在这里显示'">
+        :empty-text="error ? '日志加载失败，请刷新' : keyword || status ? '没有匹配的执行记录' : '暂无执行日志'">
         <el-table-column label="开始时间 / 耗时" min-width="168">
           <template #default="{row}">{{ row.startedAt }}<br><span class="ipqc-muted">{{ row.durationMs }} ms</span></template>
         </el-table-column>

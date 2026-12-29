@@ -34,7 +34,7 @@
     <div v-if="optionsError" role="alert"><el-alert :title="optionsError" type="error" :closable="false" /><el-button size="small" @click="loadOptions">重试机构选项</el-button></div>
     <section class="page-section page-section--table" v-loading="loading" aria-label="AI 门诊病历质控日志">
       <div class="page-section__header"><h2 class="page-section__title">AI 门诊病历质控日志</h2><span class="page-section__meta">仅作 AI 书写参考，不代表质控通过或医学审核通过</span></div>
-      <p class="qc-log-page__hint">每份病历展示最近一次质控结果；历史快照不能证明当前病历状态，人工调整计入当前得分。</p>
+      <p class="qc-log-page__hint">每份病历取最近一次质控结果，当前得分含人工调整。历史快照不代表病历现状。</p>
       <div v-if="listError" role="alert"><el-alert :title="listError" type="error" :closable="false" /><el-button size="small" @click="loadData">重试</el-button></div>
       <p v-else-if="loading" role="status" class="qc-log-page__hint">加载中…</p>
       <div v-else-if="!records.length" class="qc-log-page__empty" role="status">暂无质控日志，请调整查询条件</div>

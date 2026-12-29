@@ -5,7 +5,7 @@
         <el-option label="录音结束后识别" value="batch" />
         <el-option label="分段识别（准实时）" value="segmented" />
       </el-select>
-      <p class="form-hint">分段识别使用下方同一语音模型，在录音中显示草稿，停止后完整转写校正。</p>
+      <p v-if="mode === 'segmented'" class="form-hint">录音中显示草稿，结束后整段校正</p>
     </el-form-item>
     <el-form-item label="分段时长（秒）">
       <el-input-number
@@ -15,7 +15,7 @@
         aria-label="分段时长（秒）"
         @input="$emit('update:durationMs', Math.round($event * 1000))"
       />
-      <p class="form-hint">默认 4 秒，范围 2–15 秒。越短调用越频繁；文字还需等待模型响应。</p>
+      <p v-if="mode === 'segmented'" class="form-hint">2–15 秒，默认 4 秒。时长越短，调用越频繁。</p>
     </el-form-item>
   </div>
 </template>

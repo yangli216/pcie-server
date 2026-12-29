@@ -189,6 +189,7 @@
     </section>
 
     <el-dialog
+      v-dialog-focus
       v-if="payloadDialogVisible"
       title="日志详情"
       :visible.sync="payloadDialogVisible"
@@ -196,7 +197,7 @@
       top="4vh"
       custom-class="log-detail-dialog"
     >
-      <div v-if="payloadRecord" class="detail-grid">
+      <div v-if="payloadRecord" class="admin-detail-grid">
         <div class="detail-card">
           <div class="detail-card__label">日志类型</div>
           <div class="detail-card__value">{{ logTypeMeta(payloadRecord.sdLogType).label }}</div>
@@ -257,7 +258,9 @@
           :class="['payload-section', section.collapsed ? 'is-collapsed' : '']"
         >
           <div class="payload-section__head">
+            <span v-if="!section.available" class="payload-section__title">{{ section.title }}</span>
             <button
+              v-else
               type="button"
               class="payload-section__toggle"
               :aria-expanded="!section.collapsed"
@@ -270,7 +273,7 @@
             <span class="payload-section__status">{{ section.status }}</span>
           </div>
           <json-detail-viewer
-            v-if="!section.collapsed"
+            v-if="section.available && !section.collapsed"
             :value="section.value"
             :raw-value="section.rawValue"
             :empty-text="section.emptyText"
@@ -285,6 +288,7 @@
 </template>
 
 <script>
+import dialogFocus from '../utils/dialogFocus'
 import http from '../api/http'
 import JsonDetailViewer from '../components/log/JsonDetailViewer.vue'
 import { CodeTag, TableAction } from '../components/ui'
@@ -402,6 +406,7 @@ function createDefaultFilters() {
 }
 
 export default {
+  directives: { dialogFocus },
   components: {
     CodeTag,
     JsonDetailViewer,
@@ -664,6 +669,7 @@ export default {
         return {
           key: section.key,
           title: section.title,
+          available: hasFullValue || hasFallback,
           status: hasFullValue ? '已完整记录' : hasFallback ? '仅有摘要/兼容字段' : section.emptyText,
           value,
           rawValue: section.key === 'payload' && row ? row.payloadJson : value,
@@ -775,30 +781,9 @@ export default {
   line-height: 1.4;
 }
 
-.detail-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 12px;
+.admin-detail-grid {
+  --detail-column: 154px;
   margin-bottom: 16px;
-}
-
-.detail-card {
-  padding: 12px;
-  border-radius: 8px;
-  background: #F9FCFB;
-  border: 1px solid var(--border-color-base);
-}
-
-.detail-card__label {
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-
-.detail-card__value {
-  color: var(--color-text-primary);
-  font-weight: 500;
-  word-break: break-all;
 }
 
 .payload-section-list {

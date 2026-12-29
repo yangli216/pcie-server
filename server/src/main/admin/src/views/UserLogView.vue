@@ -55,19 +55,19 @@
 
     <section class="page-section page-section--table">
     <el-table :data="records" v-loading="loading">
-      <el-table-column label="机构" min-width="150" show-overflow-tooltip>
+      <el-table-column label="机构" min-width="132" show-overflow-tooltip>
         <template slot-scope="{ row }">{{ displayText(row.naOrg || row.idOrg) }}</template>
       </el-table-column>
 <!--      <el-table-column label="HIS机构ID" min-width="130" show-overflow-tooltip>-->
 <!--        <template slot-scope="{ row }">{{ displayText(row.hisOrgId) }}</template>-->
 <!--      </el-table-column>-->
-      <el-table-column label="医生" min-width="120" show-overflow-tooltip>
+      <el-table-column label="医生" min-width="98" show-overflow-tooltip>
         <template slot-scope="{ row }">{{ displayText(row.naDoctor || row.idDoctor) }}</template>
       </el-table-column>
       <el-table-column label="业务时间" width="168">
         <template slot-scope="{ row }">{{ formatDateTime(row.consultationTime) }}</template>
       </el-table-column>
-      <el-table-column label="患者" min-width="150" show-overflow-tooltip>
+      <el-table-column label="患者" min-width="112" show-overflow-tooltip>
         <template slot-scope="{ row }">
           <span>{{ displayText(row.patientName || row.patientId) }}</span>
           <span v-if="row.patientGender || row.patientAge" class="patient-meta">
@@ -75,36 +75,36 @@
           </span>
         </template>
       </el-table-column>
-      <el-table-column label="场景类型" width="120">
+      <el-table-column label="场景类型" width="102">
         <template slot-scope="{ row }">
           <el-tag size="mini" :type="consultationTypeMeta(row.consultationType).type">
             {{ consultationTypeMeta(row.consultationType).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="语音输入" width="130">
+      <el-table-column label="语音输入" width="116">
         <template slot-scope="{ row }">
           <el-tag v-if="row.hasAudio" size="mini" type="success">录音</el-tag>
           <el-tag v-if="row.hasSpeechText" size="mini" type="info" class="inline-tag">识别</el-tag>
           <span v-if="!row.hasAudio && !row.hasSpeechText" class="empty-inline">--</span>
         </template>
       </el-table-column>
-      <el-table-column label="处理结果" width="110">
+      <el-table-column label="处理结果" width="96">
         <template slot-scope="{ row }">
           <el-tag size="mini" :type="statusMeta(row.status, row.consultationType).type">
             {{ statusMeta(row.status, row.consultationType).label }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="修改数" width="80" align="center">
+      <el-table-column label="修改数" width="74" align="center">
         <template slot-scope="{ row }">
           <span v-if="row.totalChanges != null && row.totalChanges > 0">{{ row.totalChanges }}</span>
           <span v-else class="empty-inline">--</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="96" fixed="right">
+      <el-table-column label="操作" width="70" align="center" fixed="right">
         <template slot-scope="{ row }">
-          <el-button type="text" size="mini" @click="openDetail(row)">详情</el-button>
+          <el-button class="log-detail-action" type="text" size="mini" @click="openDetail(row)">详情</el-button>
         </template>
       </el-table-column>
     </el-table>

@@ -17,7 +17,7 @@
             :aria-controls="`admin-menu-${item.id}`"
             @click="toggleGroup(item.id)"
           >
-            <i :class="item.icon" class="admin-sidebar__link-icon" aria-hidden="true"></i>
+            <i :class="'nav-icon-' + item.icon" class="admin-sidebar__link-icon" aria-hidden="true"></i>
             <span class="admin-sidebar__group-label">{{ item.label }}</span>
             <i
               class="admin-sidebar__group-chevron el-icon-arrow-right"
@@ -39,7 +39,7 @@
               :aria-current="$route.path === page.path ? 'page' : null"
               @click.native="$emit('navigate', page.path)"
             >
-              <i :class="page.icon" class="admin-sidebar__link-icon" aria-hidden="true"></i>
+              <i :class="'nav-icon-' + page.icon" class="admin-sidebar__link-icon" aria-hidden="true"></i>
               <span class="admin-sidebar__link-text">{{ page.label }}</span>
             </router-link>
           </div>
@@ -56,7 +56,7 @@
           :aria-current="$route.path === item.path ? 'page' : null"
           @click.native="$emit('navigate', item.path)"
         >
-          <i :class="item.icon" class="admin-sidebar__link-icon" aria-hidden="true"></i>
+          <i :class="'nav-icon-' + item.icon" class="admin-sidebar__link-icon" aria-hidden="true"></i>
           <span class="admin-sidebar__link-text">{{ item.label }}</span>
         </router-link>
       </template>

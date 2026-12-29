@@ -61,30 +61,30 @@
 
     <section class="page-section page-section--table">
       <el-table :data="records" v-loading="loading">
-        <el-table-column label="拦截类型" width="160">
+        <el-table-column label="拦截类型" width="133">
           <template slot-scope="{ row }">
             <el-tag size="mini" :type="rejectionTypeMeta(row.rejectionType).type">
               {{ rejectionTypeMeta(row.rejectionType).label }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="请求" min-width="180" show-overflow-tooltip>
+        <el-table-column label="请求" min-width="150" show-overflow-tooltip>
           <template slot-scope="{ row }">
             <span class="sec-method">{{ row.requestMethod }}</span>
             <span class="sec-path">{{ row.requestPath }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="客户端 IP" width="140" show-overflow-tooltip>
+        <el-table-column label="客户端 IP" width="126" show-overflow-tooltip>
           <template slot-scope="{ row }">
             {{ row.clientIp || '--' }}
           </template>
         </el-table-column>
-        <el-table-column label="设备" min-width="130" show-overflow-tooltip>
+        <el-table-column label="设备" min-width="105" show-overflow-tooltip>
           <template slot-scope="{ row }">
             {{ row.cdDevice || row.idDevice || '--' }}
           </template>
         </el-table-column>
-        <el-table-column label="拦截原因" min-width="160" show-overflow-tooltip>
+        <el-table-column label="拦截原因" min-width="140" show-overflow-tooltip>
           <template slot-scope="{ row }">
             {{ row.rejectReason || '--' }}
           </template>
@@ -100,7 +100,7 @@
             {{ formatDateTime(row.insertTime) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="96" fixed="right">
+        <el-table-column label="操作" width="88" fixed="right">
           <template slot-scope="{ row }">
             <table-action @click="openDetail(row)">详情</table-action>
           </template>
@@ -117,8 +117,12 @@
       </div>
     </section>
 
-    <el-dialog v-if="detailVisible" title="拦截详情" :visible.sync="detailVisible" width="720px">
-      <div v-if="detailRecord" class="detail-grid">
+    <el-dialog v-if="detailVisible" v-dialog-focus title="拦截详情" :visible.sync="detailVisible" width="880px">
+      <div v-if="detailRecord" class="admin-detail-grid">
+        <div class="detail-card detail-card--full">
+          <div class="detail-card__label">拦截原因</div>
+          <div class="detail-card__value sec-reason">{{ detailRecord.rejectReason || '--' }}</div>
+        </div>
         <div class="detail-card">
           <div class="detail-card__label">拦截类型</div>
           <div class="detail-card__value">
@@ -154,10 +158,6 @@
         <div class="detail-card">
           <div class="detail-card__label">请求追踪 ID</div>
           <div class="detail-card__value">{{ detailRecord.requestId || '--' }}</div>
-        </div>
-        <div class="detail-card detail-card--full">
-          <div class="detail-card__label">拦截原因</div>
-          <div class="detail-card__value sec-reason">{{ detailRecord.rejectReason || '--' }}</div>
         </div>
         <div class="detail-card detail-card--full">
           <div class="detail-card__label">拦截详情</div>
@@ -199,6 +199,7 @@
 </template>
 
 <script>
+import dialogFocus from '../utils/dialogFocus'
 import http from '../api/http'
 import { CodeTag, StatusPill, TableAction } from '../components/ui'
 
@@ -228,6 +229,7 @@ function createDefaultFilters() {
 }
 
 export default {
+  directives: { dialogFocus },
   components: {
     CodeTag,
     StatusPill,
@@ -355,32 +357,4 @@ export default {
   word-break: break-all;
 }
 
-.detail-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.detail-card {
-  padding: 10px 12px;
-  border: 1px solid #ebeef5;
-  border-radius: 4px;
-  background: #fafafa;
-}
-
-.detail-card--full {
-  grid-column: 1 / -1;
-}
-
-.detail-card__label {
-  font-size: 12px;
-  color: #909399;
-  margin-bottom: 4px;
-}
-
-.detail-card__value {
-  font-size: 13px;
-  color: #303133;
-  word-break: break-all;
-}
 </style>

@@ -31,6 +31,7 @@ import Table from 'element-ui/lib/table'
 import TableColumn from 'element-ui/lib/table-column'
 import Tabs from 'element-ui/lib/tabs'
 import Tag from 'element-ui/lib/tag'
+import Tooltip from 'element-ui/lib/tooltip'
 import 'element-ui/lib/theme-chalk/index.css'
 
 const components = [
@@ -62,7 +63,8 @@ const components = [
   Table,
   TableColumn,
   Tabs,
-  Tag
+  Tag,
+  Tooltip
 ]
 
 components.forEach(component => {

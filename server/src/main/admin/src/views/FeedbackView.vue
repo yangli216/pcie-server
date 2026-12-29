@@ -146,12 +146,18 @@
     </div>
     </section>
 
-    <el-dialog title="反馈详情" :visible.sync="detailDialogVisible" width="1100px">
-      <el-tabs v-if="detailData" v-model="detailTab" type="border-card">
-        <el-tab-pane label="反馈摘要" name="summary">
+    <el-dialog v-if="detailDialogVisible" v-dialog-focus title="反馈详情" :visible.sync="detailDialogVisible" width="1100px">
+      <div v-if="detailLoading" class="detail-loading" role="status">正在加载反馈…</div>
+      <el-tabs v-else-if="detailData" v-model="detailTab">
+        <el-tab-pane label="反馈摘要" name="summary" class="feedback-summary">
+          <div class="detail-section">
+            <div class="section-title">医生原话</div>
+            <div class="comment-block">{{ detailData.feedback.comment || '--' }}</div>
+          </div>
+
           <div class="detail-section">
             <div class="section-title">基础信息</div>
-            <div class="detail-grid">
+            <div class="admin-detail-grid">
               <div class="detail-card">
                 <div class="detail-card__label">评分</div>
                 <div class="detail-card__value">
@@ -205,11 +211,6 @@
             </div>
           </div>
 
-          <div class="detail-section">
-            <div class="section-title">医生原话</div>
-            <div class="comment-block">{{ detailData.feedback.comment || '--' }}</div>
-          </div>
-
           <div class="detail-section" v-if="recordFieldDetail">
             <div class="section-title">字段对比（{{ recordFieldDetail.fieldLabel || recordFieldDetail.fieldKey }}）</div>
             <div class="diff-grid">
@@ -230,7 +231,7 @@
 
           <div class="detail-section" v-if="recommendationDetail">
             <div class="section-title">推荐项详情</div>
-            <div class="detail-grid">
+            <div class="admin-detail-grid">
               <div class="detail-card">
                 <div class="detail-card__label">类型</div>
                 <div class="detail-card__value">{{ targetTypeLabel(recommendationDetail.targetType) }}</div>
@@ -259,7 +260,7 @@
         <el-tab-pane label="技术诊断" name="technical">
           <div class="detail-section">
             <div class="section-title">追踪信息</div>
-            <div class="detail-grid">
+            <div class="admin-detail-grid">
               <div class="detail-card">
                 <div class="detail-card__label">traceId</div>
                 <div class="detail-card__value mono">{{ displayText(detailData.feedback.traceId) }}</div>
@@ -312,6 +313,7 @@
 </template>
 
 <script>
+import dialogFocus from '../utils/dialogFocus'
 import http from '../api/http'
 import { AdvancedFilterPanel } from '../components/ui'
 
@@ -411,6 +413,7 @@ function createDefaultFilters() {
 }
 
 export default {
+  directives: { dialogFocus },
   components: {
     AdvancedFilterPanel
   },
@@ -418,6 +421,7 @@ export default {
     return {
       loading: false,
       detailLoading: false,
+      detailRequest: 0,
       advancedMode: false,
       detailTab: 'summary',
       current: 1,
@@ -502,17 +506,20 @@ export default {
       return scores.join(',')
     },
     async openDetail(row) {
+      const request = ++this.detailRequest
       this.detailLoading = true
       this.detailDialogVisible = true
       this.detailData = null
       this.detailTab = 'summary'
       try {
-        this.detailData = await http.get(`/admin/api/feedbacks/${row.feedbackId}`)
+        const detail = await http.get(`/admin/api/feedbacks/${row.feedbackId}`)
+        if (request === this.detailRequest && this.detailDialogVisible) this.detailData = detail
       } catch (error) {
+        if (request !== this.detailRequest || !this.detailDialogVisible) return
         this.$message.error(error.message || '加载反馈详情失败')
         this.detailDialogVisible = false
       } finally {
-        this.detailLoading = false
+        if (request === this.detailRequest) this.detailLoading = false
       }
     },
     normalizeText(value) {
@@ -664,31 +671,22 @@ export default {
 .text-muted { color: #909399; }
 .tag-chip { margin-right: 4px; margin-bottom: 4px; }
 
+.detail-loading {
+  padding: 32px 0;
+  text-align: center;
+  color: var(--color-text-secondary);
+}
 .detail-section {
-  padding: 16px;
-  border: 1px solid #ebeef5;
-  border-radius: 12px;
-  background: #fff;
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 }
 .section-title {
   font-size: 15px;
   font-weight: 600;
-  color: #303133;
+  color: var(--color-text-primary);
   margin-bottom: 12px;
 }
-.detail-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.detail-card {
-  padding: 12px;
-  border-radius: 10px;
-  background: #f8fafc;
-}
-.detail-card--wide {
-  grid-column: 1 / -1;
+.feedback-summary .admin-detail-grid {
+  --detail-column: 202px;
 }
 .diff-grid {
   display: grid;
@@ -712,16 +710,6 @@ export default {
   white-space: pre-wrap;
   word-break: break-word;
 }
-.detail-card__label {
-  font-size: 12px;
-  color: #909399;
-  margin-bottom: 4px;
-}
-.detail-card__value {
-  font-size: 13px;
-  color: #303133;
-  word-break: break-all;
-}
 .detail-card__value.mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
@@ -738,9 +726,10 @@ export default {
   color: #909399;
 }
 .comment-block {
-  padding: 12px;
-  border-radius: 10px;
-  background: #f8fafc;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+  border-left: 3px solid var(--color-brand);
+  background: var(--background-color-base);
   line-height: 1.7;
   color: #303133;
   white-space: pre-wrap;

@@ -1,55 +1,57 @@
 <template>
-  <div>
-    <div class="filter-bar">
+  <div class="page-surface">
+    <div class="page-section page-section--padded page-section--toolbar">
       <div class="page-toolbar__filters">
         <el-input
           v-model.trim="keyword"
           clearable
-          placeholder="输入模板名称、主键或 hash"
+          placeholder="模板名称、主键或哈希值…"
           class="search-input"
-          @keyup.enter.native="loadData"
+          @keyup.enter.native="search"
+          @clear="search"
         />
-        <el-select v-model="sdStatus" clearable placeholder="状态" class="filter-select">
+        <el-select v-model="sdStatus" clearable placeholder="全部状态" aria-label="模板状态" class="filter-select" @change="search">
           <el-option label="启用" value="1" />
           <el-option label="停用" value="0" />
         </el-select>
-        <el-button type="primary" icon="el-icon-search" @click="loadData">查询</el-button>
+        <el-button type="primary" icon="el-icon-search" @click="search">查询</el-button>
         <el-button @click="reset">重置</el-button>
       </div>
     </div>
 
-    <div class="page-card">
-      <el-table :data="records" v-loading="loading">
+    <div class="page-section page-section--table">
+      <el-table aria-label="住院病例模板列表" class="template-list" :data="records" v-loading="loading">
         <template slot="empty">
           <div class="inpatient-template-empty">
             <span class="inpatient-template-empty__title">暂无住院模板缓存</span>
-            <span>桌面端首次解析住院模板后会自动上传；你也可以先检查病例预渲染效果。</span>
-            <el-button type="text" icon="el-icon-view" @click="openPreviewExample">查看病例预渲染示例</el-button>
+            <el-button type="text" icon="el-icon-view" @click="openPreviewExample">病例预览示例</el-button>
           </div>
         </template>
-        <el-table-column prop="templateName" label="模板名称" min-width="180">
+        <el-table-column prop="templateName" label="模板名称" min-width="154" show-overflow-tooltip>
           <template slot-scope="{ row }">{{ row.templateName || '未命名模板' }}</template>
         </el-table-column>
-        <el-table-column prop="templateId" label="模板主键" min-width="180">
+        <el-table-column prop="templateId" label="模板主键" min-width="138" show-overflow-tooltip>
           <template slot-scope="{ row }">
-            <code-tag :value="row.templateId" />
+            <code :title="row.templateId" class="template-code">{{ row.templateId }}</code>
           </template>
         </el-table-column>
-        <el-table-column prop="templateHash" label="模板 hash" min-width="220">
+        <el-table-column prop="templateHash" label="模板哈希" min-width="118">
           <template slot-scope="{ row }">
-            <code-tag :value="row.templateHash" />
+            <el-tooltip :content="row.templateHash" placement="top" effect="light">
+              <code class="template-code" :aria-label="row.templateHash">{{ shortHash(row.templateHash) }}</code>
+            </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column prop="fieldCount" label="字段数" width="90" />
-        <el-table-column label="状态" width="90">
+        <el-table-column prop="fieldCount" label="字段数" width="68" align="right" />
+        <el-table-column label="状态" width="78">
           <template slot-scope="{ row }">
             <status-pill :tone="row.sdStatus === '1' ? 'success' : 'muted'" :label="row.sdStatus === '1' ? '启用' : '停用'" />
           </template>
         </el-table-column>
-        <el-table-column label="更新时间" width="180">
+        <el-table-column label="更新时间" width="162">
           <template slot-scope="{ row }">{{ formatTime(row.updatedAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="330" fixed="right">
+        <el-table-column label="操作" width="252" fixed="right">
           <template slot-scope="{ row }">
             <div class="table-actions">
               <table-action label="病例预渲染" @click="openTemplateViewer(row)" />
@@ -73,6 +75,7 @@
     </div>
 
     <el-dialog
+      v-dialog-focus
       v-if="detailVisible"
       :title="detailTitle"
       :visible.sync="detailVisible"
@@ -141,34 +144,36 @@
     </el-dialog>
 
     <el-dialog
+      v-dialog-focus
       v-if="promptDialogVisible"
-      title="字段维护"
+      :title="activeField && activeField.meaning ? '字段维护 · ' + activeField.meaning : '字段维护'"
       :visible.sync="promptDialogVisible"
-      width="680px"
+      width="780px"
     >
       <el-form label-position="top">
-        <el-form-item label="字段">
-          <el-input :value="activeField && activeField.id" disabled />
-        </el-form-item>
-        <el-form-item label="是否展示">
-          <segmented-switch v-model="activeFieldVisible" :options="[{ label: '是', value: true }, { label: '否', value: false }]" />
-          <p class="field-helper">控制 PCIE 病历界面上的字段展示。</p>
-        </el-form-item>
-        <el-form-item label="生成类型">
-          <segmented-switch v-model="activeFieldAiSuitable" :options="generationOptions" />
-        </el-form-item>
-        <el-form-item label="当前生效提示词">
-          <el-input :value="resolvePrompt(activeField)" type="textarea" :rows="6" readonly />
+        <div class="field-settings">
+          <el-form-item label="字段">
+            <el-input :value="activeField && activeField.id" disabled />
+          </el-form-item>
+          <el-form-item label="是否展示">
+            <segmented-switch v-model="activeFieldVisible" :options="[{ label: '是', value: true }, { label: '否', value: false }]" />
+          </el-form-item>
+          <el-form-item label="生成类型">
+            <segmented-switch v-model="activeFieldAiSuitable" :options="generationOptions" />
+          </el-form-item>
+        </div>
+        <el-form-item class="current-prompt" label="当前生效提示词">
+          <el-input :value="resolvePrompt(activeField)" type="textarea" :rows="3" readonly />
         </el-form-item>
         <el-form-item label="附加正文约束">
-          <el-input v-model="promptGeneratorInstruction" type="textarea" :rows="5" :disabled="!activeFieldAiSuitable" />
-          <p class="field-helper">按字段信息拼装草稿，不调用模型。补充约束将原文加入正文任务，请直接填写内容要求；不要填写“生成一个提示词”等元指令。</p>
+          <el-input v-model="promptGeneratorInstruction" type="textarea" :rows="3" :disabled="!activeFieldAiSuitable" />
           <div class="prompt-generator-actions">
+            <p class="field-helper">草稿不调用模型，补充约束按原文生效。</p>
             <el-button icon="el-icon-magic-stick" :disabled="!activeFieldAiSuitable" :loading="generatingPrompt" @click="generatePrompt">生成草稿</el-button>
           </div>
         </el-form-item>
         <el-form-item label="已维护提示词">
-          <el-input v-model="promptText" type="textarea" :rows="8" :disabled="!activeFieldAiSuitable" placeholder="为空时使用字段规则生成的默认提示词…" />
+          <el-input v-model="promptText" type="textarea" :rows="5" :disabled="!activeFieldAiSuitable" placeholder="为空时使用字段规则生成的默认提示词…" />
         </el-form-item>
       </el-form>
       <span slot="footer">
@@ -178,6 +183,7 @@
     </el-dialog>
 
     <el-dialog
+      v-dialog-focus
       v-if="templateViewerVisible"
       :title="templateViewerTitle"
       :visible.sync="templateViewerVisible"
@@ -208,6 +214,7 @@
 </template>
 
 <script>
+import dialogFocus from '../utils/dialogFocus'
 import http from '../api/http'
 import { truncate } from '../utils/admin'
 import { CodeTag, SegmentedSwitch, StatusPill, TableAction } from '../components/ui'
@@ -215,6 +222,7 @@ import InpatientTemplatePreview from '../components/inpatient-emr/InpatientTempl
 import { inpatientPreviewExample } from '../utils/inpatientEmrPreview'
 
 export default {
+  directives: { dialogFocus },
   components: {
     CodeTag,
     InpatientTemplatePreview,
@@ -225,6 +233,7 @@ export default {
   data() {
     return {
       loading: false,
+      listSequence: 0,
       keyword: '',
       sdStatus: '',
       current: 1,
@@ -299,6 +308,7 @@ export default {
     this.loadData()
   },
   beforeDestroy() {
+    this.listSequence++
     window.removeEventListener('resize', this.updateViewportHeight)
   },
   methods: {
@@ -306,7 +316,15 @@ export default {
     updateViewportHeight() {
       this.viewportHeight = window.innerHeight || 768
     },
+    shortHash(value) {
+      return value && value.length > 12 ? value.slice(0, 5) + '…' + value.slice(-6) : value
+    },
+    search() {
+      this.current = 1
+      return this.loadData()
+    },
     async loadData() {
+      const sequence = ++this.listSequence
       this.loading = true
       try {
         const data = await http.get('/admin/api/inpatient-emr/templates', {
@@ -317,19 +335,19 @@ export default {
             sdStatus: this.sdStatus || undefined
           }
         })
+        if (sequence !== this.listSequence) return
         this.records = data.records || []
         this.total = data.total || 0
       } catch (error) {
-        this.$message.error(error.message || '加载失败')
+        if (sequence === this.listSequence) this.$message.error(error.message || '加载失败')
       } finally {
-        this.loading = false
+        if (sequence === this.listSequence) this.loading = false
       }
     },
     reset() {
       this.keyword = ''
       this.sdStatus = ''
-      this.current = 1
-      this.loadData()
+      return this.search()
     },
     async openDetail(row) {
       try {
@@ -523,15 +541,32 @@ export default {
 </script>
 
 <style scoped>
+.template-code { font-family: var(--font-mono); font-size: var(--font-size-min); }
+
+.field-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 24px;
+}
+
+@media (max-width: 640px) {
+  .field-settings { grid-template-columns: 1fr; gap: 0; }
+}
+
+.current-prompt :deep(.el-textarea__inner) {
+  background-color: var(--background-color-base);
+  color: var(--color-text-regular);
+}
+
 .field-helper {
   margin: 6px 0;
-  color: #6b7280;
-  font-size: 12px;
-  line-height: 1.6;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .inpatient-template-empty {
-  min-height: 150px;
+  min-height: 112px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -627,7 +662,10 @@ export default {
 
 .prompt-generator-actions {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 8px;
 }
 

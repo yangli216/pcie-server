@@ -12,7 +12,7 @@
   --color-text-primary: #20313A;
   --color-text-regular: #40545C;
   --color-text-secondary: #576B73;
-  --color-text-placeholder: #697B82;
+  --color-text-placeholder: #5B7078;
   --border-color-base: #DBE4E4;
   --border-color-light: #E9EFEF;
   --border-color-hover: #A5B9B6;
@@ -25,6 +25,7 @@
   --radius-control: 5px;
   --font-mono: "SF Mono", Monaco, Consolas, "Liberation Mono", monospace;
   --font-size-min: 12px;
+  --font-size-data: clamp(13px, 0.75vw, 14px);
 }
 
 html,
@@ -200,7 +201,7 @@ select:focus-visible,
   border-left: 3px solid transparent;
   color: #D5E1E9;
   text-decoration: none;
-  font-size: 13px;
+  font-size: var(--font-size-data);
   transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 
@@ -232,7 +233,7 @@ select:focus-visible,
   color: #BDCDDA;
   text-align: left;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-data);
   cursor: pointer;
   transition: background-color 0.16s ease, color 0.16s ease;
 }
@@ -253,7 +254,7 @@ select:focus-visible,
 }
 
 .admin-sidebar__group-chevron {
-  font-size: 11px;
+  font-size: 14px;
   transition: transform 0.16s ease;
 }
 
@@ -306,12 +307,30 @@ select:focus-visible,
 }
 
 .admin-sidebar__link-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 18px;
   width: 18px;
-  display: inline-flex;
-  justify-content: center;
-  flex: 0 0 auto;
-  color: currentColor;
-  font-size: 15px;
+  height: 18px;
+  font-size: 18px;
+}
+
+/* 轮廓和细节落在同一格，子菜单和折叠态按各自字号缩放。 */
+.admin-sidebar__link-icon::before,
+.admin-sidebar__link-icon::after {
+  grid-area: 1 / 1;
+}
+
+.admin-sidebar__link-icon::after {
+  color: #68D9BD;
+}
+
+.admin-sidebar__link.is-active .admin-sidebar__link-icon::after {
+  color: #99F3D9;
+}
+
+.admin-sidebar:not(.is-collapsed) .admin-sidebar__link--child .admin-sidebar__link-icon {
+  font-size: 16px;
 }
 
 .admin-topbar {
@@ -396,7 +415,7 @@ select:focus-visible,
 
 .admin-user-menu__chevron {
   color: var(--color-text-secondary);
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .admin-user-menu__panel {
@@ -404,8 +423,11 @@ select:focus-visible,
   top: calc(100% + 8px);
   right: 0;
   z-index: 30;
-  display: none;
+  display: grid;
+  gap: 2px;
   min-width: 148px;
+  max-width: 280px;
+  overflow-wrap: anywhere;
   padding: 6px;
   border: 1px solid var(--border-color-base);
   border-radius: 8px;
@@ -420,12 +442,6 @@ select:focus-visible,
   width: 100%;
   height: 8px;
   content: '';
-}
-
-.admin-user-menu:hover .admin-user-menu__panel,
-.admin-user-menu:focus-within .admin-user-menu__panel {
-  display: grid;
-  gap: 2px;
 }
 
 .admin-user-menu__name {
@@ -447,6 +463,7 @@ select:focus-visible,
   font-size: 13px;
 }
 
+.admin-user-menu__panel button:focus-visible,
 .admin-user-menu__panel button:hover {
   background: var(--background-color-base);
   color: var(--color-primary-hover);
@@ -486,9 +503,7 @@ select:focus-visible,
   max-width: 204px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   flex: 0 0 auto;
-  padding: 0 8px;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
@@ -496,6 +511,18 @@ select:focus-visible,
   text-decoration: none;
   font-size: 12px;
   transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+}
+
+.admin-tabbar__link {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  gap: 6px;
+  padding: 0 8px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: inherit;
 }
 
 .admin-tabbar__item:hover {
@@ -529,8 +556,9 @@ select:focus-visible,
 }
 
 .admin-tabbar__close {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
+  margin-right: 2px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -541,11 +569,11 @@ select:focus-visible,
   background: transparent;
   color: var(--color-text-secondary);
   cursor: pointer;
-  font-size: 10px;
+  font-size: 14px;
 }
 
 .admin-tabbar__close:focus-visible,
-.admin-tabbar__item:focus-visible {
+.admin-tabbar__link:focus-visible {
   outline-offset: -2px;
 }
 
@@ -729,7 +757,7 @@ select:focus-visible,
 }
 
 .chart-body {
-  height: 300px;
+  height: var(--chart-height, 300px);
 }
 
 .chart-body--rank {
@@ -983,6 +1011,11 @@ select:focus-visible,
   font-weight: 400;
 }
 
+.el-button:not(.el-button--text) > i[class^="el-icon-"] {
+  font-size: 15px;
+  vertical-align: middle;
+}
+
 .el-button--primary {
   background: var(--color-primary);
   border-color: var(--color-primary);
@@ -1012,6 +1045,11 @@ select:focus-visible,
 .el-tabs__item.is-active,
 .el-tabs__item:hover {
   color: var(--color-primary);
+}
+
+.el-button.log-detail-action {
+  min-width: 44px;
+  padding-inline: 6px;
 }
 
 .el-button--text {
@@ -1082,18 +1120,133 @@ select:focus-visible,
   line-height: 1.4;
 }
 
-.el-dialog {
+/* Element 在对话框上内联写入 margin-top。以实际视口限制对话框，保留长表格自己的滚动区。 */
+.el-dialog__wrapper {
+  display: flex;
+  overscroll-behavior: contain;
+}
+
+.el-dialog:not(.is-fullscreen) {
+  display: flex;
+  flex-direction: column;
   max-width: calc(100% - 24px);
+  max-height: calc(100% - 36px);
+  margin: auto !important;
   border-radius: var(--radius-card);
 }
 
+.el-dialog__header,
+.el-dialog__footer {
+  flex: none;
+}
+
+.el-dialog__header,
+.el-message-box__header {
+  padding: 14px 52px 14px 20px;
+  line-height: 22px;
+  border-bottom: 1px solid var(--border-color-light);
+  overflow-wrap: anywhere;
+}
+
+.el-dialog__headerbtn,
+.el-message-box__headerbtn {
+  top: 9px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+}
+
+.el-dialog__headerbtn .el-dialog__close,
+.el-message-box__headerbtn .el-message-box__close {
+  color: var(--color-text-secondary);
+}
+
+.el-dialog__headerbtn:hover,
+.el-message-box__headerbtn:hover {
+  background: var(--color-primary-soft);
+}
+
+.el-dialog__headerbtn:focus .el-dialog__close,
+.el-message-box__headerbtn:focus .el-message-box__close,
+.el-dialog__headerbtn:hover .el-dialog__close,
+.el-message-box__headerbtn:hover .el-message-box__close {
+  color: var(--color-primary-hover);
+}
+
+.el-dialog__footer {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border-color-light);
+}
+
+.el-message-box {
+  padding-bottom: 14px;
+  border-radius: var(--radius-card);
+}
+
+.el-message-box .region-disable-confirm {
+  border-color: #a32d2d;
+  background: #a32d2d;
+  color: #fff;
+}
+
+.el-message-box .region-disable-confirm:hover,
+.el-message-box .region-disable-confirm:focus {
+  border-color: #791f1f;
+  background: #791f1f;
+}
+
+.el-message-box__content { padding: 18px 20px; }
+.el-message-box__message { overflow-wrap: anywhere; }
+.el-message-box__btns { padding: 0 20px; }
+
+.el-select-dropdown__item.selected:not(.is-disabled) {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-hover);
+  font-weight: 600;
+}
+
 .el-dialog__body {
-  padding: 18px 20px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 20px;
+}
+
+.el-message-box__title,
+.admin-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--detail-column, 188px)), 1fr));
+  gap: 12px 18px;
+}
+
+.admin-detail-grid .detail-card {
+  min-width: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-color-light);
+}
+
+.admin-detail-grid .detail-card--full,
+.admin-detail-grid .detail-card--wide {
+  grid-column: 1 / -1;
+}
+
+.admin-detail-grid .detail-card__label {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.admin-detail-grid .detail-card__value {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .el-dialog__title {
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 600;
   color: var(--color-text-primary);
 }
 
@@ -1114,15 +1267,15 @@ select:focus-visible,
   border-bottom: 1px solid var(--border-color-base);
   color: var(--color-text-regular);
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--font-size-data);
   height: 38px;
   padding: 6px 0;
 }
 
 .el-table td.el-table__cell {
   border-bottom: 1px solid var(--border-color-light);
-  padding: 8px 0;
-  font-size: 13px;
+  padding: clamp(6px, calc(1.4vh - 4px), 11px) 0;
+  font-size: var(--font-size-data);
   color: var(--color-text-primary);
 }
 
@@ -1245,9 +1398,8 @@ select:focus-visible,
     padding: 14px 12px 18px;
   }
 
-  .el-dialog__wrapper .el-dialog {
-    margin-top: 12px !important;
-    margin-bottom: 12px;
+  .el-dialog:not(.is-fullscreen) {
+    max-height: calc(100% - 24px);
   }
 
   .el-dialog__header,
@@ -1298,4 +1450,10 @@ select:focus-visible,
   .admin-shell__sidebar {
     transition: none;
   }
+}
+
+.template-list .el-table__empty-block {
+  position: sticky;
+  left: 0;
+  max-width: 100%;
 }

@@ -396,9 +396,7 @@ export default {
 }
 
 .prompt-form {
-  max-height: 70vh;
-  overflow: auto;
-  padding-right: 6px;
+  min-width: 0;
 }
 
 .prompt-section {

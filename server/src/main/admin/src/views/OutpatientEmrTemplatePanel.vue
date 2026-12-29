@@ -20,12 +20,11 @@
     </section>
 
     <section class="page-section page-section--table">
-      <el-table v-loading="loading" :data="records" aria-label="门诊病例模板列表">
+      <el-table class="template-list" v-loading="loading" :data="records" aria-label="门诊病例模板列表">
         <template slot="empty">
           <div class="outpatient-template-empty">
             <span class="outpatient-template-empty__title">暂无门诊病例模板</span>
-            <span>带模板启动语音问诊或发起模板分析时会自动登记；你也可以先检查病例预渲染效果。</span>
-            <el-button type="text" icon="el-icon-view" @click="openPreviewExample">查看病例预渲染示例</el-button>
+            <el-button type="text" icon="el-icon-view" @click="openPreviewExample">病例预览示例</el-button>
           </div>
         </template>
         <el-table-column label="模板名称" min-width="180">
@@ -666,7 +665,7 @@ export default {
 }
 
 .outpatient-template-empty {
-  min-height: 150px;
+  min-height: 112px;
   display: flex;
   flex-direction: column;
   align-items: center;

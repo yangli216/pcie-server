@@ -1,6 +1,6 @@
 <template>
   <div class="page-surface assistant-log-page">
-    <div v-show="!detailOpen">
+    <div v-show="!detailOpen" class="page-surface">
       <admin-filter-bar>
         <div class="filter-row">
           <div class="filter-item">
@@ -27,23 +27,23 @@
         </template>
       </admin-filter-bar>
       <section class="page-section page-section--table">
-        <div class="page-section__header">
-          <div>
-            <h1 class="page-section__title">医学助手日志</h1>
-            <div class="assistant-log-page__hint">记录独立医学助手每次提问与 AI 回答 · 共 {{ total }} 条</div>
-          </div>
-        </div>
         <el-alert v-if="listError" :title="listError" type="error" :closable="false" show-icon />
         <el-table v-loading="loading" :data="records" empty-text="暂无医学助手对话日志" aria-label="医学助手日志列表">
-          <el-table-column label="序号" width="65"><template slot-scope="{ $index }">{{ (current - 1) * size + $index + 1 }}</template></el-table-column>
-          <el-table-column prop="orgName" label="机构" min-width="210" show-overflow-tooltip />
-          <el-table-column label="医生姓名" min-width="110"><template slot-scope="{ row }">{{ row.doctorName || '未记录' }}</template></el-table-column>
+          <el-table-column label="序号" width="56"><template slot-scope="{ $index }">{{ (current - 1) * size + $index + 1 }}</template></el-table-column>
+          <el-table-column prop="orgName" label="机构" min-width="184" show-overflow-tooltip />
+          <el-table-column label="医生姓名" min-width="110" show-overflow-tooltip><template slot-scope="{ row }">{{ row.doctorName || '未记录' }}</template></el-table-column>
           <el-table-column label="使用时间" width="170"><template slot-scope="{ row }">{{ formatDateTime(row.usageTime) }}</template></el-table-column>
-          <el-table-column label="查询内容输入" min-width="280" show-overflow-tooltip>
-            <template slot-scope="{ row }">{{ row.inputPreview || (row.imageCount ? '图片提问' : '输入未记录') }}<span v-if="row.imageCount"> [附图 {{ row.imageCount }} 张]</span></template>
+          <el-table-column label="提问内容" min-width="280">
+            <template slot-scope="{ row }">
+              <div class="question-preview">
+                <span v-if="row.inputPreview" :title="row.inputPreview">{{ row.inputPreview }}</span>
+                <span v-else-if="!row.imageCount">输入未记录</span>
+                <small v-if="row.imageCount">附图 {{ row.imageCount }} 张</small>
+              </div>
+            </template>
           </el-table-column>
           <el-table-column label="状态" width="90"><template slot-scope="{ row }"><status-pill :tone="row.success ? 'success' : 'danger'" :label="row.success ? '成功' : '失败'" /></template></el-table-column>
-          <el-table-column label="操作" width="80" fixed="right"><template slot-scope="{ row }"><el-button type="text" size="small" @click="openDetail(row.idLog)">详情</el-button></template></el-table-column>
+          <el-table-column label="操作" width="80" align="center" fixed="right"><template slot-scope="{ row }"><el-button class="log-detail-action" type="text" size="small" @click="openDetail(row.idLog)">详情</el-button></template></el-table-column>
         </el-table>
         <div class="page-footer"><admin-pagination :current.sync="current" :size.sync="size" :total="total" @change="loadData" /></div>
       </section>
@@ -165,6 +165,9 @@ export default {
 </script>
 
 <style scoped>
+.question-preview { display: flex; align-items: baseline; gap: 8px; }
+.question-preview span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.question-preview small { flex: none; font-size: 12px; color: var(--color-text-secondary); }
 .assistant-log-page__hint { margin-top: 6px; color: var(--color-text-secondary); font-size: 12px; }
 .assistant-log-page__detail-bar { display: flex; gap: 16px; align-items: center; margin-bottom: 16px; }
 .assistant-log-page h1 { margin: 0; font-size: 17px; font-weight: 600; }

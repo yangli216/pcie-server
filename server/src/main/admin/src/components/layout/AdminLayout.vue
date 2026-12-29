@@ -141,6 +141,8 @@ export default {
         return
       }
       this.sidebarCollapsed = !this.sidebarCollapsed
+      // 等网格列宽生效后，复用各统计页已有的图表重绘逻辑。
+      this.$nextTick(() => window.dispatchEvent(new Event('resize')))
     },
     closeMobileSidebar() {
       this.mobileSidebarOpen = false

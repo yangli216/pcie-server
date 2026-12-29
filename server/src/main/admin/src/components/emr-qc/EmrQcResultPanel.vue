@@ -23,7 +23,7 @@
       <p class="qc-results__notice"><slot name="notice">{{ editing ? '正在人工调整，仅修改本平台书写参考，不回写 PHIS；保存时必须填写调整理由。' : (qc.proxyRefill ? (qc.stale ? '上次按代配药规则免质控计100分，须重新核验当前病历；不代表医学审核通过。' : '按代配药规则免质控，计100分；不代表医学审核通过。') : qc.resultSource === 'manual' ? '本结果已经人工调整，仅作书写参考，不代表质控通过或医学审核通过。' : '仅作 AI 书写参考，不代表质控通过或医学审核通过。') }}</slot></p>
       <div class="qc-results__body" tabindex="0" aria-label="质控参考内容">
         <details v-if="displayDimensions.length" class="qc-results__dimensions" :open="editing">
-          <summary>维度评分（{{ displayDimensions.length }} 项，点击展开）</summary>
+          <summary>维度评分（{{ displayDimensions.length }} 项）</summary>
           <div class="qc-results__dimension-grid">
             <div v-for="dimension in displayDimensions" :key="dimension.code" class="qc-results__dimension">
               <div class="qc-results__dimension-head">
@@ -52,7 +52,6 @@
           <div class="qc-results__toolbar-title">
             <h3>问题明细 <span>{{ findings.length }}</span></h3>
             <button v-if="editing" type="button" class="qc-results__link" @click="addFinding">添加问题</button>
-            <span v-else class="qc-results__toolbar-hint">点击问题关联病历</span>
           </div>
           <label>严重程度
             <select v-model="severity" aria-label="按严重程度筛选问题">
@@ -138,7 +137,7 @@
             </template>
           </article>
         </div>
-        <p v-else class="qc-results__empty"><slot name="empty">{{ allFindings.length ? '当前严重程度下没有问题。' : (editing ? '无问题明细，可点击「添加问题」新增。' : qc.proxyRefill ? '代配药免质控，不产生问题项。' : '本次分析未发现可识别的书写问题。') }}</slot></p>
+        <p v-else class="qc-results__empty"><slot name="empty">{{ allFindings.length ? '当前严重程度下没有问题。' : (editing ? '暂无问题明细' : qc.proxyRefill ? '代配药免质控，不产生问题项。' : '本次分析未发现可识别的书写问题。') }}</slot></p>
         <slot name="supplement" />
       </div>
       <div v-if="editing" class="qc-results__review-footer">
@@ -157,7 +156,7 @@
         </div>
       </div>
     </template>
-    <div v-else class="qc-results__empty"><slot name="unreviewed">尚未质控，点击右上角「立即质控」查看书写参考。</slot></div>
+    <div v-else class="qc-results__empty"><slot name="unreviewed">尚未质控</slot></div>
   </div>
 </template>
 
@@ -404,7 +403,6 @@ export default {
 .qc-results__dimension-input { width: 72px; flex-shrink: 0; }
 .qc-results__dimension-summary { margin-top: 5px; }
 .qc-results__toolbar-title { display: flex; align-items: center; gap: 10px; }
-.qc-results__toolbar-hint { color: var(--color-text-secondary); font-size: 12px; }
 .qc-results__link { padding: 2px 0; border: 0; background: transparent; color: var(--color-primary); cursor: pointer; font-size: 12px; line-height: 1.5; }
 .qc-results__link:hover { text-decoration: underline; }
 .qc-results__link:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }

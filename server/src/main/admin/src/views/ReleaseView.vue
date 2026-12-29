@@ -160,7 +160,7 @@
           </el-form-item>
           <el-form-item label="Tauri latest.json" prop="metadataFile" class="form-span-2">
             <input ref="metadataInput" type="file" accept=".json,application/json" @change="handleMetadataChange" />
-            <div class="muted upload-hint">选择 Tauri 发布产物中的 latest.json，系统会自动解析版本号、平台 target 和签名。</div>
+            <div class="muted upload-hint">从 Tauri 的 latest.json 读取版本号、平台 target 和签名。</div>
           </el-form-item>
           <el-form-item label="版本号">
             <el-input v-model.trim="form.version" placeholder="默认从 latest.json 读取…" />
@@ -189,7 +189,7 @@
           </el-form-item>
           <el-form-item label="安装包文件" prop="files" class="form-span-2">
             <input ref="fileInput" type="file" multiple @change="handleFileChange" />
-            <div class="muted upload-hint">可一次选择多个平台包；服务端会按文件名匹配 latest.json 中对应 target.url 自动识别平台。</div>
+            <div class="muted upload-hint">可多选，文件名须与 latest.json 中对应的 target.url 匹配。</div>
             <div v-if="form.files.length" class="selected-files">
               <div v-for="(file, index) in form.files" :key="fileKey(file)" class="selected-file">
                 <code-tag :value="file.name" />

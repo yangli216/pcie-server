@@ -66,14 +66,13 @@
       <metric-card label="聚合偏好项" :value="formatNumber(summary.aggregateCount)" desc="已形成偏好分的标准候选项" />
       <metric-card label="原始事件数" :value="formatNumber(summary.eventCount)" desc="医生选择、确认匹配与手动匹配事件" />
       <metric-card label="医生级偏好" :value="formatNumber(summary.doctorScopeCount)" desc="重排时优先使用的医生范围样本" />
-      <metric-card label="平均偏好分" :value="formatScore(summary.averagePreferenceScore)" desc="当前筛选条件下的聚合平均值" />
+      <metric-card label="平均偏好分" :value="formatScore(summary.averagePreferenceScore)" />
     </div>
 
     <section class="page-section page-section--table">
       <el-tabs v-model="activeTab" @tab-click="handleTabClick">
         <el-tab-pane label="聚合偏好" name="aggregates">
           <div class="page-section__header recommendation-preference-table-header">
-            <span class="page-section__title">聚合偏好</span>
             <div class="page-section__meta">
               <AdminPagination
                 compact
@@ -85,15 +84,15 @@
             </div>
           </div>
           <el-table :data="aggregateRecords" size="small" class="admin-table">
-            <el-table-column label="范围" width="92">
+            <el-table-column label="范围" width="80">
               <template slot-scope="{ row }">
                 <status-pill :tone="scopeTone(row.scope)" :label="scopeLabel(row.scope)" />
               </template>
             </el-table-column>
-            <el-table-column label="推荐类型" width="108">
+            <el-table-column label="推荐类型" width="84">
               <template slot-scope="{ row }">{{ recommendationTypeLabel(row.recommendationType) }}</template>
             </el-table-column>
-            <el-table-column label="标准项" min-width="220" show-overflow-tooltip>
+            <el-table-column label="标准项" min-width="142" show-overflow-tooltip>
               <template slot-scope="{ row }">
                 <div class="item-main">{{ row.itemName || row.itemKey || '--' }}</div>
                 <div class="item-sub">
@@ -101,22 +100,22 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="机构/科室/医生" min-width="220" show-overflow-tooltip>
+            <el-table-column label="机构/科室/医生" min-width="132" show-overflow-tooltip>
               <template slot-scope="{ row }">
                 <div class="item-main">{{ displayOrg(row.idOrg) }}</div>
                 <div class="item-sub">{{ displayScopeOwner(row) }}</div>
               </template>
             </el-table-column>
             <el-table-column prop="selectedCount" label="选择" width="80" align="right" />
-            <el-table-column prop="confirmCount" label="确认" width="80" align="right" />
-            <el-table-column prop="manualMatchCount" label="手动" width="80" align="right" />
+            <el-table-column prop="confirmCount" label="确认" width="62" align="right" />
+            <el-table-column prop="manualMatchCount" label="手动" width="62" align="right" />
             <el-table-column prop="sampleCount" label="样本" width="80" align="right" />
-            <el-table-column label="偏好分" width="110" align="right">
+            <el-table-column label="偏好分" width="84" align="right">
               <template slot-scope="{ row }">
                 <span class="score-text">{{ formatScore(row.preferenceScore) }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="最近使用" width="168">
+            <el-table-column label="最近使用" width="162">
               <template slot-scope="{ row }">{{ formatDateTime(row.lastEventTime) }}</template>
             </el-table-column>
           </el-table>
@@ -124,7 +123,6 @@
 
         <el-tab-pane label="原始事件" name="events">
           <div class="page-section__header recommendation-preference-table-header">
-            <span class="page-section__title">原始事件</span>
             <div class="page-section__meta">
               <AdminPagination
                 compact
@@ -136,15 +134,15 @@
             </div>
           </div>
           <el-table :data="eventRecords" size="small" class="admin-table">
-            <el-table-column label="动作" width="108">
+            <el-table-column label="动作" width="98">
               <template slot-scope="{ row }">
                 <status-pill :tone="actionTone(row.actionCode)" :label="actionLabel(row.actionCode)" />
               </template>
             </el-table-column>
-            <el-table-column label="推荐类型" width="108">
+            <el-table-column label="推荐类型" width="84">
               <template slot-scope="{ row }">{{ recommendationTypeLabel(row.recommendationType) }}</template>
             </el-table-column>
-            <el-table-column label="标准项" min-width="220" show-overflow-tooltip>
+            <el-table-column label="标准项" min-width="142" show-overflow-tooltip>
               <template slot-scope="{ row }">
                 <div class="item-main">{{ row.itemName || row.itemKey || '--' }}</div>
                 <div class="item-sub">
@@ -152,13 +150,13 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="医生/科室" min-width="180" show-overflow-tooltip>
+            <el-table-column label="医生/科室" min-width="104" show-overflow-tooltip>
               <template slot-scope="{ row }">
                 <div class="item-main">{{ row.naDoctor || row.idDoctor || '--' }}</div>
                 <div class="item-sub">{{ row.naDept || row.idDept || '--' }}</div>
               </template>
             </el-table-column>
-            <el-table-column label="标记" width="120">
+            <el-table-column label="标记" width="82">
               <template slot-scope="{ row }">
                 <div class="flag-row">
                   <status-pill :tone="row.selected ? 'success' : 'muted'" :label="row.selected ? '选中' : '未选'" />
@@ -166,25 +164,25 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="来源" min-width="180" show-overflow-tooltip>
+            <el-table-column label="来源" min-width="94" show-overflow-tooltip>
               <template slot-scope="{ row }">
                 <div class="item-main">{{ row.sourceModule || '--' }}</div>
                 <div class="item-sub">{{ row.sceneCode || '--' }}</div>
               </template>
             </el-table-column>
-            <el-table-column label="trace/session" min-width="210" show-overflow-tooltip>
+            <el-table-column label="trace/session" min-width="116" show-overflow-tooltip>
               <template slot-scope="{ row }">
                 <div class="item-main"><code-tag :value="row.traceId" /></div>
                 <div class="item-sub">{{ row.consultationId || row.sessionId || '--' }}</div>
               </template>
             </el-table-column>
-            <el-table-column label="版本" min-width="190" show-overflow-tooltip>
+            <el-table-column label="版本" min-width="84" show-overflow-tooltip>
               <template slot-scope="{ row }">
                 <div class="item-main">{{ row.modelVersion || '--' }}</div>
                 <div class="item-sub">{{ row.promptVersion || row.templateVersion || '--' }}</div>
               </template>
             </el-table-column>
-            <el-table-column label="事件时间" width="168">
+            <el-table-column label="事件时间" width="162">
               <template slot-scope="{ row }">{{ formatDateTime(row.eventTime) }}</template>
             </el-table-column>
           </el-table>
@@ -557,7 +555,8 @@ export default {
 }
 
 .recommendation-preference-table-header {
-  margin: 6px 0 14px;
+  justify-content: flex-end;
+  margin: 0 0 10px;
 }
 
 .item-main {
@@ -583,8 +582,8 @@ export default {
 .flag-row {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-width: max-content;
+  gap: 4px;
+  flex-wrap: wrap;
 }
 
 .score-text {

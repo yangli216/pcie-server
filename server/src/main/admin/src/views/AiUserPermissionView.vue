@@ -60,7 +60,7 @@
         <el-select v-model="filters.departmentId" clearable filterable aria-label="科室" placeholder="全部科室" class="department-select">
           <el-option v-for="department in departments" :key="department.id" :label="department.name" :value="department.id" />
         </el-select>
-        <el-select v-model="filters.active" clearable aria-label="BBP 人员状态" placeholder="BBP状态" class="status-select">
+        <el-select v-model="filters.active" clearable aria-label="BBP 人员状态" placeholder="BBP 状态" class="status-select">
           <el-option label="启用" :value="true" />
           <el-option label="停用" :value="false" />
         </el-select>
@@ -68,7 +68,7 @@
         <el-button @click="reset">重置</el-button>
       </div>
       <el-tag size="small" :type="permissionModeType">
-        人员来自 BBP · 权限由 PCIE 管理 · {{ permissionModeLabel }}
+        {{ permissionModeLabel }}
       </el-tag>
     </section>
 
@@ -121,7 +121,7 @@
             {{ [row.personTypeText || row.personType, row.titleTypeText || row.titleType].filter(Boolean).join(' / ') || '--' }}
           </template>
         </el-table-column>
-        <el-table-column label="BBP状态" width="100">
+        <el-table-column label="BBP 状态" width="100">
           <template slot-scope="{ row }">
             <status-pill
               :tone="row.active === true ? 'success' : (row.active === false ? 'muted' : 'warning')"
@@ -129,7 +129,7 @@
             />
           </template>
         </el-table-column>
-        <el-table-column label="AI权限" width="110">
+        <el-table-column label="PCIE 授权" width="110">
           <template slot-scope="{ row }">
             <status-pill :tone="row.configured ? 'success' : 'muted'" :label="row.configured ? '已授权' : '未授权'" />
           </template>
@@ -154,7 +154,6 @@
           </template>
         </el-table-column>
       </el-table>
-      <p class="permission-scroll-hint">表格可左右滑动查看完整人员信息和操作。</p>
 
       <div class="page-footer">
         <el-pagination
@@ -544,22 +543,9 @@ export default {
   flex: 1;
 }
 
-.permission-scroll-hint {
-  display: none;
-  margin: 8px 16px 0;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-}
-
 @media (max-width: 1200px) {
   .permission-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 900px) {
-  .permission-scroll-hint {
-    display: block;
   }
 }
 

@@ -9,11 +9,6 @@
             <p>Primary Care Intelligent Expert</p>
           </div>
         </div>
-        <div class="system-facts" aria-label="系统范围">
-          <span>区域配置</span>
-          <span>机构令牌</span>
-          <span>安全审计</span>
-        </div>
       </div>
 
       <div class="login-form-panel">
@@ -290,28 +285,6 @@ export default {
   font-family: var(--font-mono);
   font-size: 12px;
   overflow-wrap: anywhere;
-}
-
-.system-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.system-facts span {
-  display: inline-flex;
-  align-items: center;
-  line-height: 18px;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-}
-
-.system-facts span + span::before {
-  content: '';
-  width: 1px;
-  height: 12px;
-  background: #B9CCC7;
-  margin-right: 8px;
 }
 
 .login-form-panel {

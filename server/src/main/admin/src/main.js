@@ -5,6 +5,7 @@ import { installPageRecovery } from './utils/pageLoad'
 import { AdminPagination } from './components/ui'
 import './plugins/element'
 import './styles/global.css'
+import 'virtual:admin-icons.css'
 
 Vue.config.productionTip = false
 Vue.component('AdminPagination', AdminPagination)

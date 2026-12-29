@@ -55,7 +55,7 @@
       <main class="business-debug-main">
         <div v-if="!contextData" class="empty-workbench">
           <i class="el-icon-connection"></i>
-          <span>选择一条语音接诊记录后开始业务节点调试。</span>
+          <span>未选择语音接诊记录</span>
         </div>
 
         <template v-else>

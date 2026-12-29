@@ -91,13 +91,12 @@
               <el-form-item label="模型名称" prop="modelName">
                 <el-input v-model.trim="form.modelName" maxlength="128" placeholder="例如 gpt-4o-mini" />
               </el-form-item>
-              <el-form-item label="chatFast 模型名称">
-                <el-input v-model.trim="form.fastModelName" maxlength="128" placeholder="留空则回退主模型…" />
-                <p class="form-hint">仅区域化 `chatFast()` 使用；留空时服务端自动回退 `modelName`。</p>
+              <el-form-item label="快速模型名称">
+                <el-input v-model.trim="form.fastModelName" maxlength="128" placeholder="留空使用主模型" />
               </el-form-item>
               <el-form-item label="思考模式">
                 <el-switch v-model="form.enableThinking" />
-                <p class="form-hint">控制服务端代理主模型 / `chatFast` / 审查模型时是否向上游传 `enable_thinking`。</p>
+                <p class="form-hint">适用于主模型、快速模型和审查模型</p>
               </el-form-item>
             </div>
             <div class="test-connection-row">
@@ -112,7 +111,6 @@
 
           <section class="config-section">
             <h3>语音识别</h3>
-            <p class="config-section__summary">选择整段、分段准实时或 WebSocket 识别。分段模式停止后完整转写校正，WebSocket 连接异常时保留整段兜底。</p>
 
             <div class="form-grid">
               <el-form-item label="语音提供方">
@@ -124,11 +122,11 @@
                     :value="item.value"
                   />
                 </el-select>
-                <p class="form-hint">{{ speechProviderHint }}</p>
+                <p v-if="isFunAsrProvider" class="form-hint">整段转写需另配接口</p>
               </el-form-item>
               <el-form-item label="语音服务密钥">
                 <el-input v-model.trim="form.audioApiKey" show-password maxlength="1000" placeholder="留空则复用主模型接口密钥…" />
-                <p class="form-hint">{{ speechApiKeyHint }}</p>
+                <p v-if="isFunAsrProvider" class="form-hint">仅整段转写使用此密钥</p>
               </el-form-item>
             </div>
 
@@ -139,7 +137,7 @@
             />
             <div class="config-subsection">
               <div class="config-subsection__title">
-                <span>实时流式识别（优先）</span>
+                <span>实时识别</span>
                 <div class="config-subsection__actions">
                   <status-pill :tone="isRealtimeSpeechProvider ? 'success' : 'muted'" :label="isRealtimeSpeechProvider ? '已启用' : '未启用'" />
                   <el-button
@@ -159,7 +157,7 @@
                     :disabled="!isRealtimeSpeechProvider"
                     :placeholder="speechRealtimeUrlPlaceholder"
                   />
-                  <p class="form-hint">{{ speechRealtimeUrlHint }}</p>
+                  <p v-if="isRealtimeSpeechProvider" class="form-hint">{{ speechRealtimeUrlHint }}</p>
                 </el-form-item>
                 <el-form-item label="实时识别模型" prop="speechModel" :rules="speechModelRules">
                   <el-input
@@ -168,7 +166,7 @@
                     :disabled="!isRealtimeSpeechProvider"
                     :placeholder="speechModelPlaceholder"
                   />
-                  <p class="form-hint">{{ speechModelHint }}</p>
+                  <p v-if="isRealtimeSpeechProvider" class="form-hint">{{ speechModelHint }}</p>
                 </el-form-item>
               </div>
               <div
@@ -183,7 +181,7 @@
 
             <div class="config-subsection">
               <div class="config-subsection__title">
-                <span>整段录音转写<span v-if="isRealtimeSpeechProvider">（实时失败时兜底）</span></span>
+                <span>整段录音转写<span v-if="isRealtimeSpeechProvider">（实时识别失败时使用）</span></span>
                 <el-button
                   size="mini"
                   plain
@@ -262,7 +260,7 @@
                 </el-form-item>
                 <el-form-item label="检查项目审查开关">
                   <el-switch v-model="form.reviewerCheckExaminationEnabled" :disabled="!form.reviewerEnabled" />
-                  <p class="form-hint">关闭后桌面端不再触发 check_examination 独立审查，其他审查类型不受影响。</p>
+                  <p class="form-hint">关闭仅影响桌面端的检查项目审查</p>
                 </el-form-item>
                 <el-form-item label="审查接口密钥" class="form-span-2">
                   <el-input v-model.trim="form.reviewerApiKey" show-password maxlength="1000" :disabled="!form.reviewerEnabled" />
@@ -331,18 +329,15 @@ const FUNASR_SPEECH_PROVIDER = 'funasr-websocket'
 const SPEECH_PROVIDER_OPTIONS = [
   {
     value: DEFAULT_SPEECH_PROVIDER,
-    label: 'OpenAI 兼容接口',
-    description: '可选择录音结束后识别或分段准实时识别，复用同一文件转写模型，不需要 WebSocket。'
+    label: 'OpenAI 兼容接口'
   },
   {
     value: ALIYUN_SPEECH_PROVIDER,
-    label: '阿里云 DashScope',
-    description: '实时识别走 DashScope WebSocket，整段转写走兼容模式接口。'
+    label: '阿里云 DashScope'
   },
   {
     value: FUNASR_SPEECH_PROVIDER,
-    label: 'FunASR WebSocket',
-    description: '实时识别走自建 FunASR 2pass WebSocket，整段兜底需另外配置转写接口。'
+    label: 'FunASR WebSocket'
   }
 ]
 
@@ -458,21 +453,6 @@ export default {
     dialogTitle() {
       return this.dialogMode === 'create' ? '新增配置' : '编辑配置'
     },
-    speechProviderHint() {
-      const provider = normalizeSpeechProvider(this.form.speechProvider)
-      const option = SPEECH_PROVIDER_OPTIONS.find(item => item.value === provider)
-      return option ? option.description : ''
-    },
-    speechApiKeyHint() {
-      const provider = normalizeSpeechProvider(this.form.speechProvider)
-      if (provider === ALIYUN_SPEECH_PROVIDER) {
-        return '用于 DashScope 实时识别和整段转写；留空则复用主模型密钥。'
-      }
-      if (provider === FUNASR_SPEECH_PROVIDER) {
-        return '仅用于整段兜底转写；FunASR 实时连接不携带该密钥。'
-      }
-      return '用于整段录音转写；留空则复用主模型密钥。'
-    },
     isFunAsrProvider() {
       return normalizeSpeechProvider(this.form.speechProvider) === FUNASR_SPEECH_PROVIDER
     },
@@ -487,10 +467,10 @@ export default {
     },
     speechRealtimeUrlHint() {
       if (this.isFunAsrProvider) {
-        return '后台实际连接的 FunASR WebSocket 地址，必填。'
+        return '必填，使用 ws:// 或 wss://'
       }
       if (this.isRealtimeSpeechProvider) {
-        return '中国内地留空即可，默认 wss://dashscope.aliyuncs.com/api-ws/v1/inference；国际站需填写 intl 地址。'
+        return '内地默认 wss://dashscope.aliyuncs.com/api-ws/v1/inference，国际站需填 intl 地址'
       }
       return '选择 DashScope 或 FunASR 后可配置实时识别。'
     },
@@ -528,10 +508,10 @@ export default {
     speechModelHint() {
       const provider = normalizeSpeechProvider(this.form.speechProvider)
       if (provider === ALIYUN_SPEECH_PROVIDER) {
-        return '推荐 qwen-audio-3.0-asr-flash-streaming，走 DashScope run-task WebSocket；不要填到批量转写模型。'
+        return '仅支持 DashScope run-task 协议'
       }
       if (provider === FUNASR_SPEECH_PROVIDER) {
-        return '用于配置识别和日志展示；实际模型由 FunASR 服务部署决定。'
+        return '仅作标识，实际模型由 FunASR 服务决定'
       }
       return '当前提供方不启用实时识别。'
     },
@@ -543,18 +523,16 @@ export default {
     batchSpeechUrlHint() {
       const provider = normalizeSpeechProvider(this.form.speechProvider)
       if (provider === ALIYUN_SPEECH_PROVIDER) {
-        return 'DashScope 兼容模式 Base URL，后台调用 /chat/completions。'
+        return 'DashScope 兼容模式地址'
       }
-      return 'OpenAI 兼容 Base URL，后台调用 /audio/transcriptions。'
+      return 'OpenAI 兼容接口地址'
     },
     audioModelHint() {
       const provider = normalizeSpeechProvider(this.form.speechProvider)
       if (provider === ALIYUN_SPEECH_PROVIDER) {
-        return '用于整段录音转写和实时失败兜底；默认 qwen3-asr-flash。不能填写带 -streaming 的实时模型。'
+        return '默认 qwen3-asr-flash，不支持 -streaming 实时模型'
       }
-      return this.isRealtimeSpeechProvider
-        ? '用于整段录音转写和实时失败兜底；默认 whisper-1。'
-        : '用于整段录音转写；默认 whisper-1。'
+      return '默认 whisper-1'
     },
     audioModelRules() {
       return [{
@@ -928,9 +906,7 @@ export default {
 
 <style scoped>
 .config-dialog__body {
-  max-height: 70vh;
-  overflow-y: auto;
-  padding-right: 6px;
+  min-width: 0;
 }
 
 .config-section {
@@ -942,13 +918,6 @@ export default {
   font-size: 13px;
   font-weight: 500;
   color: #2C2C2A;
-}
-
-.config-section__summary {
-  margin: -4px 0 16px;
-  color: #5F636B;
-  font-size: 12px;
-  line-height: 1.6;
 }
 
 .config-subsection {

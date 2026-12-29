@@ -66,7 +66,7 @@
         <div class="symptom-sidebar__header">
           <div>
             <div class="section-title">症状列表</div>
-            <div class="muted-text">共 {{ pagination.total }} 条，当前模式 {{ medicalModeLabel(filters.medicalMode) }}</div>
+            <div class="muted-text">{{ medicalModeLabel(filters.medicalMode) }} · {{ pagination.total }} 条</div>
           </div>
         </div>
         <div class="symptom-list">
@@ -85,7 +85,7 @@
               <span class="inline-tag">{{ resolveScope(item) }}</span>
             </div>
           </button>
-          <div v-if="!records.length" class="empty-state">当前筛选条件下暂无症状模板</div>
+          <div v-if="!records.length" class="empty-state">无匹配的症状模板</div>
         </div>
         <div class="symptom-sidebar__pagination">
           <AdminPagination
@@ -162,7 +162,7 @@
                   <div class="token-editor">
                     <span v-for="(item, index) in editingRecord.bodyParts" :key="item + index" class="token-chip">
                       {{ item }}
-                      <button type="button" class="token-chip__remove" @click="editingRecord.bodyParts.splice(index, 1)">×</button>
+                      <button type="button" class="token-chip__remove" :aria-label="`移除${item}`" @click="editingRecord.bodyParts.splice(index, 1)"><i class="el-icon-close" aria-hidden="true" /></button>
                     </span>
                     <input
                       v-model.trim="newBodyPart"
@@ -212,7 +212,6 @@
                   <el-button size="mini" @click="addSection">新增分组</el-button>
                 </div>
               </div>
-              <div class="muted-text section-desc">保留 desktop disease editor 的“分组 + 字段”结构，客户端会直接消费这里生成的配置。</div>
 
               <div v-for="(section, sectionIndex) in editingRecord.config.sections" :key="section.id || sectionIndex" class="section-card">
                 <div class="section-card__header">
@@ -274,7 +273,7 @@
                       <div class="token-editor">
                         <span v-for="(item, index) in getOptionList(field)" :key="item + index" class="token-chip">
                           {{ item }}
-                          <button type="button" class="token-chip__remove" @click="removeOption(field, index)">×</button>
+                          <button type="button" class="token-chip__remove" :aria-label="`移除${item}`" @click="removeOption(field, index)"><i class="el-icon-close" aria-hidden="true" /></button>
                         </span>
                         <input
                           v-model.trim="field.__newOption"
@@ -298,7 +297,7 @@
                       <div class="token-editor">
                         <span v-for="(item, index) in ensureArray(field.props, 'labels')" :key="item + index" class="token-chip">
                           {{ item }}
-                          <button type="button" class="token-chip__remove" @click="field.props.labels.splice(index, 1)">×</button>
+                          <button type="button" class="token-chip__remove" :aria-label="`移除${item}`" @click="field.props.labels.splice(index, 1)"><i class="el-icon-close" aria-hidden="true" /></button>
                         </span>
                         <input
                           v-model.trim="field.__newLabel"
@@ -316,7 +315,7 @@
                           <el-input v-model.trim="pair[0]" placeholder="左侧选项" />
                           <span class="pair-sep">vs</span>
                           <el-input v-model.trim="pair[1]" placeholder="右侧选项" />
-                          <button type="button" class="icon-button danger" :aria-label="`删除第 ${pairIndex + 1} 组偏好配对`" @click="field.props.pairs.splice(pairIndex, 1)">×</button>
+                          <button type="button" class="icon-button danger" :aria-label="`删除第 ${pairIndex + 1} 组偏好配对`" @click="field.props.pairs.splice(pairIndex, 1)"><i class="el-icon-close" aria-hidden="true" /></button>
                         </div>
                         <el-button size="mini" @click="addPreferencePair(field)">新增配对</el-button>
                       </div>
@@ -336,7 +335,7 @@
                           <div class="mutual-group__items">
                             <span v-for="(item, index) in group" :key="item + index" class="token-chip">
                               {{ item }}
-                              <button type="button" class="token-chip__remove" :aria-label="`移除${item}`" @click="group.splice(index, 1)">×</button>
+                              <button type="button" class="token-chip__remove" :aria-label="`移除${item}`" @click="group.splice(index, 1)"><i class="el-icon-close" aria-hidden="true" /></button>
                             </span>
                             <select class="mutual-select" @change="addToMutualGroup(field, groupIndex, $event.target.value); $event.target.value = ''">
                               <option value="">添加到组…</option>
@@ -403,7 +402,7 @@
                       <div class="token-editor">
                         <span v-for="(item, index) in ignoreValues(field)" :key="item + index" class="token-chip">
                           {{ item }}
-                          <button type="button" class="token-chip__remove" @click="ignoreValues(field).splice(index, 1)">×</button>
+                          <button type="button" class="token-chip__remove" :aria-label="`移除${item}`" @click="ignoreValues(field).splice(index, 1)"><i class="el-icon-close" aria-hidden="true" /></button>
                         </span>
                         <select class="mutual-select" @change="addIgnoreValue(field, $event.target.value); $event.target.value = ''">
                           <option value="">选择要忽略的值…</option>
@@ -418,15 +417,13 @@
 
             <section class="editor-section" v-if="editingRecord.medicalMode === 'tcm'">
               <div class="section-title">中医扩展元数据</div>
-              <div class="muted-text section-desc">保留 `tcmMetadata` 原始结构，便于维护辨证分类、脏腑经络与可能证型。</div>
-              <el-input v-model="tcmMetadataText" type="textarea" :rows="12" placeholder="请输入合法配置，对应 tcmMetadata…" />
+              <el-input v-model="tcmMetadataText" type="textarea" :rows="12" placeholder="tcmMetadata（JSON）" />
             </section>
           </div>
         </div>
 
         <div v-else class="empty-editor">
-          <div class="section-title">请选择或新建一个症状模板</div>
-          
+          <div class="section-title">选择或新建症状模板</div>
         </div>
       </section>
     </div>
@@ -1612,7 +1609,6 @@ export default {
   color: #16324f;
 }
 
-.section-desc,
 .muted-text {
   margin-top: 6px;
   color: #7d8ca0;

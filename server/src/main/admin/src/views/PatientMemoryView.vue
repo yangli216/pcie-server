@@ -48,7 +48,7 @@
       </div>
 
       <el-table :data="records" size="small" class="admin-table" @row-dblclick="openDetail">
-        <el-table-column label="患者" min-width="210">
+        <el-table-column label="患者" min-width="164">
           <template slot-scope="{ row }">
             <div class="patient-main">
               <span class="patient-name">{{ row.patientName || '未知患者' }}</span>
@@ -57,34 +57,34 @@
             <code-tag :value="row.patientId" />
           </template>
         </el-table-column>
-        <el-table-column label="记忆质量" width="116">
+        <el-table-column label="记忆质量" width="104">
           <template slot-scope="{ row }">
             <status-pill :tone="qualityTone(row.qualityStatus)" :label="qualityLabel(row.qualityStatus)" />
           </template>
         </el-table-column>
-        <el-table-column label="临床事实" min-width="230">
+        <el-table-column label="临床事实" min-width="210">
           <template slot-scope="{ row }">
             <div class="fact-counts">
-              <span class="fact-count fact-count--allergy">过敏 {{ row.allergyCount || 0 }}</span>
+              <span class="fact-count" :class="{ 'fact-count--allergy': row.allergyCount > 0 }">过敏 {{ row.allergyCount || 0 }}</span>
               <span class="fact-count">诊断 {{ row.diagnosisCount || 0 }}</span>
               <span class="fact-count">用药 {{ row.medicationCount || 0 }}</span>
             </div>
             <div class="table-subtext">共 {{ row.factCount || 0 }} 条 · 冲突 {{ row.conflictCount || 0 }} 条</div>
           </template>
         </el-table-column>
-        <el-table-column label="机构范围" min-width="190" show-overflow-tooltip>
+        <el-table-column label="机构范围" min-width="155" show-overflow-tooltip>
           <template slot-scope="{ row }">
             <div>{{ displayOrg(row.idOrg) }}</div>
             <div class="table-subtext">HIS {{ row.idHisOrg || '--' }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="记忆版本" width="105">
+        <el-table-column label="记忆版本" width="96">
           <template slot-scope="{ row }"><code-tag :value="`v${row.memoryVersion || 0}`" tone="primary" /></template>
         </el-table-column>
         <el-table-column label="最近同步" width="168">
           <template slot-scope="{ row }">{{ formatDateTime(row.lastSyncTime) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="90" align="right">
+        <el-table-column label="操作" width="84" align="right">
           <template slot-scope="{ row }">
             <el-button type="text" size="small" @click="openDetail(row)">查看</el-button>
           </template>
@@ -93,13 +93,13 @@
     </section>
 
     <el-dialog
+      v-dialog-focus
       v-if="detailVisible"
       title="患者记忆详情"
       :visible.sync="detailVisible"
       width="1080px"
       top="4vh"
       destroy-on-close
-      @closed="closeDetail"
     >
       <div v-loading="detailLoading" class="memory-detail">
         <div v-if="detail.memory" class="memory-detail__summary">
@@ -210,6 +210,7 @@
     </el-dialog>
 
     <el-dialog
+      v-dialog-focus
       v-if="correctionVisible"
       title="纠正患者记忆事实"
       :visible.sync="correctionVisible"
@@ -219,10 +220,10 @@
     >
       <el-form ref="correctionForm" :model="correction" :rules="correctionRules" label-position="top">
         <el-form-item label="事实名称" prop="name">
-          <el-input v-model.trim="correction.name" placeholder="请输入医生可读的事实名称…" />
+          <el-input v-model.trim="correction.name" placeholder="事实名称" />
         </el-form-item>
         <el-form-item label="补充内容">
-          <el-input v-model.trim="correction.valueText" type="textarea" :rows="2" placeholder="可补充用法、结果或说明…" />
+          <el-input v-model.trim="correction.valueText" type="textarea" :rows="2" placeholder="用法、结果或说明" />
         </el-form-item>
         <div class="correction-grid">
           <el-form-item label="事实状态" prop="status">
@@ -243,7 +244,7 @@
           </el-form-item>
         </div>
         <el-form-item label="纠错原因" prop="correctionNote">
-          <el-input v-model.trim="correction.correctionNote" type="textarea" :rows="3" placeholder="说明依据和原因，保存后进入审计记录…" />
+          <el-input v-model.trim="correction.correctionNote" type="textarea" :rows="3" placeholder="纠错依据与原因将写入审计记录" />
         </el-form-item>
       </el-form>
       <span slot="footer">
@@ -255,6 +256,7 @@
 </template>
 
 <script>
+import dialogFocus from '../utils/dialogFocus'
 import { fetchOrgs } from '../api/reference'
 import {
   fetchPatientMemories,
@@ -289,11 +291,13 @@ const SOURCE_TYPES = {
 }
 
 export default {
+  directives: { dialogFocus },
   components: { AdminFilterBar, CodeTag, StatusPill },
   data() {
     return {
       loading: false,
       detailLoading: false,
+      detailRequest: 0,
       records: [],
       page: { current: 1, size: 10, total: 0 },
       query: { keyword: '', idOrg: '', qualityStatus: '' },
@@ -361,19 +365,23 @@ export default {
     },
     async openDetail(row) {
       if (!row || !row.memoryId) return
+      const request = ++this.detailRequest
+      this.clearDetail()
       this.detailVisible = true
       this.detailLoading = true
       this.detailTab = 'facts'
       try {
-        this.detail = await fetchPatientMemoryDetail(row.memoryId)
+        const detail = await fetchPatientMemoryDetail(row.memoryId)
+        if (request === this.detailRequest && this.detailVisible) this.detail = detail
       } catch (error) {
+        if (request !== this.detailRequest || !this.detailVisible) return
         this.$message.error((error && error.message) || '加载患者记忆详情失败')
         this.detailVisible = false
       } finally {
-        this.detailLoading = false
+        if (request === this.detailRequest) this.detailLoading = false
       }
     },
-    closeDetail() {
+    clearDetail() {
       this.detail = { memory: null, facts: [], observations: [], audits: [] }
     },
     openCorrection(row) {
@@ -539,6 +547,7 @@ export default {
 }
 
 .patient-main {
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 4px;
 }
@@ -564,14 +573,14 @@ export default {
 .fact-count {
   padding: 2px 7px;
   border-radius: 10px;
-  background: #eef6f4;
-  color: #0f766e;
-  font-size: 11px;
+  background: var(--background-color-base);
+  color: var(--color-text-regular);
+  font-size: 12px;
 }
 
 .fact-count--allergy {
-  background: #fef2f2;
-  color: #b91c1c;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
 }
 
 .memory-detail {
@@ -583,11 +592,9 @@ export default {
   align-items: flex-start;
   justify-content: space-between;
   gap: 20px;
-  margin-bottom: 18px;
-  padding: 16px 18px;
-  border: 0.5px solid var(--border-color-base);
-  border-radius: 8px;
-  background: #f8fafc;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 .memory-detail__patient {
@@ -606,6 +613,7 @@ export default {
 .memory-detail__identity,
 .memory-detail__status,
 .fact-status-row {
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -621,7 +629,7 @@ export default {
 }
 
 .danger-action {
-  color: #dc2626;
+  color: var(--color-danger);
 }
 
 .correction-grid {

@@ -79,10 +79,10 @@
     </div>
 
     <div class="chart-grid chart-grid--double">
-      <chart-panel title="功能调用量按HIS机构分布" subtitle="Top 10 医疗机构" :empty="isOrgDistributionEmpty">
+      <chart-panel title="HIS 机构调用量前 10 名" :empty="isOrgDistributionEmpty">
         <div ref="orgChartRef" class="chart-body"></div>
       </chart-panel>
-      <chart-panel title="功能调用量按区域分布" subtitle="各区县占比情况" :empty="isRegionDistributionEmpty">
+      <chart-panel title="各区县功能调用占比" :empty="isRegionDistributionEmpty">
         <div ref="regionChartRef" class="chart-body"></div>
         <div class="pie-legend">
           <span
@@ -98,10 +98,10 @@
     </div>
 
     <div class="chart-grid chart-grid--double">
-      <chart-panel title="问诊量按HIS机构分布" subtitle="Top 10 医疗机构" :empty="isConsultationOrgDistributionEmpty">
+      <chart-panel title="HIS 机构问诊量前 10 名" :empty="isConsultationOrgDistributionEmpty">
         <div ref="consultationOrgChartRef" class="chart-body"></div>
       </chart-panel>
-      <chart-panel title="问诊量按区域分布" subtitle="各区县占比情况" :empty="isConsultationRegionDistributionEmpty">
+      <chart-panel title="各区县问诊占比" :empty="isConsultationRegionDistributionEmpty">
         <div ref="consultationRegionChartRef" class="chart-body"></div>
         <div class="pie-legend">
           <span
@@ -136,12 +136,12 @@ const TIME_RANGES = [
 ]
 
 const CARD_DEFS = [
-  { key: 'aiServiceTotal', label: '功能调用总量', desc: '用户实际调用辅诊功能的次数之和' },
+  { key: 'aiServiceTotal', label: '功能调用总量' },
   { key: 'avgDailyAiService', label: '日均功能调用量', desc: '功能调用总量 ÷ 所选时间段的天数' },
-  { key: 'aiAdoptionRate', label: 'AI诊断建议采纳率', desc: '医生采纳AI推荐诊断的次数占比', isPct: true },
-  { key: 'diagnosisMatchRate', label: '诊断符合率', desc: '医生确认诊断与AI推荐完全一致的病例占比', isPct: true },
+  { key: 'aiAdoptionRate', label: 'AI 诊断建议采纳率', desc: '医生采纳 AI 推荐诊断的次数占比', isPct: true },
+  { key: 'diagnosisMatchRate', label: '诊断符合率', desc: '医生确认诊断与 AI 推荐完全一致的病例占比', isPct: true },
   { key: 'activeDoctorCount', label: '活跃医生数', desc: '进行问诊操作的医生' },
-  { key: 'consultationTotal', label: '问诊总数', desc: '问诊记录总数' }
+  { key: 'consultationTotal', label: '问诊总数' }
 ]
 
 const COLORS = ['#087D60', '#3875B2', '#C18732', '#7967A9', '#C65650', '#B35489']
@@ -618,7 +618,7 @@ export default {
             style: {
               text: totalLabel,
               textAlign: 'center',
-              fill: '#94A3B8',
+              fill: '#576B73',
               fontSize: 12
             }
           }
@@ -658,7 +658,7 @@ export default {
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  color: #64748B;
+  color: var(--color-text-secondary);
 }
 
 .legend-dot {
@@ -668,7 +668,13 @@ export default {
   display: inline-block;
 }
 
-@media (max-width: 1280px) {
+@media (min-width: 1280px) and (max-height: 800px) {
+  .analytics-page {
+    --chart-height: 280px;
+  }
+}
+
+@media (max-width: 1279px) {
   .analytics-metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

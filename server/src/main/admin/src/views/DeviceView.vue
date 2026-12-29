@@ -17,43 +17,43 @@
 
     <section class="page-section page-section--table">
       <el-table :data="records" v-loading="loading">
-        <el-table-column label="终端编码" min-width="140">
+        <el-table-column label="终端编码" min-width="120">
           <template slot-scope="{ row }"><code-tag :value="row.cdDevice" /></template>
         </el-table-column>
-        <el-table-column prop="naDevice" label="终端名称" min-width="160" />
-        <el-table-column label="用户姓名" min-width="110">
+        <el-table-column prop="naDevice" label="终端名称" min-width="120" />
+        <el-table-column label="用户姓名" min-width="84">
           <template slot-scope="{ row }">{{ row.naUser || '--' }}</template>
         </el-table-column>
-        <el-table-column prop="naOrg" label="所属机构" min-width="160" />
-        <el-table-column prop="naRegion" label="所属区域" min-width="140" />
-        <el-table-column label="状态" width="100">
+        <el-table-column prop="naOrg" label="所属机构" min-width="132" />
+        <el-table-column prop="naRegion" label="所属区域" min-width="100" />
+        <el-table-column label="状态" width="84">
           <template slot-scope="{ row }">
             <status-pill :tone="statusTone(statusMeta(row.sdStatus).type)" :label="statusMeta(row.sdStatus).label" />
           </template>
         </el-table-column>
-        <el-table-column label="访问令牌" min-width="160">
+        <el-table-column label="访问令牌" min-width="120">
           <template slot-scope="{ row }"><code-tag :value="row.deviceTokenMasked" /></template>
         </el-table-column>
-        <el-table-column label="客户端版本" width="120">
+        <el-table-column label="客户端版本" width="100">
           <template slot-scope="{ row }"><code-tag :value="row.clientVersion" /></template>
         </el-table-column>
-        <el-table-column label="注册 IP" min-width="130">
+        <el-table-column label="注册 IP" min-width="136">
           <template slot-scope="{ row }"><code-tag :value="row.registerIp" /></template>
         </el-table-column>
-        <el-table-column label="最近 IP" min-width="130">
+        <el-table-column label="最近 IP" min-width="136">
           <template slot-scope="{ row }"><code-tag :value="row.lastSeenIp" /></template>
         </el-table-column>
-        <el-table-column label="最后心跳" min-width="160">
+        <el-table-column label="最后心跳" min-width="168">
           <template slot-scope="{ row }">
             {{ formatDateTime(row.dtLastHeartbeat) }}
           </template>
         </el-table-column>
-        <el-table-column label="注册时间" min-width="160">
+        <el-table-column label="注册时间" min-width="168">
           <template slot-scope="{ row }">
             {{ formatDateTime(row.dtRegistered) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column label="操作" width="150" fixed="right">
           <template slot-scope="{ row }">
             <div class="table-actions">
               <table-action @click="openEdit(row)">编辑</table-action>

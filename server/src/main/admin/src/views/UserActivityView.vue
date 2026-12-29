@@ -75,16 +75,16 @@
 
     <section class="page-section page-section--table user-table-card">
       <el-table :data="userList" size="small" class="admin-table">
-        <el-table-column prop="naDoctor" label="医生姓名" min-width="120" />
-        <el-table-column prop="idDoctor" label="医生ID" min-width="140" />
-        <el-table-column prop="deviceCount" label="关联设备数" width="110" />
-        <el-table-column label="HIS机构" min-width="180">
+        <el-table-column prop="naDoctor" label="医生姓名" min-width="98" show-overflow-tooltip />
+        <el-table-column prop="idDoctor" label="医生 ID" min-width="94" show-overflow-tooltip />
+        <el-table-column prop="deviceCount" label="关联设备数" width="92" align="right" />
+        <el-table-column label="HIS 机构" min-width="138" show-overflow-tooltip>
           <template slot-scope="{ row }">
             {{ row.hisOrgName || row.hisOrgId || '-' }}
           </template>
         </el-table-column>
-        <el-table-column prop="naRegion" label="所属区域" min-width="100" />
-        <el-table-column label="活跃状态" width="100">
+        <el-table-column prop="naRegion" label="所属区域" min-width="88" show-overflow-tooltip />
+        <el-table-column label="活跃状态" width="90">
           <template slot-scope="{ row }">
             <status-pill
               :tone="row.activeStatus === 'active' ? 'success' : 'danger'"
@@ -92,9 +92,9 @@
             />
           </template>
         </el-table-column>
-        <el-table-column prop="consultationCount" label="问诊次数" width="100" />
-        <el-table-column prop="effectiveConsultationCount" label="有效问诊数" width="120" />
-        <el-table-column label="最后活跃时间" width="160">
+        <el-table-column prop="consultationCount" label="问诊次数" width="84" align="right" />
+        <el-table-column prop="effectiveConsultationCount" label="有效问诊数" width="96" align="right" />
+        <el-table-column label="最后活跃时间" width="174">
           <template slot-scope="{ row }">
             {{ row.lastActiveTime || '-' }}
           </template>
@@ -129,8 +129,8 @@ const TIME_RANGES = [
 ]
 
 const CARD_DEFS = [
-  { key: 'activeUsers', label: '活跃医生数', desc: '所选时段内有问诊记录的医生数', isAbs: true },
-  { key: 'inactiveUsers', label: '不活跃医生数', desc: '历史医生中所选时段无问诊记录的人数', isAbs: true },
+  { key: 'activeUsers', label: '活跃医生数', desc: '时段内有问诊记录的医生', isAbs: true },
+  { key: 'inactiveUsers', label: '不活跃医生数', desc: '时段内无问诊记录的历史医生', isAbs: true },
   { key: 'activityRate', label: '活跃率', desc: '活跃医生数 / 历史医生总数', isPct: true },
   { key: 'effectiveConsultationRate', label: '有效问诊率', desc: '有效问诊数 / 总问诊数', isPct: true }
 ]
@@ -370,7 +370,7 @@ export default {
   margin-top: 12px;
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 1279px) {
   .user-activity-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

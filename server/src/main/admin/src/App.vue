@@ -18,6 +18,7 @@
 
     <el-dialog
       v-if="passwordDialogVisible"
+      v-dialog-focus
       title="修改密码"
       :visible.sync="passwordDialogVisible"
       width="420px"
@@ -73,6 +74,7 @@
 import http from './api/http'
 import { visibleAdminMenu } from './router/navigation'
 import AdminLayout from './components/layout/AdminLayout.vue'
+import dialogFocus from './utils/dialogFocus'
 import {
   AUTH_CHANGE_EVENT,
   clearAdminAuth,
@@ -88,6 +90,7 @@ import {
 } from './utils/access'
 
 export default {
+  directives: { dialogFocus },
   components: {
     AdminLayout
   },

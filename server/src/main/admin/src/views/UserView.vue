@@ -83,10 +83,10 @@
         <el-alert :title="accessLoadError" type="warning" show-icon :closable="false" />
       </div>
       <el-table :data="records" v-loading="loading" :empty-text="userEmptyText">
-      <el-table-column :label="bbpMode ? '人员编码' : '登录账号'" min-width="140">
+      <el-table-column :label="bbpMode ? '人员编码' : '登录账号'" min-width="116">
         <template slot-scope="{ row }"><code-tag :value="row.cdUser" /></template>
       </el-table-column>
-      <el-table-column prop="naUser" :label="bbpMode ? '人员姓名' : '用户姓名'" min-width="140" />
+      <el-table-column prop="naUser" :label="bbpMode ? '人员姓名' : '用户姓名'" min-width="116" />
       <el-table-column label="所属机构" min-width="160">
         <template slot-scope="{ row }">
           {{ row.naOrg || row.idOrg || '--' }}
@@ -100,7 +100,7 @@
           {{ [row.personTypeText || row.personType, row.titleTypeText || row.titleType].filter(Boolean).join(' / ') || '--' }}
         </template>
       </el-table-column>
-      <el-table-column v-if="!bbpMode" label="角色" min-width="220">
+      <el-table-column v-if="!bbpMode" label="角色" min-width="188">
         <template slot-scope="{ row }">
           <div class="role-tags">
             <el-tag v-for="role in resolveUserRoleLabels(row)" :key="role" size="mini" type="info">

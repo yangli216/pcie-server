@@ -47,19 +47,19 @@
     </div>
 
     <div class="chart-grid chart-grid--double">
-      <chart-panel title="拦截类型分布" subtitle="各类拦截占比" :empty="isTypeEmpty">
+      <chart-panel title="拦截类型分布" :empty="isTypeEmpty">
         <div ref="typeChartRef" class="chart-body"></div>
       </chart-panel>
-      <chart-panel title="高危 IP 排行" subtitle="拦截次数 Top 10" :empty="isIpEmpty">
+      <chart-panel title="高危 IP 排行" subtitle="按拦截次数取前 10 名" :empty="isIpEmpty">
         <div ref="ipChartRef" class="chart-body"></div>
       </chart-panel>
     </div>
 
     <div class="chart-grid chart-grid--double">
-      <chart-panel title="被攻击路径排行" subtitle="拦截次数 Top 10" :empty="isPathEmpty">
+      <chart-panel title="被攻击路径排行" subtitle="按拦截次数取前 10 名" :empty="isPathEmpty">
         <div ref="pathChartRef" class="chart-body"></div>
       </chart-panel>
-      <chart-panel title="异常设备排行" subtitle="拦截次数 Top 10" :empty="isDeviceEmpty">
+      <chart-panel title="异常设备排行" subtitle="按拦截次数取前 10 名" :empty="isDeviceEmpty">
         <div ref="deviceChartRef" class="chart-body"></div>
       </chart-panel>
     </div>
@@ -109,12 +109,12 @@ const TYPE_COLORS = {
 }
 
 const CARD_DEFS = [
-  { key: 'totalRejections', label: '拦截总数', desc: '所选时间段内拦截请求总数' },
+  { key: 'totalRejections', label: '拦截总数' },
   { key: 'authRejections', label: '认证拦截', desc: '令牌缺失或无效的拦截次数' },
   { key: 'sigRejections', label: '签名拦截', desc: '签名缺失或无效的拦截次数' },
-  { key: 'wsRejections', label: 'WebSocket拦截', desc: 'WebSocket握手拦截次数' },
-  { key: 'recent24h', label: '近24小时', desc: '最近24小时拦截次数' },
-  { key: 'recent1h', label: '近1小时', desc: '最近1小时拦截次数' }
+  { key: 'wsRejections', label: 'WebSocket 握手拦截' },
+  { key: 'recent24h', label: '近 24 小时拦截' },
+  { key: 'recent1h', label: '近 1 小时拦截' }
 ]
 
 const GROWTH_KEY_MAP = {

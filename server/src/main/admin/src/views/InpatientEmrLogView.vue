@@ -1,6 +1,6 @@
 <template>
   <div class="page-surface inpatient-log-page">
-    <div v-show="!detailOpen">
+    <div v-show="!detailOpen" class="page-surface">
       <admin-filter-bar>
         <div class="filter-row">
           <div class="filter-item">
@@ -29,18 +29,17 @@
         <template #actions><el-button size="small" icon="el-icon-download" :loading="exporting" :disabled="loading || !total" @click="exportCsv">导出 CSV</el-button></template>
       </admin-filter-bar>
       <section class="page-section page-section--table">
-        <div class="page-section__header"><div><h1 class="page-section__title">住院病历日志</h1><div class="inpatient-log-page__hint">每次生成独立留痕 · 共 {{ total }} 条</div></div></div>
         <el-alert v-if="listError" :title="listError" type="error" :closable="false" show-icon />
         <el-table v-loading="loading" :data="records" empty-text="暂无住院病历生成日志" aria-label="住院病历日志列表">
-          <el-table-column label="序号" width="60"><template slot-scope="{ $index }">{{ (current - 1) * size + $index + 1 }}</template></el-table-column>
-          <el-table-column label="机构" min-width="190" show-overflow-tooltip><template slot-scope="{ row }">{{ row.orgName || '未记录' }}</template></el-table-column>
-          <el-table-column label="医生" min-width="100"><template slot-scope="{ row }">{{ row.doctorName || '未记录' }}</template></el-table-column>
-          <el-table-column label="生成时间" width="170"><template slot-scope="{ row }">{{ formatDateTime(row.generationTime) }}</template></el-table-column>
-          <el-table-column label="病历书写时间" width="170"><template slot-scope="{ row }">{{ formatDateTime(row.recordTime) }}</template></el-table-column>
-          <el-table-column label="患者" min-width="130"><template slot-scope="{ row }"><div>{{ row.patientName || '未记录' }}</div><small class="inpatient-log-page__hint">{{ [row.patientGender, row.patientAge].filter(Boolean).join(' / ') }}</small></template></el-table-column>
-          <el-table-column prop="templateName" label="文书模板" min-width="160" show-overflow-tooltip />
-          <el-table-column label="处理结果" width="120"><template slot-scope="{ row }"><status-pill :tone="statusMeta(row.status).tone" :label="statusMeta(row.status).label" /></template></el-table-column>
-          <el-table-column label="操作" width="75" fixed="right"><template slot-scope="{ row }"><el-button type="text" size="small" @click="openDetail(row.idLog)">详情</el-button></template></el-table-column>
+          <el-table-column label="序号" width="56"><template slot-scope="{ $index }">{{ (current - 1) * size + $index + 1 }}</template></el-table-column>
+          <el-table-column label="机构" min-width="136" show-overflow-tooltip><template slot-scope="{ row }">{{ row.orgName || '未记录' }}</template></el-table-column>
+          <el-table-column label="医生" min-width="88" show-overflow-tooltip><template slot-scope="{ row }">{{ row.doctorName || '未记录' }}</template></el-table-column>
+          <el-table-column label="生成时间" width="160"><template slot-scope="{ row }">{{ formatDateTime(row.generationTime) }}</template></el-table-column>
+          <el-table-column label="病历书写时间" width="160"><template slot-scope="{ row }">{{ formatDateTime(row.recordTime) }}</template></el-table-column>
+          <el-table-column label="患者" min-width="96"><template slot-scope="{ row }"><div>{{ row.patientName || '未记录' }}</div><small class="inpatient-log-page__hint">{{ [row.patientGender, row.patientAge].filter(Boolean).join(' / ') }}</small></template></el-table-column>
+          <el-table-column prop="templateName" label="文书模板" min-width="112" show-overflow-tooltip />
+          <el-table-column label="处理结果" width="108"><template slot-scope="{ row }"><status-pill :tone="statusMeta(row.status).tone" :label="statusMeta(row.status).label" /></template></el-table-column>
+          <el-table-column label="操作" width="66" align="center" fixed="right"><template slot-scope="{ row }"><el-button class="log-detail-action" type="text" size="small" @click="openDetail(row.idLog)">详情</el-button></template></el-table-column>
         </el-table>
         <div class="page-footer"><admin-pagination :current.sync="current" :size.sync="size" :total="total" @change="loadData" /></div>
       </section>
@@ -72,7 +71,7 @@
               <el-tab-pane label="最终稿" name="final" />
               <el-tab-pane :label="`修改对比（${changedFields.length}）`" name="changes" />
             </el-tabs>
-            <p v-if="contentTab === 'final' && !hasFinal" class="inpatient-log-page__hint">尚未形成最终稿</p>
+            <p v-if="contentTab === 'final' && !finalFields.length" class="inpatient-log-page__hint">尚未形成最终稿</p>
             <p v-else-if="contentTab === 'changes' && !changedFields.length" class="inpatient-log-page__hint">暂无字段变更</p>
             <section v-for="field in visibleFields" :key="field.id" class="inpatient-log-page__field">
               <h2>{{ field.section ? field.section + ' / ' : '' }}{{ field.name }} <small>{{ field.source === 'ai' ? 'AI生成' : 'HIS / 模板来源' }}</small></h2>
@@ -109,11 +108,16 @@ export default {
     detailOpen: false, detail: null, detailLoading: false, detailError: '', detailSequence: 0, contentTab: 'generated'
   } },
   computed: {
-    changedFields() { return (this.detail?.snapshot.fields || []).filter(field => field.finalValue !== null && field.generatedValue !== field.finalValue) },
-    hasFinal() { return (this.detail?.snapshot.fields || []).some(field => field.finalValue !== null) },
+    finalFields() {
+      // 空字符串表示医生清空了字段。未形成终稿时，服务端可能省略 finalValue。
+      return (this.detail?.snapshot.fields || []).filter(field => typeof field.finalValue === 'string')
+    },
+    changedFields() {
+      return this.finalFields.filter(field => field.generatedValue !== field.finalValue)
+    },
     visibleFields() {
       if (this.contentTab === 'changes') return this.changedFields
-      if (this.contentTab === 'final' && !this.hasFinal) return []
+      if (this.contentTab === 'final') return this.finalFields
       return this.detail?.snapshot.fields || []
     }
   },

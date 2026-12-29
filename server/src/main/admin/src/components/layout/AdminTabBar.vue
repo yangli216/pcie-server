@@ -1,24 +1,25 @@
 <template>
   <nav class="admin-tabbar" aria-label="已打开页面">
-    <router-link
+    <div
       v-for="tag in visitedTags"
       :key="tag.path"
-      :to="tag.path"
       class="admin-tabbar__item"
-      active-class="is-active"
+      :class="{ 'is-active': $route.path === tag.path }"
     >
-      <span class="admin-tabbar__dot" aria-hidden="true"></span>
-      <span class="admin-tabbar__title">{{ tag.title }}</span>
+      <router-link :to="tag.path" class="admin-tabbar__link">
+        <span class="admin-tabbar__dot" aria-hidden="true"></span>
+        <span class="admin-tabbar__title">{{ tag.title }}</span>
+      </router-link>
       <button
         v-if="!tag.pinned"
         type="button"
         class="admin-tabbar__close"
         :aria-label="`关闭${tag.title}`"
-        @click.prevent.stop="$emit('close-tag', tag.path)"
+        @click="closeTab(tag.path)"
       >
         <i class="el-icon-close" aria-hidden="true"></i>
       </button>
-    </router-link>
+    </div>
   </nav>
 </template>
 
@@ -29,6 +30,17 @@ export default {
     visitedTags: {
       type: Array,
       default: () => []
+    }
+  },
+  methods: {
+    closeTab(path) {
+      const index = this.visitedTags.findIndex(tag => tag.path === path)
+      this.$emit('close-tag', path)
+      this.$nextTick(() => {
+        const links = this.$el.querySelectorAll('.admin-tabbar__link')
+        const target = this.$el.querySelector('.is-active .admin-tabbar__link') || links[Math.max(0, index - 1)]
+        if (target) target.focus()
+      })
     }
   }
 }

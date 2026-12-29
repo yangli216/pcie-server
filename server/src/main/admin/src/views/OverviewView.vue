@@ -4,10 +4,6 @@
       <div class="overview-actions">
         <h2 class="section-title">平台资源</h2>
         <el-button type="primary" icon="el-icon-refresh" @click="loadData">刷新</el-button>
-        <router-link class="el-button el-button--default overview-link-button" to="/users">
-          <i class="el-icon-user" aria-hidden="true"></i>
-          <span>用户管理</span>
-        </router-link>
       </div>
       <div class="overview-grid" v-loading="loading">
         <metric-card
@@ -109,17 +105,6 @@ export default {
   margin-right: auto;
 }
 
-.overview-actions .overview-link-button {
-  margin-left: 0;
-}
-
-.overview-link-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  text-decoration: none;
-}
-
 .overview-summary {
   overflow: hidden;
 }
@@ -155,7 +140,7 @@ export default {
   border-radius: var(--radius-control);
   background: var(--background-color-base);
   color: var(--color-text-regular);
-  font-size: 13px;
+  font-size: var(--font-size-data);
   text-decoration: none;
 }
 
@@ -167,6 +152,46 @@ export default {
 .quick-link__arrow {
   color: var(--color-text-secondary);
   font-size: 12px;
+}
+
+@media (min-width: 1280px) {
+  .overview-page {
+    grid-template-columns: minmax(0, 1fr) clamp(240px, 22%, 340px);
+  }
+
+  .overview-summary {
+    display: grid;
+    grid-template-rows: auto 1fr;
+  }
+
+  .quick-panel {
+    padding: 0;
+    gap: 0;
+    grid-template-rows: 56px 1fr;
+  }
+
+  .quick-panel .section-title {
+    padding: 0 16px;
+    align-self: center;
+  }
+
+  .quick-links {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .quick-link {
+    height: auto;
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: 0;
+    border-top: 1px solid var(--border-color-light);
+    background: transparent;
+  }
+
+  .quick-link:hover {
+    background: var(--color-primary-soft);
+  }
 }
 
 @media (max-width: 960px) {
