@@ -75,6 +75,9 @@
 }
 .ipqc .el-tabs__active-bar { background: var(--color-primary); }
 .ipqc .el-tabs__item.is-active, .ipqc .el-tabs__item:hover { color: var(--color-primary); }
+.ipqc-pair { display: flex; flex-wrap: wrap; column-gap: 10px; }
+.ipqc-pair > span { min-width: 0; word-break: normal; overflow-wrap: anywhere; }
+.ipqc-pair > span + span { color: var(--color-text-regular); }
 .ipqc .ipqc-time .cell { font-size: 12px; padding-inline: 5px; white-space: nowrap; }
 .ipqc h3, .ipqc h4 { margin: 8px 0; font-weight: 600; }
 .ipqc h3 { font-size: 15px; }

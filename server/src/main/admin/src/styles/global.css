@@ -1027,8 +1027,8 @@ select:focus-visible,
   border-color: var(--color-primary-hover);
 }
 
-.el-button--default:hover,
-.el-button--default:focus {
+/* Element's message box also puts the default class on its primary button. */
+.el-button--default:where(:not(.el-button--primary)):is(:hover, :focus) {
   border-color: var(--color-primary);
   color: var(--color-primary);
 }

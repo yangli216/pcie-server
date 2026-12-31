@@ -18,7 +18,8 @@ export default {
   },
   computed: {
     title() {
-      return this.admissionId ? '本次住院的执行日志' : 'AI 住院病历质控日志'
+      if (!this.embedded) return 'AI 住院病历质控日志'
+      return this.admissionId ? '本次住院的质控记录' : '我的质控记录'
     }
   },
   watch: {
@@ -74,7 +75,7 @@ export default {
   <div v-else class="page-surface qc-log-page ipqc" :class="{ 'ipqc-embedded-logs': embedded }">
     <admin-filter-bar>
       <div class="qc-log-page__filters">
-        <el-button v-if="embedded" size="small" icon="el-icon-arrow-left" @click="$emit('close')">{{ admissionId ? '返回病历' : '返回工作台' }}</el-button>
+        <el-button v-if="embedded" size="small" icon="el-icon-arrow-left" @click="$emit('close')">{{ admissionId ? '返回病历' : '返回列表' }}</el-button>
         <div v-if="admissionId"><span class="filter-label">本次住院编号</span><code-tag :value="admissionId" /></div>
         <div v-else>
           <label for="ipqc-log-patient" class="filter-label">患者姓名 / 住院号</label>
@@ -97,13 +98,13 @@ export default {
         <h2 class="page-section__title">{{ title }}</h2>
         <strong v-if="simulated" class="ipqc-warn">模拟环境</strong>
       </div>
-      <p class="qc-log-page__hint">仅本人记录，按完成时间倒序。详情为执行时的结果。</p>
+      <p class="qc-log-page__hint">仅显示本人的质控记录，详情保留当时的结果。</p>
       <div v-if="error" role="alert">
         <el-alert type="error" :title="error" show-icon :closable="false" />
-        <el-button size="small" @click="load">重试</el-button>
+        <el-button size="small" @click="load">重新加载</el-button>
       </div>
       <el-table v-else v-loading="loading" :data="rows" row-key="executionId" aria-label="住院质控日志列表" @row-click="open"
-        :empty-text="error ? '日志加载失败，请刷新' : keyword || status ? '没有匹配的执行记录' : '暂无执行日志'">
+        :empty-text="error ? '质控记录加载失败' : keyword || status ? '没有匹配的质控记录' : '暂无质控记录'">
         <el-table-column label="开始时间 / 耗时" min-width="168">
           <template #default="{row}">{{ row.startedAt }}<br><span class="ipqc-muted">{{ row.durationMs }} ms</span></template>
         </el-table-column>
@@ -124,7 +125,7 @@ export default {
         </el-table-column>
         <el-table-column label="操作" width="100" align="center" fixed="right">
           <template #default="{row}">
-            <el-button type="text" size="small" @click.stop="open(row)">详情</el-button>
+            <el-button type="text" size="small" @click.stop="open(row)">查看详情</el-button>
           </template>
         </el-table-column>
       </el-table>

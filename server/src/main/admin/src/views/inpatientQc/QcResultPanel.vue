@@ -2,17 +2,17 @@
   <emr-qc-result-panel class="ipqc-results" :qc="view" :active-finding-key="activeKey" @locate="locateFinding">
     <template #unreviewed>
       <span v-if="row.record.separate">特殊住院，需另行核对评分标准。</span>
-      <span v-else-if="whole">本次住院尚无试评结果。</span>
+      <span v-else-if="whole">本次住院暂无质控结果。</span>
       <span v-else-if="!entry">本次住院暂无文书。</span>
       <span v-else-if="entry.doc.state === '佐证'">该文书仅供对照，不单独计分。</span>
       <span v-else-if="entry.doc.state === '未写'">暂无正文，无法质控。</span>
-      <span v-else-if="entry.tone === 'failed'">本份试评失败，请补评或查看执行日志。</span>
-      <span v-else>本份尚未质控。</span>
-      <div>整次住院 · 已覆盖 {{ row.reviewed }} 份</div>
+      <span v-else-if="entry.tone === 'failed'">当前文书质控失败，请查看质控记录。</span>
+      <span v-else>当前文书尚未质控。</span>
+      <div>本次住院已质控 {{ row.reviewed }} 份</div>
     </template>
     <template #score>
       <template v-if="whole">
-        <span>{{ discharged ? '整次试扣' : '过程试扣' }}</span><strong>{{ score.deductions }}</strong><span>分</span>
+        <span>{{ discharged ? '本次住院试扣' : '在院期间试扣' }}</span><strong>{{ score.deductions }}</strong><span>分</span>
       </template>
       <template v-else>
         <strong>{{ score.score == null ? '--' : score.score }}</strong><span>/ {{ score.maxScore }} 分</span>
@@ -26,15 +26,15 @@
     <template #metadata>
       <div>浙江省 2021 版 · 修订 {{ detail.revision }} · {{ row.record.stage }}</div>
       <div v-if="latest">最近操作 · {{ latest.operation }} · {{ latest.time }}</div>
-      <div>{{ row.status }} · 已覆盖 {{ row.reviewed }} 份<span v-if="row.draftCount"> · 草稿 {{ row.draftCount }} 份</span></div>
-      <div v-if="!whole">本份扣 {{ score.deductions }} 分</div>
+      <div>{{ row.status }} · 已评 {{ row.reviewed }} 份<span v-if="row.draftCount"> · 草稿 {{ row.draftCount }} 份</span></div>
+      <div v-if="!whole">当前文书扣 {{ score.deductions }} 分</div>
       <div v-if="score.timingDeduction">含时限 {{ score.timingDeduction }} 分</div>
-      <div v-if="score.vetoDeduction">含否决 {{ score.vetoDeduction }} 分，整次计一次</div>
+      <div v-if="score.vetoDeduction">含否决项扣分 {{ score.vetoDeduction }} 分，本次住院只扣一次</div>
     </template>
     <template #notice>
-      <span v-if="row.outdated" class="ipqc-warn">标准已更新，请整次重评。 </span>
+      <span v-if="row.outdated" class="ipqc-warn">评分标准已更新，请重新质控整份病历。 </span>
       <span v-if="score.untested">{{ score.untested }} 条未模拟。 </span>
-      <span v-if="score.confirmedVeto" class="ipqc-warn">已确认否决，仅在整次扣分。 </span>
+      <span v-if="score.confirmedVeto" class="ipqc-warn">否决项仅在住院汇总中扣分。 </span>
       仅作 AI 书写参考，不代表质控通过或医学审核通过。
     </template>
     <template #empty>
@@ -53,9 +53,9 @@
         <button type="button" @click="locateFinding({ finding })">
           {{ whole ? title(finding.evidence[0]) + ' · ' : '' }}定位原文
         </button>
-        <span v-if="finding.source.evidence.length > 1">同一事件 · 整次合并复核</span>
+        <span v-if="finding.source.evidence.length > 1">多处依据合并复核</span>
         <span class="ipqc-spacer" />
-        <button v-if="finding.source.decision" type="button" :disabled="running" @click="$emit('review', finding.source, 'restore')">恢复</button>
+        <button v-if="finding.source.decision" type="button" :disabled="running" @click="$emit('review', finding.source, 'restore')">{{ undoReviewLabel(finding.source) }}</button>
         <template v-else>
           <button type="button" :disabled="running" @click="$emit('review', finding.source, 'ignore')">忽略</button>
           <button v-if="finding.source.veto && discharged" type="button" :disabled="running" class="ipqc-warn"
@@ -89,7 +89,7 @@
         </div>
       </details>
       <details v-if="!whole && checks.length" class="review-list">
-        <summary>本份条款（{{ checks.length }} 条）</summary>
+        <summary>评分条款（{{ checks.length }} 条）</summary>
         <section v-for="p in score.projects" :key="p.id" class="project">
           <strong>{{ p.title }} · {{ projectScore(p) }}</strong>
           <div v-for="c in checks.filter(x => x.clause.startsWith(p.id + '.'))" :key="checkKey(c)" class="ipqc-check">
@@ -116,6 +116,7 @@
 <script>
 import EmrQcResultPanel from '../../components/emr-qc/EmrQcResultPanel.vue'
 import { CodeTag, StatusPill } from '../../components/ui'
+import { undoReviewLabel } from './inpatientActions'
 import { issueStatus, projectScore } from './inpatientResults'
 
 export default {
@@ -143,12 +144,13 @@ export default {
     titles() { return new Map(this.entries.map(item => [item.doc.id, item.title])) },
     emptyMessage() {
       if (this.score.pending) return '暂无已确认的书写问题，请查看待核实项。'
-      if (!this.whole && this.score.score == null) return '暂无可计分结论，请查看本份条款。'
+      if (!this.whole && this.score.score == null) return '暂无可计分结论，请查看评分条款。'
       if (this.score.untested) return '未发现可识别的书写问题，未模拟条款未参与判读。'
       return '本次分析未发现可识别的书写问题。'
     }
   },
   methods: {
+    undoReviewLabel,
     issueStatus,
     projectScore,
     title(c) { return this.titles.get(c.documentId) || '未找到文书' },

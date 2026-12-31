@@ -44,13 +44,13 @@ export default {
   <div class="page-surface emr-qc-page ipqc ipqc-log-detail">
     <section v-loading="loading" class="emr-qc-page__detail" aria-label="住院质控日志详情">
       <div class="emr-qc-page__bar">
-        <el-button ref="back" size="small" icon="el-icon-arrow-left" @click="$emit('close')">返回日志</el-button>
-        <h1>住院病历质控详情</h1>
-        <span class="ipqc-muted">{{ simulation ? '模拟环境 · ' : '' }}只读快照</span>
+        <el-button ref="back" size="small" icon="el-icon-arrow-left" @click="$emit('close')">返回列表</el-button>
+        <h1>质控记录详情</h1>
+        <span class="ipqc-muted">{{ simulation ? '模拟环境 · ' : '' }}质控时的结果 · 只读</span>
       </div>
       <div v-if="error" role="alert">
         <el-alert :title="error" type="error" show-icon :closable="false" />
-        <el-button type="text" @click="load">重新加载详情</el-button>
+        <el-button type="text" @click="load">重新加载</el-button>
       </div>
       <template v-if="detail">
         <div class="page-section page-section--padded emr-qc-page__meta">
@@ -63,7 +63,7 @@ export default {
         </div>
         <el-alert v-if="detail.reason" :type="row.status === '失败' ? 'error' : 'warning'" :title="detail.reason" show-icon :closable="false" />
         <div class="emr-qc-page__columns">
-          <chart-panel title="本次执行文书" class="emr-qc-page__panel">
+          <chart-panel title="本次质控的文书" class="emr-qc-page__panel">
             <span slot="actions" class="ipqc-muted">判读完成 {{ row.completed }} 份 · 失败 {{ row.failed }} 份</span>
             <div class="emr-qc-page__panel-body" tabindex="0" aria-label="执行文书与条款">
               <p v-if="!documents.length" class="ipqc-muted">未进入文书判读。</p>
@@ -94,16 +94,16 @@ export default {
               </section>
             </div>
           </chart-panel>
-          <chart-panel title="执行后整次结果" class="emr-qc-page__panel">
+          <chart-panel title="质控后的住院汇总" class="emr-qc-page__panel">
             <status-pill slot="actions" :tone="row.status === '成功' ? 'success' : row.status === '失败' ? 'danger' : 'warning'">{{ row.status }}</status-pill>
-            <div class="emr-qc-page__panel-body" tabindex="0" aria-label="执行后整次结果">
+            <div class="emr-qc-page__panel-body" tabindex="0" aria-label="质控后的住院汇总">
               <div v-if="result" class="snapshot">
                 <div class="ipqc-bar">
                   <span>试扣 <strong>{{ result.deductions }}</strong> 分</span>
                   <span>问题 <b>{{ result.unresolved }}</b></span>
                   <span>待核实 <b>{{ result.pending }}</b></span>
                 </div>
-                已覆盖 {{ result.reviewed }} 份<span v-if="result.untested"> · {{ result.untested }} 条次未模拟</span>
+                已质控 {{ result.reviewed }} 份<span v-if="result.untested"> · {{ result.untested }} 条次未模拟</span>
               </div>
               <p v-else class="ipqc-muted">本次未发布质控结果。</p>
               <p>浙江省 2021 版 · 修订 {{ row.revision }}</p>

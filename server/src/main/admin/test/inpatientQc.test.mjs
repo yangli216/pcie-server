@@ -321,8 +321,9 @@ test('same-title daily notes show their own scores and projects across switches,
   t.mock.method(api, 'analyze', async () => detail(16))
   t.mock.method(api, 'review', async () => detail(18))
   const vm = new Vue({ ...record, propsData: { id: 'stay' } })
-  vm.$confirm = async () => {}
-  vm.$prompt = async () => ({ value: '合成复核' })
+  const dialogs = []
+  vm.$confirm = async (...args) => { dialogs.push(args) }
+  vm.$prompt = async (...args) => { dialogs.push(args); return { value: '合成复核' } }
   await flush()
   assert.equal(vm.documentTitle(vm.doc), '日常病程记录 · 第 2 份')
   assert.equal(vm.selectedScore.score, 15)
@@ -339,9 +340,14 @@ test('same-title daily notes show their own scores and projects across switches,
   assert.equal(vm.checks[0].issue, undefined)
   await vm.choose(documents[1])
   await vm.analyze()
+  assert.equal(dialogs[0][1], '重新质控当前文书')
+  assert.match(dialogs[0][0], /日常病程记录 · 第 2 份/)
+  assert.match(dialogs[0][0], /撤销/)
+  assert.equal(dialogs[0][2].confirmButtonText, '重新质控')
   assert.deepEqual(api.analyze.mock.calls[0].arguments, ['stay', 'D2'])
   assert.equal(vm.selectedScore.score, 16)
   await vm.review(issue, 'ignore')
+  assert.equal(dialogs[1][2].confirmButtonText, '确认忽略')
   assert.equal(vm.selectedScore.score, 18)
   assert.equal(vm.scores.get('D1').score, 17)
   assert.equal(api.analyze.mock.callCount(), 1)
@@ -662,4 +668,60 @@ test('retrying a failed evidence read keeps the stay scope, switching views neve
   await flush()
   assert.equal(api.body.mock.callCount(), 3)
   vm.$destroy()
+})
+
+test('stay actions distinguish a new run, remaining documents and a full replacement using server flags', async () => {
+  const { stayAction, taskConfirmation } = await server.ssrLoadModule('/src/views/inpatientQc/inpatientActions.js')
+  const fresh = { reviewed: 0, draftCount: 1 }
+  const partial = { reviewed: 2, expected: 4, canResume: true }
+  const allEligibleReviewed = { ...partial, canResume: false }
+  assert.equal(stayAction(fresh).list, '开始质控')
+  assert.equal(stayAction(fresh).detail, '全部质控')
+  assert.match(taskConfirmation(1, { row: fresh }).message, /1 份草稿/)
+  assert.equal(stayAction(partial).title, '质控剩余文书')
+  assert.equal(stayAction(partial).detail, '继续质控')
+  assert.equal(stayAction(partial).list, '继续质控')
+  assert.match(taskConfirmation(1, { row: partial }).message, /已质控 2 份/)
+  // Missing documents count toward expected, but do not make a task resumable.
+  assert.equal(stayAction(allEligibleReviewed).title, '重新质控整份病历')
+  assert.equal(stayAction(allEligibleReviewed).list, '重新质控')
+  assert.equal(stayAction(allEligibleReviewed).detail, '全部重评')
+  const replacement = taskConfirmation(1, { row: { ...allEligibleReviewed, outdated: true } })
+  assert.match(replacement.message, /评分标准已更新.*撤销.*操作记录保留/)
+  assert.equal(replacement.confirmButtonText, '重新质控')
+})
+
+test('batch selection, retry and a single stay have distinct confirmations and cancel without starting a task', async t => {
+  t.mock.method(api, 'session', async () => ({ enabled: true }))
+  t.mock.method(api, 'list', async () => ({ records: [], total: 0 }))
+  t.mock.method(api, 'task', async () => null)
+  t.mock.method(api, 'start', async () => {})
+  const vm = new Vue(workbench)
+  await flush()
+  const prompts = []
+  vm.$confirm = async (message, title, options) => {
+    prompts.push({ title, message, action: options.confirmButtonText })
+    throw 'cancel'
+  }
+  await vm.start(['A'])
+  await vm.start(['A', 'B'], { retry: true })
+  await vm.start(['B'], { row: { canResume: true, reviewed: 3 } })
+  assert.deepEqual(prompts.map(p => p.action), ['批量质控', '开始重试', '继续质控'])
+  assert.match(prompts[0].message, /1 次住院/)
+  assert.match(prompts[1].message, /2 次住院/)
+  assert.equal(prompts[2].title, '质控剩余文书')
+  assert.equal(api.start.mock.callCount(), 0)
+  assert.equal(vm.starting, false)
+  vm.$destroy()
+})
+
+test('review actions name the decision, its scope and which decision restore will undo', async () => {
+  const { reviewPrompt, undoReviewLabel } = await server.ssrLoadModule('/src/views/inpatientQc/inpatientActions.js')
+  const issue = { veto: true, evidence: [{ documentId: 'A' }, { documentId: 'B' }] }
+  const confirm = reviewPrompt(issue, 'confirm')
+  assert.match(confirm.message, /只扣一次.*全部依据/)
+  assert.equal(confirm.confirmButtonText, '确认否决')
+  assert.equal(reviewPrompt(issue, 'ignore').confirmButtonText, '确认忽略')
+  assert.equal(undoReviewLabel({ ...issue, ignored: true, decision: { action: 'ignore' } }), '撤销忽略')
+  assert.equal(undoReviewLabel({ ...issue, confirmed: true, decision: { action: 'confirm' } }), '撤销否决')
 })

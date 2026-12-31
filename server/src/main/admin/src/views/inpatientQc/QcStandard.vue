@@ -1,14 +1,14 @@
 <template>
   <section v-loading="loading" class="page-surface">
     <div class="ipqc-bar">
-      <el-button size="small" icon="el-icon-arrow-left" @click="close">返回工作台</el-button>
+      <el-button size="small" icon="el-icon-arrow-left" @click="close">{{ fromRecord ? '返回病历' : '返回列表' }}</el-button>
       <strong>住院病历质量检查评分表</strong>
       <code-tag v-if="sheet" :value="'修订 ' + sheet.revision" />
       <span class="ipqc-muted">原表 19 项 · 65 组条款 · 本期 12 项涉及 53 分</span>
       <span class="ipqc-spacer" />
       <status-pill v-if="!canEdit">只读</status-pill>
-      <el-button v-if="dirty" size="small" @click="reset">撤销修改</el-button>
-      <el-button v-if="canEdit && item && item.included" type="primary" size="small" :disabled="!dirty || !how.trim()" @click="save">保存新版本</el-button>
+      <el-button v-if="dirty" size="small" @click="reset">放弃修改</el-button>
+      <el-button v-if="canEdit && item && item.included" type="primary" size="small" :disabled="!dirty || !how.trim()" @click="save">保存新版</el-button>
     </div>
     <el-alert v-if="error" type="error" :title="error" show-icon @close="error = ''" />
     <div v-if="item" class="page-section ipqc-grid ipqc-standard">
@@ -44,20 +44,20 @@
               <h4>核对要求</h4>
               <span v-if="dirty" class="ipqc-warn">未保存草稿</span>
               <span class="ipqc-spacer" />
-              <el-button v-if="canEdit" type="text" @click="defaults">恢复默认草稿</el-button>
+              <el-button v-if="canEdit" type="text" title="恢复默认核对要求，并清空机构补充" @click="defaults">恢复默认</el-button>
             </div>
             <el-input v-model="how" :readonly="!canEdit" type="textarea" aria-label="核对要求" :rows="4" maxlength="4000" show-word-limit @input="invalidate" />
-            <details><summary>产品默认要求</summary><p>{{ item.defaultHow }}</p></details>
+            <details><summary>默认核对要求</summary><p>{{ item.defaultHow }}</p></details>
             <h4>机构补充</h4>
             <el-input v-model="supplement" :readonly="!canEdit" type="textarea" :rows="3" maxlength="2000" show-word-limit
               aria-label="机构补充" placeholder="补充本机构记录位置和例外，不改变原表计分。请勿填写患者信息。" @input="invalidate" />
             <div class="ipqc-bar ipqc-space">
-              <el-button type="primary" size="small" :disabled="!how.trim()" @click="trial">预览提示词并试评</el-button>
-              <span class="ipqc-muted">{{ simulation ? '预设判读仅演示流程，修改文字会更新提示词，不改变模拟结论。' : '使用合成样例调用当前机构 AI，不读取患者病历，不保存结果。' }}</span>
+              <el-button type="primary" size="small" :disabled="!how.trim()" title="用示例病历试评" @click="trial">示例试评</el-button>
+              <span class="ipqc-muted">{{ simulation ? '模拟结果固定，修改要求后仅更新提示词。' : '使用本机构 AI，不读取患者病历，不保存试评结果。' }}</span>
             </div>
             <div v-if="preview" class="ipqc-note">
               <details><summary>{{ dirty ? '草稿提示词' : '当前生效提示词' }}</summary><div class="ipqc-prompt">{{ preview.prompt }}</div></details>
-              <details><summary>本次合成资料 · {{ preview.admissionId }}</summary>
+              <details><summary>示例病历 · {{ preview.admissionId }}</summary>
                 <div v-for="(body, name) in preview.documents" :key="name"><strong>{{ name }}</strong><p class="ipqc-pre">{{ body }}</p></div>
               </details>
               <h4>{{ simulation ? '模拟结果' : 'AI 试评结果' }} · {{ outcome }}</h4>
@@ -74,15 +74,15 @@
               <strong>{{ note[0] }}</strong><p>{{ note[1] }}</p><div class="ipqc-note">产品处理 · {{ note[2] }}</div>
             </section>
           </el-tab-pane>
-          <el-tab-pane label="原表影像" name="image">
+          <el-tab-pane label="评分表原图" name="image">
             <div ref="scan" class="ipqc-scan"><img v-if="imageUrl" ref="image" :src="imageUrl" alt="浙江省住院病历质量检查评分表 2021 版原图" @load="locate" /></div>
           </el-tab-pane>
-          <el-tab-pane label="项目历史" name="history">
+          <el-tab-pane label="修改记录" name="history">
             <p v-if="!changes.length" class="ipqc-muted">本机构尚未修改这个项目。</p>
             <section v-for="x in changes" :key="x.revision" class="ipqc-block">
               <div class="ipqc-bar">
                 <code-tag :value="'修订 ' + x.revision" /> {{ x.editedAt }} · {{ x.editor }}
-                <el-button v-if="canEdit" size="mini" @click="restore(x)">载入为草稿</el-button>
+                <el-button v-if="canEdit" size="mini" title="使用此版本作为草稿" @click="restore(x)">载入草稿</el-button>
               </div>
               <p class="ipqc-pre">{{ x.how }}</p>
               <div class="ipqc-note ipqc-pre">{{ x.supplement || '无机构补充' }}</div>
@@ -101,7 +101,7 @@ import { CodeTag, StatusPill } from '../../components/ui'
 export default {
   name: 'QcStandard',
   components: { CodeTag, StatusPill },
-  props: { canEdit: Boolean, simulation: Boolean },
+  props: { canEdit: Boolean, simulation: Boolean, fromRecord: Boolean },
   data() {
     return { sheet: null, id: '04', tab: 'source', loading: false, error: '', history: [],
       how: '', supplement: '', preview: null, imageUrl: '', disposed: false }
@@ -141,8 +141,11 @@ export default {
     draft() { return { itemId: this.id, baseRevision: this.sheet.revision, how: this.how, supplement: this.supplement } },
     async discard() {
       if (!this.dirty) return true
-      try { await this.$confirm('此项目有未保存修改，确定放弃？', '未保存草稿'); return true }
-      catch { return false }
+      try {
+        await this.$confirm('“' + this.item.title + '”有未保存的修改，离开后将丢失。', '放弃本次修改？',
+          { confirmButtonText: '放弃修改', cancelButtonText: '继续编辑' })
+        return true
+      } catch { return false }
     },
     async close() { if (await this.discard()) this.$emit('close') },
     async select(x) {
@@ -177,7 +180,8 @@ export default {
     },
     async save() {
       try {
-        await this.$confirm('将在当前机构保存“' + this.item.title + '”，下一次试评生效。原试评保留旧版。', '保存新版本')
+        await this.$confirm('“' + this.item.title + '”的新要求从本机构下次质控起生效，已有结果保留原版本。',
+          '保存为新版本', { confirmButtonText: '保存新版' })
         this.loading = true
         this.sheet = await api.save(this.draft())
         this.reset()

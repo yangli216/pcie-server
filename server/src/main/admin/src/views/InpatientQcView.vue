@@ -6,13 +6,13 @@
       <el-alert v-if="error" type="error" :title="error" show-icon @close="error = ''" />
       <template v-if="session && session.enabled">
         <qc-task-progress v-if="task" :task="task" :visible.sync="taskDialogVisible" :loading="polling"
-          :failed-to-load="pollFailed" :running="running" @refresh="poll" @retry="start(failures)" />
+          :failed-to-load="pollFailed" :running="running" @refresh="poll" @retry="start(failures, { retry: true })" />
         <qc-standard v-if="standardOpen" class="ipqc-standards" :simulation="session.simulation"
-          :can-edit="session.canEdit" @close="closeStandard" />
+          :can-edit="session.canEdit" :from-record="!!selectedId" @close="closeStandard" />
         <qc-record v-else-if="selectedId" :id="selectedId" :refresh="generation" :running="running"
-          :simulation="session.simulation" @close="closeDetail" @start="start([selectedId])" @logs="logsOpen = true"
+          :simulation="session.simulation" @close="closeDetail" @start="start([selectedId], { row: $event })" @logs="logsOpen = true"
           @standard="standardOpen = true">
-          <button v-if="task" type="button" class="emr-qc-page__task-summary" @click="taskDialogVisible = true">
+          <button v-if="task" type="button" class="emr-qc-page__task-summary" title="查看质控进度" @click="taskDialogVisible = true">
             {{ taskSummary }} <i class="el-icon-arrow-right" aria-hidden="true" />
           </button>
         </qc-record>
@@ -45,13 +45,13 @@
             <div class="page-section__header">
               <h2 class="page-section__title" :title="session.orgName">住院病历质控</h2>
               <div class="page-section__meta">
-                <button v-if="task" type="button" class="emr-qc-page__task-summary" @click="taskDialogVisible = true">
+                <button v-if="task" type="button" class="emr-qc-page__task-summary" title="查看质控进度" @click="taskDialogVisible = true">
                   {{ taskSummary }} <i class="el-icon-arrow-right" aria-hidden="true" />
                 </button>
                 <strong v-if="session.simulation" class="ipqc-warn">模拟环境</strong>
-                <el-button size="small" icon="el-icon-tickets" @click="logsOpen = true">执行日志</el-button>
+                <el-button size="small" icon="el-icon-tickets" title="我的质控记录" @click="logsOpen = true">质控记录</el-button>
                 <el-button size="small" icon="el-icon-notebook-2" @click="standardOpen = true">评分标准</el-button>
-                <el-button size="small" icon="el-icon-magic-stick" :loading="starting" title="仅已出院记录可批量质控，最多 50 次住院"
+                <el-button size="small" icon="el-icon-magic-stick" :loading="starting" title="仅限已出院患者，每次最多选择 50 次住院"
                   :disabled="!selected.length || selected.length > 50 || running || loading" @click="start(selected)">
                   批量质控{{ selected.length ? '（' + selected.length + '）' : '' }}
                 </el-button>
@@ -61,38 +61,48 @@
               <el-table v-loading="loading" height="100%" :data="rows" aria-label="住院病历质控列表"
                 empty-text="当前条件下没有住院病历" @selection-change="select">
                 <el-table-column type="selection" width="44" :selectable="selectable" />
-                <el-table-column label="患者 / 住院号" min-width="154" show-overflow-tooltip>
-                  <template #default="{row}">{{ [row.record.name, row.record.inpatientNo].filter(Boolean).join(' / ') || '未记录' }}</template>
+                <el-table-column label="患者 / 住院号" min-width="146">
+                  <template #default="{row}">
+                    <div class="ipqc-pair">
+                      <span>{{ row.record.name || '姓名未记录' }}</span>
+                      <span v-if="row.record.inpatientNo">{{ row.record.inpatientNo }}</span>
+                    </div>
+                  </template>
                 </el-table-column>
-                <el-table-column :label="session.simulation ? '科室 / 医生' : '科室 ID'" min-width="110" show-overflow-tooltip>
-                  <template #default="{row}">{{ [row.record.department, row.record.doctor].filter(Boolean).join(' / ') || '未记录' }}</template>
+                <el-table-column :label="session.simulation ? '科室 / 医生' : '科室 ID'" min-width="104">
+                  <template #default="{row}">
+                    <div class="ipqc-pair">
+                      <span>{{ row.record.department || '未记录' }}</span>
+                      <span v-if="row.record.doctor">{{ row.record.doctor }}</span>
+                    </div>
+                  </template>
                 </el-table-column>
-                <el-table-column label="住院状态" width="86">
+                <el-table-column label="住院状态" width="82">
                   <template #default="{row}"><status-pill :tone="row.record.stage === '已出院' ? 'success' : 'muted'" :label="row.record.stage" /></template>
                 </el-table-column>
                 <el-table-column label="入院时间" min-width="122" class-name="ipqc-time" prop="record.admitted" show-overflow-tooltip />
                 <el-table-column label="出院时间" min-width="122" class-name="ipqc-time" show-overflow-tooltip>
                   <template #default="{row}">{{ row.record.discharged || (row.record.stage === '已出院' ? '时间未提供' : '--') }}</template>
                 </el-table-column>
-                <el-table-column label="质控状态" min-width="104">
+                <el-table-column label="质控状态" min-width="90">
                   <template #default="{row}">
                     <status-pill :tone="row.status === '已质控' ? 'success' : row.reviewed ? 'warning' : 'muted'" :label="row.status" />
                     <div v-if="row.draftCount" class="ipqc-warn">{{ row.draftCount }} 份草稿</div>
                     <div v-if="row.outdated" class="ipqc-warn">评分标准已更新</div>
                   </template>
                 </el-table-column>
-                <el-table-column label="已覆盖" width="82" align="center">
+                <el-table-column label="已评文书" width="76" align="center">
                   <template #default="{row}">{{ row.reviewed }} 份</template>
                 </el-table-column>
-                <el-table-column label="问题" width="56">
+                <el-table-column label="问题" width="52">
                   <template #default="{row}">{{ row.reviewed ? row.issues : '--' }}</template>
                 </el-table-column>
-                <el-table-column label="操作" width="134" fixed="right">
+                <el-table-column label="操作" width="148" fixed="right">
                   <template #default="{row}">
                     <span class="emr-qc-page__row-actions">
-                      <el-button type="text" size="small" @click="selectedId = row.record.admissionId">查看</el-button>
-                      <el-button type="text" size="small" :disabled="running || !row.canAnalyze"
-                        @click="start([row.record.admissionId])">{{ row.canResume ? '补评文书' : row.reviewed ? '重新质控' : '整次质控' }}</el-button>
+                      <el-button type="text" size="small" @click="selectedId = row.record.admissionId">查看病历</el-button>
+                      <el-button type="text" size="small" :title="stayAction(row).title" :disabled="running || !row.canAnalyze"
+                        @click="start([row.record.admissionId], { row })">{{ stayAction(row).list }}</el-button>
                     </span>
                   </template>
                 </el-table-column>
@@ -111,6 +121,7 @@ import api from '../api/inpatientQc'
 import { AdminFilterBar, AdminPagination, StatusPill, TimeRangeFilter } from '../components/ui'
 import { assistantLogDateRange } from '../utils/assistantLogDates'
 import { oneYearAfter, qcTimeOptions } from '../utils/emrQcDateRange'
+import { stayAction, taskConfirmation } from './inpatientQc/inpatientActions'
 import QcTaskProgress from './inpatientQc/QcTaskProgress.vue'
 import QcExecutionLogs from './inpatientQc/QcExecutionLogs.vue'
 import QcRecord from './inpatientQc/QcRecord.vue'
@@ -146,7 +157,7 @@ export default {
     },
     taskSummary() {
       const { finished, total } = this.task
-      return '批量质控 · ' + this.taskLabel + ' ' + finished + '/' + total +
+      return this.taskLabel + ' ' + finished + '/' + total +
         (this.failures.length ? ' · 需重试 ' + this.failures.length : '')
     },
     failures() { return Object.keys((this.task && this.task.failed) || {}) }
@@ -196,11 +207,13 @@ export default {
       } catch (e) { if (seq === this.sequence) { this.error = e.message; this.rows = []; this.total = 0 } }
       finally { if (seq === this.sequence) this.loading = false }
     },
-    async start(ids) {
+    stayAction,
+    async start(ids, { row, retry } = {}) {
       if (this.running || this.disposed) return
       this.starting = true
       try {
-        await this.$confirm('将按当前标准试评 ' + ids.length + ' 次住院，同版有待评文书时仅补评，其余整次重评并重置复核决定。操作记录保留。', '整次质控', { confirmButtonText: '开始质控' })
+        const { title, message, confirmButtonText } = taskConfirmation(ids.length, { row, retry })
+        await this.$confirm(message, title, { confirmButtonText })
         if (this.disposed || (this.task && this.task.running)) return
         this.task = await api.start(ids)
         if (this.disposed) return

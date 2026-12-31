@@ -11,13 +11,14 @@
       <strong v-if="simulation" class="ipqc-warn">模拟环境</strong>
       <div class="emr-qc-page__bar-actions">
         <slot />
-        <el-button size="small" icon="el-icon-tickets" @click="$emit('logs')">执行日志</el-button>
+        <el-button size="small" icon="el-icon-tickets" @click="$emit('logs')">质控记录</el-button>
         <el-button size="small" icon="el-icon-notebook-2" @click="$emit('standard')">评分标准</el-button>
         <el-button v-if="canAnalyze" size="small" icon="el-icon-document-checked"
-          :disabled="running || busy || detail.row.outdated" @click="analyze">{{ reviewed ? '单份重新质控' : '单份质控' }}</el-button>
-        <el-button size="small" type="primary" icon="el-icon-magic-stick"
-          :disabled="!detail || running || busy || !detail.row.canAnalyze" @click="$emit('start')">
-          {{ detail && detail.row.canResume ? '补评待评文书' : result ? '整次重新质控' : '整次质控' }}
+          :title="(reviewed ? '重新质控' : '质控') + '《' + currentEntry.title + '》'"
+          :disabled="running || busy || detail.row.outdated" @click="analyze">{{ reviewed ? '单份重评' : '单份质控' }}</el-button>
+        <el-button size="small" type="primary" icon="el-icon-magic-stick" :title="wholeAction.title"
+          :disabled="!detail || running || busy || !detail.row.canAnalyze" @click="$emit('start', detail.row)">
+          {{ wholeAction.detail }}
         </el-button>
       </div>
     </div>
@@ -30,9 +31,9 @@
         <span v-else-if="record.stage !== '在院'">{{ endTime }}</span>
         <span v-if="detail.revision != null">浙江省 2021 版 · 修订 {{ detail.revision }}</span>
         <span v-if="detail.history.length" :title="detail.history[0].operation">最近操作 <b>{{ detail.history[0].time }}</b></span>
-        <span>{{ detail.row.status }} · 已覆盖 <b>{{ detail.row.reviewed }}</b> 份</span>
+        <span>{{ detail.row.status }}<template v-if="detail.row.reviewed"> <b>{{ detail.row.reviewed }}</b> 份</template></span>
         <span v-if="detail.row.draftCount">草稿 {{ detail.row.draftCount }} 份</span>
-        <span v-if="result">{{ isDischarged ? '整次试扣' : '过程试扣' }} <b>{{ result.deductions }}</b> 分</span>
+        <span v-if="result">{{ isDischarged ? '本次住院试扣' : '在院期间试扣' }} <b>{{ result.deductions }}</b> 分</span>
       </div>
       <div class="emr-qc-page__columns ipqc-columns" :class="{ 'directory-visible': directoryOpen && entries.length, 'show-overview': overview }">
         <qc-document-directory v-if="entries.length" v-show="directoryOpen" ref="directory"
@@ -40,12 +41,12 @@
           @choose="choose" @overview="showOverview" @close="directoryOpen = false" />
         <chart-panel v-if="overview" title="病历总览" class="emr-qc-page__panel ipqc-overview">
           <div slot="actions" class="ipqc-controls">
-            <el-button v-if="!directoryOpen" size="mini" icon="el-icon-s-fold" @click="openDirectory">文书目录</el-button>
-            <el-button size="mini" icon="el-icon-reading" @click="overview = false">返回正文</el-button>
+            <el-button v-if="!directoryOpen" size="mini" icon="el-icon-s-fold" title="展开文书目录" @click="openDirectory">文书目录</el-button>
+            <el-button size="mini" icon="el-icon-reading" @click="overview = false">返回病历</el-button>
           </div>
           <div class="emr-qc-page__panel-body" tabindex="0">
             <table aria-label="住院文书总览">
-              <thead><tr><th>序号</th><th>文书名称</th><th>时间</th><th>状态</th><th>本份质控</th></tr></thead>
+              <thead><tr><th>序号</th><th>文书名称</th><th>时间</th><th>状态</th><th>文书质控结果</th></tr></thead>
               <tbody>
                 <tr v-for="(item, index) in entries" :key="item.doc.id">
                   <td>{{ index + 1 }}</td>
@@ -64,18 +65,18 @@
         <chart-panel v-show="!overview" :title="previewTitle"
           class="emr-qc-page__panel ipqc-reader" aria-label="病历正文面板">
           <div v-if="entries.length" slot="actions" class="ipqc-controls">
-            <el-button v-if="!directoryOpen" size="mini" icon="el-icon-s-fold" @click="openDirectory">文书目录</el-button>
+            <el-button v-if="!directoryOpen" size="mini" icon="el-icon-s-fold" title="展开文书目录" @click="openDirectory">文书目录</el-button>
             <segmented-switch v-model="mode" aria-label="病历预览方式" :options="modes" />
-            <el-button size="mini" icon="el-icon-arrow-left" aria-label="上一份文书" :disabled="documentIndex <= 0"
+            <el-button size="mini" icon="el-icon-arrow-left" title="上一份文书" aria-label="上一份文书" :disabled="documentIndex <= 0"
               @click="choose(record.documents[documentIndex - 1])" />
-            <el-button size="mini" icon="el-icon-arrow-right" aria-label="下一份文书" :disabled="documentIndex >= entries.length - 1"
+            <el-button size="mini" icon="el-icon-arrow-right" title="下一份文书" aria-label="下一份文书" :disabled="documentIndex >= entries.length - 1"
               @click="choose(record.documents[documentIndex + 1])" />
           </div>
           <p v-if="!entries.length" class="ipqc-muted">本次住院暂无文书，暂时无法质控。</p>
           <template v-else>
             <div v-if="currentEntry && (doc.state !== '已写' || currentEntry.tone === 'failed')" class="ipqc-current">
               <status-pill :tone="currentEntry.tone === 'failed' ? 'danger' : doc.state === '草稿' ? 'warning' : 'muted'">
-                {{ currentEntry.tone === 'failed' ? doc.state + ' · 试评失败' : doc.state }}
+                {{ currentEntry.tone === 'failed' ? doc.state + ' · 质控失败' : doc.state }}
               </status-pill>
             </div>
             <div ref="recordBody" v-loading="reading" class="emr-qc-page__panel-body" tabindex="0" aria-label="住院文书只读预览">
@@ -109,6 +110,7 @@ import QcDocumentPreview from './QcDocumentPreview.vue'
 import { documentSections, documentProblems, excerptOffset } from './documentPreview'
 import QcDocumentScore from './QcDocumentScore.vue'
 import QcResultPanel from './QcResultPanel.vue'
+import { stayAction, reviewPrompt } from './inpatientActions'
 import { firstFinding, resultView } from './inpatientResults'
 import { ChartPanel, SegmentedSwitch, StatusPill } from '../../components/ui'
 
@@ -122,7 +124,7 @@ export default {
     return {
       detail: null, busy: false, reading: false, error: '', body: '', doc: null,
       mode: 'template', readError: null,
-      modes: [{ label: '模板', value: 'template' }, { label: '原文', value: 'raw' }],
+      modes: [{ label: '分节阅读', value: 'template' }, { label: '原文', value: 'raw' }],
       scope: 'document', activeKey: null, run: 0,
       highlight: '', sequence: 0, generation: 0, overview: false, directoryOpen: !narrowScreen.matches
     }
@@ -135,13 +137,14 @@ export default {
     },
     sections() { return documentSections(this.body) },
     problems() { return this.doc ? documentProblems(this.body, this.doc.id, this.issues, this.sections) : [] },
+    wholeAction() { return stayAction(this.detail?.row) },
     previewTitle() {
       if (this.mode === 'raw' && this.currentEntry) return this.currentEntry.title
       const number = this.currentEntry?.courseNumber
       return number ? '病历预览 · 第 ' + number + ' 份' : '病历预览'
     },
     resultTitle() {
-      if (this.scope === 'stay') return '整次质控结果'
+      if (this.scope === 'stay') return '住院质控结果'
       return this.doc?.type ? '质控结果 · ' + this.doc.type : '质控结果'
     },
     selectedRange() {
@@ -158,7 +161,7 @@ export default {
     scores() { return new Map(((this.result && this.result.documentScores) || []).map(s => [s.documentId, s])) },
     selectedScore() { return this.doc && this.scores.get(this.doc.id) },
     scopes() {
-      return [{ label: '本份文书', value: 'document' }, { label: '整次住院', value: 'stay' }]
+      return [{ label: '当前文书', value: 'document' }, { label: '住院汇总', value: 'stay' }]
     },
     view() {
       if (this.scope === 'stay') return resultView(this.detail)
@@ -234,7 +237,7 @@ export default {
     },
     state(doc) {
       if (!doc) return
-      if (this.failedIds.has(doc.id)) return '试评失败，可补评'
+      if (this.failedIds.has(doc.id)) return '质控失败，可重试'
       if (doc.state === '佐证') return '仅供对照'
       if (doc.state === '未写') return '暂无正文'
       const score = this.scores.get(doc.id)
@@ -322,7 +325,10 @@ export default {
       const doc = this.doc
       const generation = this.generation
       try {
-        if (this.reviewed) await this.$confirm('将替换本份结论，涉及本份文书的复核决定将重新核对。', '单份重新质控')
+        if (this.reviewed) {
+          await this.$confirm('将替换《' + this.documentTitle(doc) + '》的质控结果，并撤销涉及这份文书的忽略和否决决定。',
+            '重新质控当前文书', { confirmButtonText: '重新质控' })
+        }
         if (generation !== this.generation || doc !== this.doc || this.running) return
         this.busy = true
         const next = await api.analyze(this.id, doc.id)
@@ -343,8 +349,9 @@ export default {
       let reason = ''
       try {
         if (action !== 'restore') {
-          const scopeHint = issue.evidence?.length > 1 ? '本次操作对该问题的全部依据生效。' : ''
-          const input = await this.$prompt(scopeHint + '请填写复核原因（1–200 字），避免填写患者身份信息。', action === 'confirm' ? '确认否决' : '忽略问题', {
+          const { title, message, confirmButtonText } = reviewPrompt(issue, action)
+          const input = await this.$prompt(message, title, {
+            confirmButtonText,
             inputType: 'textarea', inputValidator: v => Boolean(v && v.trim() && v.length <= 200) || '请填写 1–200 字原因'
           })
           reason = input.value

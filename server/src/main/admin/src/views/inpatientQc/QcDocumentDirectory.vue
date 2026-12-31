@@ -3,7 +3,7 @@
     <div class="directory-header">
       <strong>文书目录 <span>{{ entries.length }}</span></strong>
       <button type="button" class="directory-overview" aria-label="病历总览" :aria-current="overview ? 'page' : null" @click="$emit('overview')">
-        <i class="el-icon-tickets" aria-hidden="true" />总览
+        病历总览
       </button>
       <button type="button" aria-label="收起文书目录" title="收起文书目录" @click="$emit('close')">
         <i class="el-icon-d-arrow-left" aria-hidden="true" />
